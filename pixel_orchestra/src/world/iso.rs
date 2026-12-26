@@ -1,0 +1,442 @@
+//! Изометрия 2:1: план в точках на восток и север поворачивается на четверть круга и сжимается
+//! по высоте. Здание собирается из объёмных тел, видно их южную и восточную стороны. Без ECS.
+//!
+//! Точка плана — это точка экрана вправо, поэтому рисунок фасада ложится на грань без искажений.
+
+use bevy::math::{IVec2, IVec3, Vec2, Vec3};
+
+use super::noise::hash;
+use crate::art::{
+    palette::{self, TRANSPARENT},
+    pixels::PixelSheet,
+};
+
+/// Картинка постройки делится на столбцы такой ширины: у каждого своё место в глубину.
+pub const STRIP: u32 = 16;
+
+/// Место точки плана на экране. Ось Y вверх.
+pub fn to_screen(plan: Vec2) -> Vec2 {
+    Vec2::new(plan.x + plan.y, (plan.y - plan.x) / 2.0)
+}
+
+/// Какая точка плана лежит на земле под точкой экрана.
+pub fn to_plan(screen: Vec2) -> Vec2 {
+    Vec2::new(screen.x / 2.0 - screen.y, screen.x / 2.0 + screen.y)
+}
+
+/// Чем тело повёрнуто к зрителю.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Face {
+    South,
+    East,
+    Top,
+    /// Скат крыши: сторона, куда он опускается, и расстояние вдоль карниза.
+    Slope(Side, i32),
+    /// Кривая поверхность и её наклон к зрителю.
+    Round(Vec3),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    South,
+    East,
+    North,
+    West,
+}
+
+pub const HIPPED: &[Side] = &[Side::South, Side::East, Side::North, Side::West];
+/// Конёк идёт с юга на север, щипцы смотрят на юг и на север.
+pub const GABLED: &[Side] = &[Side::East, Side::West];
+/// Конёк идёт с запада на восток.
+pub const RIDGED: &[Side] = &[Side::South, Side::North];
+
+enum Shape {
+    Block,
+    Drum,
+    Ball,
+    /// Скаты и крутизна каждого: на сколько точек он поднимается за точку к середине.
+    Roof(&'static [Side], f32),
+}
+
+/// Цвет точки тела по её месту от юго-западного нижнего угла. `TRANSPARENT` — проём насквозь.
+type Skin = Box<dyn Fn(Face, IVec3) -> char>;
+
+struct Solid {
+    low: Vec3,
+    high: Vec3,
+    shape: Shape,
+    skin: Skin,
+}
+
+/// Луч зрения: точка на земле, а выше он уходит на восток и на юг.
+#[derive(Clone, Copy)]
+struct Ray(Vec2);
+
+impl Ray {
+    fn at(self, high: f32) -> Vec3 {
+        Vec3::new(self.0.x + high, self.0.y - high, high)
+    }
+}
+
+/// Отрезок луча внутри тела. Зритель смотрит с верхнего конца.
+struct Span {
+    from: f32,
+    to: f32,
+    face: Face,
+}
+
+impl Span {
+    /// Оставляет ту часть, где `rate * high <= limit`.
+    fn cut(&mut self, rate: f32, limit: f32, face: Face) {
+        if rate > 0.0 {
+            if limit / rate < self.to {
+                (self.to, self.face) = (limit / rate, face);
+            }
+        } else if rate < 0.0 {
+            self.from = self.from.max(limit / rate);
+        } else if limit < 0.0 {
+            self.to = f32::MIN;
+        }
+    }
+
+    /// Корни `high² * square + 2 * high * half + free <= 0`.
+    fn cut_round(&mut self, square: f32, half: f32, free: f32, face: impl Fn(f32) -> Face) {
+        let inside = half * half - square * free;
+        if inside < 0.0 {
+            self.to = f32::MIN;
+            return;
+        }
+        let root = inside.sqrt();
+        self.from = self.from.max((-half - root) / square);
+        let to = (-half + root) / square;
+        if to < self.to {
+            (self.to, self.face) = (to, face(to));
+        }
+    }
+}
+
+impl Solid {
+    /// Высота, на которой луч входит в тело, и грань.
+    fn hit(&self, ray: Ray) -> Option<(f32, Face)> {
+        let Ray(ground) = ray;
+        let (low, high) = (self.low, self.high);
+        let mut span = Span {
+            from: low.z,
+            to: high.z,
+            face: Face::Top,
+        };
+        span.cut(1.0, high.x - ground.x, Face::East);
+        span.cut(-1.0, ground.x - low.x, Face::East);
+        span.cut(1.0, ground.y - low.y, Face::South);
+        span.cut(-1.0, high.y - ground.y, Face::South);
+        let middle = (low + high) / 2.0;
+        let radius = (high.x - low.x) / 2.0;
+        let from = ground - middle.truncate();
+        match self.shape {
+            Shape::Block => {}
+            Shape::Drum => {
+                let free = from.length_squared() - radius * radius;
+                span.cut_round(2.0, from.x - from.y, free, |high| {
+                    Face::Round((ray.at(high) - middle).with_z(0.0) / radius)
+                });
+            }
+            Shape::Ball => {
+                // Высота шара своя, поэтому он бывает приплюснутым.
+                let squash = radius / ((high.z - low.z) / 2.0);
+                let square = 2.0 + squash * squash;
+                let half = from.x - from.y - middle.z * squash * squash;
+                let free = from.length_squared() + (middle.z * squash).powi(2) - radius * radius;
+                span.cut_round(square, half, free, |high| {
+                    let out = ray.at(high) - middle;
+                    Face::Round(out.with_z(out.z * squash) / radius)
+                });
+            }
+            Shape::Roof(sides, steep) => {
+                for side in sides {
+                    let (toward, start) = match side {
+                        Side::South => (-1.0, ground.y - low.y),
+                        Side::North => (1.0, high.y - ground.y),
+                        Side::West => (1.0, ground.x - low.x),
+                        Side::East => (-1.0, high.x - ground.x),
+                    };
+                    span.cut(
+                        1.0 - toward * steep,
+                        low.z + start * steep,
+                        Face::Slope(*side, 0),
+                    );
+                }
+            }
+        }
+        (span.to > span.from).then_some((span.to, span.face))
+    }
+
+    fn color(&self, ray: Ray, high: f32, face: Face) -> char {
+        // Чуть вглубь тела: на самой грани округление выбирало бы соседнюю точку.
+        let inside = (ray.at(high) - self.low).max(Vec3::ZERO);
+        let inside = inside.min(self.high - self.low - 0.01).as_ivec3();
+        let face = match face {
+            Face::Slope(side, _) => {
+                let along = match side {
+                    Side::South | Side::North => inside.x,
+                    Side::East | Side::West => inside.y,
+                };
+                Face::Slope(side, along)
+            }
+            face => face,
+        };
+        (self.skin)(face, inside)
+    }
+}
+
+/// Здание или другая постройка. Место отсчитывается от юго-западного угла основания.
+#[derive(Default)]
+pub struct Model(Vec<Solid>);
+
+impl Model {
+    fn add(
+        &mut self,
+        at: IVec3,
+        size: IVec3,
+        shape: Shape,
+        skin: impl Fn(Face, IVec3) -> char + 'static,
+    ) {
+        self.0.push(Solid {
+            low: at.as_vec3(),
+            high: (at + size).as_vec3(),
+            shape,
+            skin: Box::new(skin),
+        });
+    }
+
+    pub fn block(&mut self, at: IVec3, size: IVec3, skin: impl Fn(Face, IVec3) -> char + 'static) {
+        self.add(at, size, Shape::Block, skin);
+    }
+
+    /// Стоячий цилиндр, вписанный в `size`.
+    pub fn drum(&mut self, at: IVec3, size: IVec3, skin: impl Fn(Face, IVec3) -> char + 'static) {
+        self.add(at, size, Shape::Drum, skin);
+    }
+
+    pub fn ball(&mut self, at: IVec3, size: IVec3, skin: impl Fn(Face, IVec3) -> char + 'static) {
+        self.add(at, size, Shape::Ball, skin);
+    }
+
+    /// Крыша, которая достигает высоты `size.z` на коньке.
+    pub fn roof(
+        &mut self,
+        at: IVec3,
+        size: IVec3,
+        sides: &'static [Side],
+        skin: impl Fn(Face, IVec3) -> char + 'static,
+    ) {
+        let half = match sides {
+            GABLED => size.x,
+            RIDGED => size.y,
+            _ => size.x.min(size.y),
+        };
+        let steep = 2.0 * size.z as f32 / half as f32;
+        self.add(at, size, Shape::Roof(sides, steep), skin);
+    }
+
+    /// Рисует постройку. Второе число — левый нижний угол картинки на экране
+    /// относительно юго-западного угла основания.
+    pub fn draw(&self) -> (PixelSheet, IVec2) {
+        let (mut low, mut high) = (Vec2::MAX, Vec2::MIN);
+        for solid in &self.0 {
+            let (from, to) = solid.frame();
+            low = low.min(from);
+            high = high.max(to);
+        }
+        let (low, high) = (low.floor().as_ivec2(), high.ceil().as_ivec2());
+        let size = high - low;
+        let size = size.with_x((size.x as u32).next_multiple_of(STRIP) as i32);
+        let mut seen = vec![(f32::MIN, TRANSPARENT); (size.x * size.y) as usize];
+        for solid in &self.0 {
+            let (from, to) = solid.frame();
+            for y in from.y.floor() as i32..to.y.ceil() as i32 {
+                for x in from.x.floor() as i32..to.x.ceil() as i32 {
+                    // Доля точки подобрана так, чтобы лучи не шли ровно по стыкам тел.
+                    let ray = Ray(to_plan(Vec2::new(x as f32 + 0.5, y as f32 + 0.3)));
+                    let Some((high, face)) = solid.hit(ray) else {
+                        continue;
+                    };
+                    let place = ((y - low.y) * size.x + x - low.x) as usize;
+                    // То, что добавлено позже, ложится поверх лежащего вровень.
+                    if high < seen[place].0 - 0.01 {
+                        continue;
+                    }
+                    let color = solid.color(ray, high, face);
+                    if color != TRANSPARENT {
+                        seen[place] = (high, color);
+                    }
+                }
+            }
+        }
+        (outlined(&seen, size), low)
+    }
+}
+
+impl Solid {
+    /// Прямоугольник на экране, в который помещается тело.
+    fn frame(&self) -> (Vec2, Vec2) {
+        let (low, high) = (self.low, self.high);
+        let ground = |x, y| to_screen(Vec2::new(x, y));
+        (
+            Vec2::new(ground(low.x, low.y).x, ground(high.x, low.y).y + low.z),
+            Vec2::new(ground(high.x, high.y).x, ground(low.x, high.y).y + high.z),
+        )
+    }
+}
+
+/// Насколько ближе должен быть сосед, чтобы отбросить на точку тень.
+const STEP: f32 = 7.0;
+
+/// Тёмный край у силуэта и линия тени там, где за выступом видна дальняя стена.
+fn outlined(seen: &[(f32, char)], size: IVec2) -> PixelSheet {
+    let at = |x: i32, y: i32| {
+        let inside = (0..size.x).contains(&x) && (0..size.y).contains(&y);
+        inside
+            .then(|| seen[(y * size.x + x) as usize])
+            .filter(|(_, color)| *color != TRANSPARENT)
+    };
+    let mut rgba = Vec::with_capacity(seen.len() * 4);
+    for y in (0..size.y).rev() {
+        for x in 0..size.x {
+            let color = at(x, y).map_or(TRANSPARENT, |(high, color)| {
+                let near = [(-1, 0), (1, 0), (0, 1), (0, -1)].map(|(i, j)| at(x + i, y + j));
+                if near.iter().any(Option::is_none) {
+                    palette::outline(color)
+                } else if near.iter().flatten().any(|(other, _)| *other > high + STEP) {
+                    shaded(shaded(color))
+                } else {
+                    color
+                }
+            });
+            rgba.extend(palette::rgba(color).expect("цвет постройки есть в палитре"));
+        }
+    }
+    PixelSheet {
+        width: size.x as usize,
+        height: size.y as usize,
+        rgba,
+    }
+}
+
+/// Тот же материал на стороне, куда солнце не попадает.
+pub fn shaded(color: char) -> char {
+    match color {
+        'w' => 'I',
+        'I' => 'S',
+        'S' => 'E',
+        'E' => 'D',
+        's' => 'S',
+        'l' => 'm',
+        'a' => 'i',
+        'i' => 'x',
+        'm' => 'x',
+        'x' => 'q',
+        'd' => 'K',
+        'q' => 'K',
+        '&' | 'H' => '%',
+        'h' => 'H',
+        '%' => 'Z',
+        'Z' => 'B',
+        't' => 'b',
+        'b' => 'B',
+        'N' => 'M',
+        'M' => 'L',
+        'L' => 'J',
+        'X' => 'W',
+        'W' => 'V',
+        'V' => 'T',
+        'j' => 'g',
+        'g' => 'G',
+        'G' => 'f',
+        'y' => 'Y',
+        'Y' => 'b',
+        'o' => '%',
+        'r' => 'R',
+        'c' => 'u',
+        'u' => 'U',
+        'e' => 'n',
+        'B' | 'K' | 'J' | 'T' | 'f' | 'n' => 'z',
+        other => other,
+    }
+}
+
+/// Листва: пучки в пять тонов, к свету ярче.
+pub fn leaves(face: Face, at: IVec3) -> char {
+    const TONES: [char; 5] = ['T', 'T', 'V', 'W', 'X'];
+    let light = match face {
+        Face::Top => 3.0,
+        Face::South => 1.7,
+        Face::East => 0.8,
+        Face::Slope(..) => 2.0,
+        // Свет падает с запада и сверху.
+        Face::Round(out) => 1.7 + out.dot(Vec3::new(-0.9, -0.3, 1.5)),
+    };
+    let tuft = IVec2::new(at.x + at.y, at.z + at.y);
+    let spot = hash(0, 71, tuft.div_euclid(IVec2::new(3, 2))) % 100;
+    let tone = light + spot as f32 / 62.0 - 0.6;
+    TONES[(tone.max(0.0) as usize).min(TONES.len() - 1)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan_and_screen_agree() {
+        for plan in [Vec2::ZERO, Vec2::new(16.0, 0.0), Vec2::new(-40.0, 26.0)] {
+            assert_eq!(to_plan(to_screen(plan)), plan);
+        }
+        // Клетка плана занимает на экране столько же места, сколько тайл мира.
+        let (east, north) = (to_screen(Vec2::X * 16.0), to_screen(Vec2::Y * 16.0));
+        assert_eq!(east.perp_dot(north), 256.0);
+    }
+
+    fn colors(model: &Model) -> (PixelSheet, impl Fn(i32, i32) -> [u8; 4]) {
+        let (sheet, low) = model.draw();
+        let (rgba, width, height) = (sheet.rgba.clone(), sheet.width as i32, sheet.height as i32);
+        (sheet, move |x: i32, y: i32| {
+            let (column, row) = (x - low.x, height - 1 - (y - low.y));
+            let start = ((row * width + column) * 4) as usize;
+            rgba[start..start + 4].try_into().unwrap()
+        })
+    }
+
+    #[test]
+    fn block_shows_its_south_east_and_top() {
+        let mut model = Model::default();
+        model.block(IVec3::ZERO, IVec3::new(32, 32, 20), |face, _| match face {
+            Face::South => '%',
+            Face::East => 'Z',
+            _ => 'x',
+        });
+        let (sheet, color) = colors(&model);
+        assert_eq!((sheet.width, sheet.height), (64, 52));
+        let is = |symbol| palette::rgba(symbol).unwrap();
+        assert_eq!(color(16, 2), is('%'));
+        assert_eq!(color(48, 2), is('Z'));
+        assert_eq!(color(32, 20), is('x'));
+        assert_eq!(color(1, 30)[3], 0);
+    }
+
+    #[test]
+    fn hole_shows_what_stands_behind_and_later_blocks_do_not_hide_nearer_ones() {
+        let mut model = Model::default();
+        // Стена с проёмом на юге, за ней к северу вторая.
+        model.block(IVec3::new(0, 0, 0), IVec3::new(32, 4, 40), |_, at| {
+            if at.z < 24 && (8..24).contains(&at.x) {
+                '.'
+            } else {
+                '%'
+            }
+        });
+        model.block(IVec3::new(0, 8, 0), IVec3::new(32, 4, 40), |_, _| 'u');
+        let (_, color) = colors(&model);
+        let is = |symbol| palette::rgba(symbol).unwrap();
+        assert_eq!(color(16, 4), is('u'));
+        assert_eq!(color(16, 24), is('%'));
+    }
+}

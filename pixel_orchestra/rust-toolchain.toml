@@ -1,0 +1,4 @@
+# Bevy 0.19 требует Rust не ниже 1.95.
+[toolchain]
+channel = "1.95.0"
+profile = "minimal"

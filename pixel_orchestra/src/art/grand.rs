@@ -1,0 +1,413 @@
+//! Большие деревья для изометрии: втрое выше героя, под стать зданиям усадьбы.
+//! Узловатый ствол с корнями, сучья видны между шапками листвы, снаружи тёмный контур.
+//! Кадр стоит на месте обычного: номер тот же, что у [`Plant`].
+
+use bevy::math::{IVec2, Vec2};
+
+use super::{
+    palette::TRANSPARENT,
+    pixels::{PixelSheet, Symbols, build_sheet},
+    plants::{BIRCH, Frame, LIGHT, LINDEN, Plant, Ramp},
+};
+use crate::world::noise::chance;
+
+/// Сторона кадра в пикселях. Дерево стоит на нижнем крае посередине.
+pub const GRAND_SIZE: usize = 112;
+/// Деревья идут в начале `Plant`, за ними в листе тень.
+pub const GRAND_COLUMNS: usize = Plant::SmallLinden as usize + 2;
+const SHADOW: usize = GRAND_COLUMNS - 1;
+/// Во сколько раз большое дерево выше обычного: на столько же выше летят его листья.
+pub const GRAND_SCALE: f32 = GRAND_SIZE as f32 / super::plants::PLANT_SIZE as f32;
+
+const MIDDLE: f32 = GRAND_SIZE as f32 / 2.0;
+const FLOOR: f32 = GRAND_SIZE as f32 - 5.0;
+
+/// Листва и хвоя светлее обычных: в большой кроне и так много тени.
+const GREEN: Ramp = ['0', 'T', 'V', 'W', 'X'];
+const AUTUMN: Ramp = ['B', 'Z', '%', '&', 'S'];
+const SPRUCE: Ramp = ['z', '0', 'f', 'V', 'W'];
+const NEEDLES: Ramp = ['0', 'T', 'V', 'V', 'W'];
+
+/// Кора от света к тени.
+type Bark = [char; 5];
+const OAK_BARK: Bark = ['S', 't', 'b', 'B', 'z'];
+const GREY_BARK: Bark = ['a', 'i', 'x', 'q', 'z'];
+const WHITE_BARK: Bark = ['w', 'a', 'i', 'x', 'K'];
+const RED_BARK: Bark = ['&', '%', 'Z', 'B', 'z'];
+
+/// Место дерева в листе или `None`, если это не дерево.
+pub fn column(plant: Plant) -> Option<usize> {
+    (plant.index() < SHADOW).then_some(plant.index())
+}
+
+pub fn shadow_column() -> usize {
+    SHADOW
+}
+
+/// Крона, за которой может скрыться герой: ширина и высота от земли.
+pub fn crown(plant: Plant) -> Vec2 {
+    if plant.crown().is_some() {
+        Vec2::new(72.0, 104.0)
+    } else {
+        Vec2::new(52.0, 72.0)
+    }
+}
+
+pub fn sheet() -> PixelSheet {
+    let frames: [Symbols; GRAND_COLUMNS] = [
+        broad(1, 1.0, &GREEN),
+        broad(2, 0.95, &GREEN),
+        broad(3, 0.9, &GREEN),
+        broad(4, 0.95, &AUTUMN),
+        broad(5, 0.66, &GREEN),
+        broad(6, 0.62, &GREEN),
+        broad(7, 0.66, &AUTUMN),
+        birch(8),
+        birch(9),
+        pine(10),
+        pine(11),
+        spruce(12, 100.0, 31.0, 9),
+        spruce(13, 96.0, 28.0, 8),
+        spruce(14, 66.0, 20.0, 6),
+        linden(15, 1.0),
+        linden(16, 0.94),
+        linden(17, 0.66),
+        shadow(),
+    ];
+    build_sheet(&frames, GRAND_COLUMNS)
+}
+
+fn shadow() -> Symbols {
+    let mut frame = Frame::sized(GRAND_SIZE);
+    let center = Vec2::new(MIDDLE + 12.0, FLOOR - 3.0);
+    frame.ellipse(center, Vec2::new(36.0, 9.0), |_| 'z');
+    frame.0
+}
+
+/// Место над корнями дерева: вправо и вверх.
+fn place(x: f32, up: f32) -> Vec2 {
+    Vec2::new(MIDDLE + x, FLOOR - up)
+}
+
+impl Frame {
+    /// Сук или ствол, который сужается от `from` к `to`. Кора в продольных бороздах.
+    fn limb(&mut self, seed: u32, from: Vec2, to: Vec2, wide: (f32, f32), bark: &Bark) {
+        let way = (to - from).normalize_or(Vec2::NEG_Y);
+        let side = way.perp();
+        let side = if side.x < 0.0 || side.x == 0.0 && side.y > 0.0 {
+            -side
+        } else {
+            side
+        };
+        let steps = (from.distance(to) * 2.0).ceil() as i32;
+        for step in 0..=steps {
+            let part = step as f32 / steps as f32;
+            // Ствол не прямой: его ведёт в стороны.
+            let bend = (chance(seed, 81, IVec2::new(step / 14, 0)) - 0.5) * wide.0 * 0.35;
+            let middle = from.lerp(to, part) + side * bend;
+            let half = wide.0 + (wide.1 - wide.0) * part;
+            let count = (half * 4.0).ceil() as i32;
+            for index in -count..=count {
+                let across = index as f32 / count as f32;
+                let at = (middle + side * across * half).floor().as_ivec2();
+                let groove = chance(
+                    seed,
+                    82,
+                    IVec2::new((across * half).round() as i32, step / 9),
+                );
+                let tone = 1.5 + across * 1.7 + if groove < 0.35 { 1.2 } else { 0.0 };
+                self.put(at.x, at.y, bark[tone.clamp(0.0, 4.0) as usize]);
+            }
+        }
+    }
+
+    /// Корни расходятся от подошвы ствола.
+    fn roots(&mut self, seed: u32, half: f32, bark: &Bark) {
+        for (index, (x, down)) in [(-2.4_f32, 0.0), (2.4, 0.0), (-1.1, 3.0), (1.2, 3.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let from = place(x.signum() * half * 0.4, half * 1.3);
+            let to = place(x * half, -down);
+            let wide = (half * 0.55, 0.8);
+            self.limb(seed + 20 + index as u32, from, to, wide, bark);
+        }
+    }
+
+    /// Шапка листвы: верх на свету, низ в тени. Листья смотрят наружу и вниз.
+    fn clump(&mut self, seed: u32, center: Vec2, size: Vec2, bright: f32, ramp: &Ramp) {
+        self.ellipse(center, size * 0.86, |_| ramp[0]);
+        let count = (size.x * size.y * 0.42) as i32;
+        let mut leaves: Vec<_> = (0..count)
+            .map(|index| {
+                let random = |salt| chance(seed, salt, IVec2::new(index, 0));
+                let way = Vec2::from_angle(std::f32::consts::TAU * random(83));
+                (way * random(84).sqrt(), random(85))
+            })
+            .collect();
+        // Освещённые листья лежат поверх.
+        leaves.sort_by(|(a, _), (b, _)| a.dot(LIGHT).total_cmp(&b.dot(LIGHT)));
+        for (part, luck) in leaves {
+            let tone = bright + 1.7 * part.dot(LIGHT) + 1.3 * luck - 0.65;
+            let way = (part + Vec2::new(0.0, 0.5)).normalize_or(Vec2::Y);
+            self.leaf(center + part * size, way, tone, ramp);
+        }
+    }
+}
+
+/// Дуб или клён: толстый ствол, сучья и широкая крона из отдельных шапок.
+fn broad(seed: u32, scale: f32, leaves: &Ramp) -> Symbols {
+    let mut frame = Frame::sized(GRAND_SIZE);
+    let lean = if seed.is_multiple_of(2) { 3.0 } else { -3.0 } * scale;
+    let half = 6.5 * scale;
+    let fork = 40.0 * scale;
+    frame.limb(
+        seed,
+        place(0.0, 0.0),
+        place(lean, fork),
+        (half, half * 0.75),
+        &OAK_BARK,
+    );
+    frame.roots(seed, half, &OAK_BARK);
+    // Шапки снизу вверх: верхние ложатся на нижние и затеняют их.
+    let clumps = [
+        (-31.0, 45.0, 14.0),
+        (31.0, 47.0, 14.0),
+        (-13.0, 47.0, 13.0),
+        (14.0, 44.0, 12.0),
+        (-34.0, 62.0, 14.0),
+        (34.0, 64.0, 13.0),
+        (0.0, 59.0, 15.0),
+        (-19.0, 72.0, 16.0),
+        (20.0, 74.0, 16.0),
+        (-9.0, 88.0, 14.0),
+        (10.0, 90.0, 13.0),
+        (0.0, 76.0, 14.0),
+    ];
+    let spot = |index: usize| {
+        let (x, up, size) = clumps[index];
+        let random = |salt| chance(seed, salt, IVec2::new(index as i32, 1)) * 6.0 - 3.0;
+        let at = place((x + random(86)) * scale + lean, (up + random(87)) * scale);
+        (at, Vec2::new(size, size * 0.8) * scale)
+    };
+    for index in [0, 1, 4, 5, 7, 8] {
+        let (to, _) = spot(index);
+        let from = place(lean, fork * 0.86);
+        frame.limb(seed + index as u32, from, to, (half * 0.55, 1.0), &OAK_BARK);
+    }
+    for (index, (x, up, _)) in clumps.iter().enumerate() {
+        let (at, size) = spot(index);
+        // Крона целиком тоже круглая: слева и сверху светлее.
+        let bright = 2.1 + (up - 64.0) / 45.0 - x / 70.0;
+        frame.clump(seed * 40 + index as u32, at, size, bright, leaves);
+    }
+    frame.outlined('z')
+}
+
+/// Липа: высокая плотная крона яйцом, в листве бледные соцветия.
+fn linden(seed: u32, scale: f32) -> Symbols {
+    let mut frame = Frame::sized(GRAND_SIZE);
+    let half = 4.5 * scale;
+    frame.limb(
+        seed,
+        place(0.0, 0.0),
+        place(0.0, 50.0 * scale),
+        (half, half * 0.6),
+        &GREY_BARK,
+    );
+    frame.roots(seed, half, &GREY_BARK);
+    let clumps = [
+        (-19.0, 33.0, 13.0),
+        (19.0, 35.0, 13.0),
+        (0.0, 36.0, 14.0),
+        (-24.0, 48.0, 13.0),
+        (24.0, 50.0, 13.0),
+        (-9.0, 54.0, 15.0),
+        (11.0, 57.0, 14.0),
+        (-17.0, 67.0, 13.0),
+        (17.0, 69.0, 13.0),
+        (0.0, 74.0, 15.0),
+        (-6.0, 87.0, 12.0),
+        (7.0, 88.0, 11.0),
+        (0.0, 95.0, 9.0),
+    ];
+    for (index, (x, up, size)) in clumps.into_iter().enumerate() {
+        let random = |salt| chance(seed, salt, IVec2::new(index as i32, 1)) * 4.0 - 2.0;
+        let at = place((x + random(86)) * scale, (up + random(87)) * scale);
+        let size = Vec2::new(size, size * 0.8) * scale;
+        let bright = 2.0 + (up - 60.0) / 50.0 - x / 55.0;
+        frame.clump(seed * 40 + index as u32, at, size, bright, &LINDEN);
+        for flower in 0..3 {
+            let random = |salt| chance(seed + 9, salt, IVec2::new(index as i32, flower)) - 0.6;
+            let at = (at + Vec2::new(random(88), random(89)) * size).as_ivec2();
+            for (x, y, symbol) in [(0, 0, 's'), (1, 0, 'I'), (0, 1, 'F')] {
+                frame.put(at.x + x, at.y + y, symbol);
+            }
+        }
+    }
+    frame.outlined('z')
+}
+
+/// Берёза: тонкий белый ствол, ветви плетьми свисают вниз.
+fn birch(seed: u32) -> Symbols {
+    let mut frame = Frame::sized(GRAND_SIZE);
+    let lean = if seed.is_multiple_of(2) { 4.0 } else { -4.0 };
+    let top = place(lean, 84.0);
+    frame.limb(seed, place(0.0, 0.0), top, (3.2, 1.2), &WHITE_BARK);
+    for up in 0..70 {
+        // Чёрные чёрточки, у земли кора старая и вся тёмная.
+        let old = chance(seed, 12, IVec2::new(0, up)) * 16.0 > up as f32;
+        for x in -3..=3 {
+            let at = place(lean * up as f32 / 84.0 + x as f32, up as f32).as_ivec2();
+            let dash = chance(seed, 13, IVec2::new(x / 3, up)) < 0.16;
+            let inside = frame.0[at.y as usize][at.x as usize] != TRANSPARENT;
+            if inside && (old || dash) {
+                frame.put(at.x, at.y, 'K');
+            }
+        }
+    }
+    let clumps = [
+        (-15.0, 62.0, 11.0),
+        (16.0, 64.0, 11.0),
+        (0.0, 70.0, 13.0),
+        (-10.0, 80.0, 12.0),
+        (11.0, 82.0, 11.0),
+        (0.0, 92.0, 10.0),
+    ];
+    // Плети: сзади длинные и тёмные, спереди короче и светлее.
+    for index in 0..34 {
+        let random = |salt| chance(seed, salt, IVec2::new(index, 2));
+        let near = index as f32 / 34.0;
+        let x = (random(90) * 2.0 - 1.0) * 25.0;
+        let from = 74.0 - x.abs() * 0.5 + near * 8.0;
+        let long = 40.0 - near * 16.0 - x.abs() * 0.3 + random(91) * 8.0;
+        let drift = x.signum() * 0.12;
+        for step in 0..(long / 2.6) as i32 {
+            let down = step as f32 * 2.6;
+            let sway = if step % 2 == 0 { 0.8 } else { -0.8 };
+            let at = place(lean * 0.8 + x + drift * down + sway, from - down);
+            let tone = 1.3 + near * 1.5 - x / 45.0 + random(92) - down / long * 0.9;
+            frame.leaf(
+                at,
+                Vec2::new(drift + sway * 0.3, 1.0).normalize(),
+                tone,
+                &BIRCH,
+            );
+        }
+    }
+    for (index, (x, up, size)) in clumps.into_iter().enumerate() {
+        let at = place(x + lean * 0.8, up);
+        let bright = 2.2 + (up - 74.0) / 45.0 - x / 45.0;
+        let size = Vec2::new(size, size * 0.72);
+        frame.clump(seed * 40 + index as u32, at, size, bright, &BIRCH);
+    }
+    frame.outlined('z')
+}
+
+/// Сосна: рыжий ствол, хвоя подушками наверху.
+fn pine(seed: u32) -> Symbols {
+    let mut frame = Frame::sized(GRAND_SIZE);
+    let side = if seed.is_multiple_of(2) { 1.0 } else { -1.0 };
+    let top = place(6.0 * side, 84.0);
+    frame.limb(seed, place(0.0, 0.0), top, (4.0, 1.8), &RED_BARK);
+    frame.roots(seed, 4.0, &OAK_BARK);
+    let clumps = [
+        (-20.0, 56.0, 15.0),
+        (21.0, 66.0, 15.0),
+        (-14.0, 76.0, 16.0),
+        (10.0, 86.0, 17.0),
+        (-2.0, 95.0, 13.0),
+    ];
+    for (index, (x, up, size)) in clumps.into_iter().enumerate() {
+        let at = place(x * side, up);
+        let from = place(side * (up - 12.0) * 6.0 / 84.0, up - 12.0);
+        frame.limb(seed + index as u32, from, at, (1.8, 0.8), &RED_BARK);
+        let size = Vec2::new(size, size * 0.48);
+        frame.clump(seed * 40 + index as u32, at, size, 2.5, &NEEDLES);
+    }
+    frame.outlined('z')
+}
+
+/// Ель: ярусы тяжёлых лап, каждая свисает и кончается светлой хвоей.
+fn spruce(seed: u32, tall: f32, wide: f32, tiers: i32) -> Symbols {
+    let mut frame = Frame::sized(GRAND_SIZE);
+    frame.limb(
+        seed,
+        place(0.0, 0.0),
+        place(0.0, tall * 0.8),
+        (3.0, 1.0),
+        &OAK_BARK,
+    );
+    frame.roots(seed, 3.0, &OAK_BARK);
+    let step = (tall - 12.0) / tiers as f32;
+    for tier in 0..tiers {
+        let part = tier as f32 / tiers as f32;
+        let half = wide * (1.0 - part) + 2.5;
+        let low = 9.0 + step * tier as f32;
+        let paws = (half / 2.4) as i32 + 3;
+        // От середины к краям и обратно: передние лапы ложатся поверх боковых.
+        let mut order: Vec<_> = (0..paws)
+            .map(|i| i as f32 / (paws - 1) as f32 * 2.0 - 1.0)
+            .collect();
+        order.sort_by(|a, b| b.abs().total_cmp(&a.abs()));
+        for across in order {
+            let luck = chance(seed, 93, IVec2::new(tier, (across * 50.0) as i32));
+            let from = place(across * half * 0.12, low + step * 1.55);
+            let front = 1.0 - across * across;
+            let to = place(
+                across * half * (0.9 + luck * 0.2),
+                low + 2.5 - front * 3.5 + luck * 3.0,
+            );
+            let way = (to - from).normalize_or(Vec2::Y);
+            let count = (from.distance(to) / 2.2).ceil() as i32;
+            for needle in 0..=count {
+                let along = needle as f32 / count.max(1) as f32;
+                let spread = way.perp() * (1.0 - along) * 1.5;
+                let droop = Vec2::new(0.0, along * along * 1.5);
+                let tone = 0.6 + along * 2.6 - across * 1.1 + luck * 0.8 + part * 0.5;
+                for side in [spread, -spread] {
+                    frame.leaf(from.lerp(to, along) + side + droop, way, tone, &SPRUCE);
+                }
+            }
+        }
+    }
+    frame.limb(
+        seed,
+        place(0.0, tall - 6.0),
+        place(0.0, tall),
+        (1.0, 0.5),
+        &['n', 'n', 'f', 'T', 'z'],
+    );
+    frame.outlined('z')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grand_trees_stand_on_the_ground_and_keep_off_the_edges() {
+        let sheet = sheet();
+        assert_eq!(
+            (sheet.width, sheet.height),
+            (GRAND_COLUMNS * GRAND_SIZE, GRAND_SIZE)
+        );
+        let filled = |frame: usize, x: usize, y: usize| {
+            sheet.rgba[(y * sheet.width + frame * GRAND_SIZE + x) * 4 + 3] > 0
+        };
+        let last = GRAND_SIZE - 1;
+        for frame in 0..GRAND_COLUMNS {
+            for at in 0..GRAND_SIZE {
+                let edges = [(at, 0), (0, at), (last, at)];
+                assert!(
+                    !edges.iter().any(|(x, y)| filled(frame, *x, *y)),
+                    "{frame}, {at}"
+                );
+            }
+            let foot = (last - 8..=last).any(|y| filled(frame, GRAND_SIZE / 2, y));
+            assert!(foot, "кадр {frame} висит в воздухе");
+        }
+        assert_eq!(column(Plant::SmallLinden), Some(SHADOW - 1));
+        assert_eq!(column(Plant::Bush), None);
+    }
+}

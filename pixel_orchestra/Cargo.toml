@@ -1,0 +1,30 @@
+[package]
+name = "pixel_orchestra"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Пиксельный Оркестр — ретро-бродилка, где дети собирают музыку из найденных предметов"
+
+# Набор "2d" не включает bevy_audio: звук идёт через bevy_seedling.
+[dependencies]
+bevy = { version = "0.19", default-features = false, features = ["2d"] }
+bevy_ecs_tilemap = "0.19"
+bevy_seedling = { version = "0.8", default-features = false, features = ["cpal", "wav"] }
+synth_engine = { path = "../synth_engine", features = ["extra-tracks"] }
+# Аккорды тестовой карты.
+music-theory = { path = "../music-theory" }
+# Файл настроек.
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+midly = { version = "0.5.3", default-features = false, features = ["alloc"] }
+
+# "profiling" открывает звуковой backend без устройства, он нужен тесту ритма.
+[dev-dependencies]
+bevy_seedling = { version = "0.8", default-features = false, features = ["profiling"] }
+
+# Свой код собирается быстро, зависимости оптимизируются один раз и кешируются.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

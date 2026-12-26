@@ -1,0 +1,285 @@
+//! Небо: какая сейчас погода и сколько чего в воздухе. Без ECS.
+
+use bevy::{math::Vec2, prelude::Resource};
+
+use super::clouds::Shade;
+use crate::world::{Biome, noise};
+
+/// Сколько секунд держится погода: от и до.
+const SHORTEST: f32 = 50.0;
+const LONGEST: f32 = 100.0;
+/// Прогулка начинается с солнца, но первую перемену долго ждать не нужно.
+const FIRST: f32 = 40.0;
+/// Осадки начинаются, только когда тучи уже собрались, и кончаются раньше, чем тучи разойдутся.
+const THICK_CLOUDS: f32 = 0.7;
+const LAST_DROPS: f32 = 0.3;
+/// За сколько секунд снегопад укрывает землю и за сколько снег тает сам, под дождём и на солнце.
+const SNOW_LIES: f32 = 40.0;
+const SNOW_MELTS: f32 = 90.0;
+const RAIN_MELTS: f32 = 15.0;
+const SUN_MELTS: f32 = 45.0;
+/// Куда дует ветер: вправо и немного к зрителю.
+const WAY: Vec2 = Vec2::new(0.98, -0.2);
+/// Скорость теней от облаков в тихую погоду и прибавка от сильного ветра, пикселей в секунду.
+const CLOUD_SPEED: f32 = 5.0;
+const CLOUD_RUSH: f32 = 30.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Weather {
+    Sun,
+    Clouds,
+    Wind,
+    Rain,
+    Snow,
+}
+
+impl Weather {
+    pub const ALL: [Self; 5] = [Self::Sun, Self::Clouds, Self::Wind, Self::Rain, Self::Snow];
+
+    /// Слово из командной строки: `cargo run -- 42 rain`.
+    pub fn from_word(word: &str) -> Option<Self> {
+        match word {
+            "sun" => Some(Self::Sun),
+            "clouds" => Some(Self::Clouds),
+            "wind" => Some(Self::Wind),
+            "rain" => Some(Self::Rain),
+            "snow" => Some(Self::Snow),
+            _ => None,
+        }
+    }
+
+    /// Та же погода в этой местности: на тёплом пляже вместо снега дождь.
+    fn at(self, biome: Biome) -> Self {
+        match (self, biome) {
+            (Self::Snow, Biome::Beach) => Self::Rain,
+            _ => self,
+        }
+    }
+
+    /// Чем чаще погода, тем больше число.
+    fn weight(self) -> f32 {
+        match self {
+            Self::Sun => 3.0,
+            _ => 2.0,
+        }
+    }
+
+    fn air(self) -> Air {
+        let air = |cover, rain, snow, wind| Air {
+            cover,
+            rain,
+            snow,
+            wind,
+        };
+        match self {
+            Self::Sun => air(0.22, 0.0, 0.0, 0.05),
+            Self::Clouds => air(0.7, 0.0, 0.0, 0.2),
+            Self::Wind => air(0.45, 0.0, 0.0, 1.0),
+            Self::Rain => air(1.0, 1.0, 0.0, 0.35),
+            Self::Snow => air(0.78, 0.0, 1.0, 0.2),
+        }
+    }
+}
+
+/// Сколько чего в воздухе, всё от 0 до 1.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Air {
+    /// Какую часть земли закрывают облака.
+    pub cover: f32,
+    pub rain: f32,
+    pub snow: f32,
+    pub wind: f32,
+}
+
+#[derive(Resource, Debug, Clone)]
+pub struct Sky {
+    seed: u32,
+    weather: Weather,
+    /// Сколько раз погода уже менялась.
+    changes: i32,
+    /// Секунд до следующей перемены.
+    left: f32,
+    /// Погоду выбрали при запуске, сама она не меняется.
+    fixed: bool,
+    air: Air,
+    /// Сколько снега лежит на земле, от 0 до 1.
+    lying: f32,
+    drift: Vec2,
+    time: f32,
+}
+
+impl Sky {
+    /// `fixed` — погода, которая не меняется, для проверки.
+    pub fn new(seed: u32, fixed: Option<Weather>) -> Self {
+        let weather = fixed.unwrap_or(Weather::Sun);
+        Self {
+            seed,
+            weather,
+            changes: 0,
+            left: FIRST,
+            fixed: fixed.is_some(),
+            air: Weather::Sun.air(),
+            lying: 0.0,
+            drift: Vec2::ZERO,
+            time: 0.0,
+        }
+    }
+
+    pub fn air(&self) -> Air {
+        self.air
+    }
+
+    /// Сколько снега лежит, от 0 до 1.
+    pub fn lying(&self) -> f32 {
+        self.lying
+    }
+
+    pub fn time(&self) -> f32 {
+        self.time
+    }
+
+    /// Ветер прямо сейчас, вместе с порывом. Длина от 0 до 1.
+    pub fn wind(&self) -> Vec2 {
+        let gust = |salt, seconds: f32| {
+            let moment = (self.time * 60.0) as i32;
+            noise::smooth(self.seed, salt, (moment, 0).into(), seconds * 60.0)
+        };
+        let gust = 0.7 * gust(91, 2.6) + 0.3 * gust(92, 0.8);
+        WAY.normalize() * self.air.wind * (0.4 + 0.6 * gust)
+    }
+
+    /// Где сейчас тени облаков.
+    pub fn shade(&self) -> Shade {
+        Shade::new(self.air.cover, self.drift.floor().as_ivec2())
+    }
+
+    pub fn advance(&mut self, seconds: f32, biome: Biome) {
+        self.time += seconds;
+        if !self.fixed {
+            self.left -= seconds;
+            if self.left <= 0.0 {
+                self.change(biome);
+            }
+        }
+        let goal = self.weather.at(biome).air();
+        let air = &mut self.air;
+        let falling = air.rain.max(air.snow);
+        if goal.cover > air.cover || falling < LAST_DROPS {
+            approach(&mut air.cover, goal.cover, seconds / 9.0);
+        }
+        let ready = |amount: f32| {
+            if air.cover > THICK_CLOUDS {
+                amount
+            } else {
+                0.0
+            }
+        };
+        let (rain, snow) = (ready(goal.rain), ready(goal.snow));
+        approach(&mut air.rain, rain, seconds / 6.0);
+        approach(&mut air.snow, snow, seconds / 8.0);
+        approach(&mut air.wind, goal.wind, seconds / 5.0);
+
+        let melting = if air.snow > 0.1 {
+            0.0
+        } else {
+            1.0 / SNOW_MELTS
+        };
+        let change =
+            air.snow / SNOW_LIES - melting - air.rain / RAIN_MELTS - (1.0 - air.cover) / SUN_MELTS;
+        self.lying = (self.lying + change * seconds).clamp(0.0, 1.0);
+
+        let speed = CLOUD_SPEED + CLOUD_RUSH * self.air.wind;
+        self.drift += WAY.normalize() * speed * seconds;
+    }
+
+    /// Следующая погода: любая, кроме нынешней. В одном мире порядок всегда одинаков.
+    fn change(&mut self, biome: Biome) {
+        self.changes += 1;
+        let at = (self.changes, 0).into();
+        let now = self.weather.at(biome);
+        let others = Weather::ALL
+            .into_iter()
+            .filter(|next| next.at(biome) != now);
+        let total: f32 = others.clone().map(Weather::weight).sum();
+        let mut dice = noise::chance(self.seed, 93, at) * total;
+        self.weather = others
+            .clone()
+            .find(|next| {
+                dice -= next.weight();
+                dice < 0.0
+            })
+            .unwrap_or(Weather::Sun);
+        self.left = SHORTEST + (LONGEST - SHORTEST) * noise::chance(self.seed, 94, at);
+    }
+
+    /// Погода, которая стоит уже давно.
+    #[cfg(test)]
+    pub fn settled(weather: Weather) -> Self {
+        let mut sky = Self::new(1, Some(weather));
+        for _ in 0..1200 {
+            sky.advance(0.05, Biome::Forest);
+        }
+        sky
+    }
+}
+
+fn approach(value: &mut f32, goal: f32, step: f32) {
+    *value += (goal - *value).clamp(-step, step);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FRAME: f32 = 0.05;
+
+    #[test]
+    fn every_weather_comes_and_nothing_jumps() {
+        let mut sky = Sky::new(42, None);
+        let mut met = Vec::new();
+        let mut before = sky.air();
+        for _ in 0..(30.0 * 60.0 / FRAME) as usize {
+            sky.advance(FRAME, Biome::Forest);
+            if met.last() != Some(&sky.weather) {
+                met.push(sky.weather);
+            }
+            let air = sky.air();
+            for (now, before) in [
+                (air.cover, before.cover),
+                (air.rain, before.rain),
+                (air.snow, before.snow),
+                (air.wind, before.wind),
+            ] {
+                assert!((0.0..=1.0).contains(&now) && (now - before).abs() < 0.02);
+            }
+            assert!(air.rain.max(air.snow) < 0.02 || air.cover > 0.6, "{air:?}");
+            assert!(sky.wind().length() <= 1.0);
+            before = air;
+        }
+        assert_eq!(met[0], Weather::Sun);
+        for weather in Weather::ALL {
+            assert!(met.contains(&weather), "{weather:?} не наступает");
+        }
+    }
+
+    #[test]
+    fn snow_covers_the_forest_and_melts_in_the_sun() {
+        let mut sky = Sky::settled(Weather::Snow);
+        assert!(sky.lying() > 0.95);
+        sky.weather = Weather::Sun;
+        for _ in 0..(60.0 / FRAME) as usize {
+            sky.advance(FRAME, Biome::Forest);
+        }
+        assert_eq!(sky.lying(), 0.0);
+    }
+
+    #[test]
+    fn it_never_snows_on_the_beach() {
+        let mut sky = Sky::new(1, Some(Weather::Snow));
+        for _ in 0..600 {
+            sky.advance(FRAME, Biome::Beach);
+            assert_eq!(sky.air().snow, 0.0);
+        }
+        assert_eq!((sky.air().rain, sky.lying()), (1.0, 0.0));
+    }
+}
