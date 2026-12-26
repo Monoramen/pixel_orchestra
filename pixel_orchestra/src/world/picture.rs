@@ -288,8 +288,12 @@ fn draw_glade(
         }
         let mut life = view::ChunkLife::new(coord, &area, &generator);
         life.forget(|tile| map.is_felled(tile));
-        for (kind, tile) in life.animals {
-            let animal = wildlife::settle(kind, tile);
+        for dweller in life.animals {
+            let kind = dweller.kind;
+            let animal = wildlife::settle(&dweller, generator.is_ramon());
+            if !animal.is_out(sky.lying()) {
+                continue;
+            }
             let middle = wildlife::middle(&animal).truncate();
             if let Some([index, shadow]) = wildlife::beast_frames(&animal)
                 && generator.is_ramon()
@@ -315,6 +319,7 @@ fn draw_glade(
         let half = SHRUB_SIZE as f32 / 2.0;
         let shrub_corner = |bottom: Vec2| bottom + Vec2::new(-half, 2.0 * half);
         if generator.is_ramon() {
+            lights.extend(super::ramon::lamps(coord).map(|place| Glow::LAMP.shine(place)));
             for (bottom, shrub) in super::ramon::flowers(coord) {
                 let corner = shrub_corner(bottom);
                 if shrub != Shrub::Daisies {
@@ -619,14 +624,27 @@ fn save_ramon_pictures() {
         ("gate", 136, 30),
         ("yard", 131, 412),
         ("palace", 136, 700),
-        ("terrace", 200, 1080),
-        ("long-stairs", 264, 1400),
+        ("terrace", 136, 1080),
+        ("grotto", 136, 1250),
+        ("long-stairs", 136, 1480),
         ("slope-road", 520, 1230),
         ("services", -400, 470),
         ("suite", 544, 60),
+        ("workshop", -400, 480),
+        ("passage", -190, 620),
         ("lawn", 136, -430),
         ("park", 110, -1381),
         ("park-edge", -560, -2050),
+        ("park-gate", 137, -110),
+        ("park-west", -560, -1408),
+        ("park-south", 110, -2200),
+        ("park-wall", -330, -2150),
+        ("park-east", 690, -1379),
+        ("park-corner", 620, -2320),
+        ("park-corner-west", -610, -2050),
+        ("beds", -206, -505),
+        ("west-street", -640, -700),
+        ("alley", 136, -640),
         ("school-street", 1200, -300),
         ("square", -1000, 700),
         ("water-tower", -1350, -1000),
@@ -652,6 +670,7 @@ fn save_ramon_pictures() {
     // Вариант 2 и герой в проёме ворот.
     for (name, style, y) in [
         ("painted", Style::Painted, 44.5),
+        ("painted-park", Style::Painted, -20.0),
         ("arch", Style::Classic, 7.5),
     ] {
         let middle = super::iso::to_screen(Vec2::new(8.5, y) * TILE_SIZE);
@@ -738,6 +757,101 @@ fn save_felling_pictures() {
             frame.save(&folder.join(format!("debris_{style:?}_{index}.ppm").to_lowercase()));
         }
     }
+}
+
+/// Животные усадьбы крупно, следы на снегу и птицы на верхушках:
+/// `cargo test save_wildlife -- --ignored`.
+#[test]
+#[ignore = "пишет файлы"]
+fn save_wildlife() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/wildlife");
+    std::fs::create_dir_all(&folder).unwrap();
+    let grass = ground::sheet();
+    let sheet = beasts::sheet();
+    let rows = sheet.height / BEAST_SIZE;
+    let frames = single_frames(&sheet, BEAST_SIZE);
+    // По три вида на кадр, у каждого семь рядов.
+    let kinds = rows / 7;
+    for (page, first) in (0..kinds).step_by(3).enumerate() {
+        let mut frame = Frame::new(Vec2::ZERO);
+        for index in 0..40 {
+            let corner = Vec2::new(
+                (index % 8 * 128) as f32 - 480.0,
+                270.0 - (index / 8 * 128) as f32,
+            );
+            frame.sprite(&grass, 128, Swatch::Grass as usize, corner, 1.0);
+        }
+        for kind in first..(first + 3).min(kinds) {
+            for row in 0..7 {
+                for side in 0..beasts::HEADINGS {
+                    let picture = &frames[(kind * 7 + row) * beasts::HEADINGS + side];
+                    let corner = Vec2::new(
+                        ((kind - first) * 320 + side * 39) as f32 - 478.0,
+                        150.0 - (row * 42) as f32,
+                    );
+                    frame.sprite(picture, BEAST_SIZE, 0, corner, 1.0);
+                }
+            }
+        }
+        frame.save(&folder.join(format!("beasts{page}.ppm")));
+    }
+
+    let walk: Story = |nature, player, place| {
+        for way in [
+            Vec2::X,
+            Vec2::NEG_Y,
+            Vec2::new(-1.0, -0.5),
+            Vec2::new(-1.0, 0.8),
+        ] {
+            nature.walk(player, place, way, 50);
+        }
+    };
+    let estate = Generator::ramon(42);
+    let map = WorldMap::new(estate.start());
+    let start = chunk_of(estate.start());
+    let near = (0..400).map(|index| start + IVec2::new(index % 20, index / 20) - 10);
+    let bird = near
+        .flat_map(|coord| {
+            view::ChunkLife::new(coord, &Area::around(coord, &map, &estate), &estate).animals
+        })
+        .find(|life| life.kind == AnimalKind::Magpie)
+        .unwrap();
+    let on_top = bird.tile.as_vec2() * TILE_SIZE + Vec2::Y * 60.0;
+    let lawn = super::ramon::on_screen(Vec2::new(136.0, -430.0));
+    let forest = Generator::new(42);
+    let start = WorldMap::new(forest.start()).start_position();
+    let shore = (0..60 * 60)
+        .map(|index| forest.start() + IVec2::new(index % 60, index / 60) - 30)
+        .find(|tile| {
+            let map = WorldMap::new(forest.start());
+            let area = Area::around(chunk_of(*tile), &map, &forest);
+            (-3..=3).all(|x| {
+                (-3..=3).all(|y| area.ground(*tile + IVec2::new(x, y)) == super::Ground::Sand)
+            })
+        });
+    let shots = [
+        ("tops", Weather::Sun, &estate, on_top, stand as Story),
+        ("lawn", Weather::Sun, &estate, lawn, walk),
+        ("snow", Weather::Snow, &estate, lawn, walk),
+        ("forest", Weather::Sun, &forest, start, walk),
+        (
+            "sand",
+            Weather::Sun,
+            &forest,
+            shore.map_or(start, |tile| tile.as_vec2() * TILE_SIZE),
+            walk,
+        ),
+    ];
+    std::thread::scope(|scope| {
+        for (name, weather, generator, middle, story) in shots {
+            let folder = &folder;
+            scope.spawn(move || {
+                let sky = Sky::settled(weather);
+                draw_world(&sky, Style::Classic, *generator, middle, story)
+                    .save(&folder.join(format!("{name}.ppm")));
+            });
+        }
+    });
 }
 
 /// Лес, берег и ручей под каждой погодой: `cargo test save_weather_pictures -- --ignored`.

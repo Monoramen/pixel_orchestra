@@ -11,19 +11,18 @@ use bevy_ecs_tilemap::prelude::*;
 
 use super::{
     Area, CHUNK_SIZE, Cell, Chunk, ChunkRoot, Ground, Lands, Object, TILE_SIZE, WorldMap, depth,
-    ecology::Ecology,
+    ecology::{Dweller, Ecology, Spots},
     felling::{Shade, Standing},
     generator::Generator,
     noise::{chance, hash, smooth},
     painted_land,
     stock::Pictures,
     terrain::Terrain,
-    wildlife,
+    tile_at, wildlife,
 };
 use crate::{
     art::{
         GameArt,
-        animals::AnimalKind,
         grand::{self, GRAND_SIZE},
         ground::Swatch,
         pixels::PixelSheet,
@@ -80,23 +79,24 @@ pub struct Shaking(f32);
 #[derive(Clone, Default)]
 pub(super) struct ChunkLife {
     pub plants: Vec<(IVec2, Plant)>,
-    pub animals: Vec<(AnimalKind, IVec2)>,
+    pub animals: Vec<Dweller>,
 }
 
 impl ChunkLife {
     pub fn new(coord: IVec2, area: &Area, generator: &Generator) -> Self {
         let ecology = Ecology::new(generator.seed(), coord, area);
         let grown = ecology.plants(area);
+        let plants = plants(coord, area, &grown);
         Self {
-            animals: ecology.animals(area, &perches(coord, area, &grown)),
-            plants: plants(coord, area, &grown),
+            animals: ecology.animals(area, &spots(coord, area, &plants)),
+            plants,
         }
     }
 
     /// Убирает срубленное и тех, кто на нём сидел.
     pub fn forget(&mut self, is_felled: impl Fn(IVec2) -> bool) {
         self.plants.retain(|(tile, _)| !is_felled(*tile));
-        self.animals.retain(|(_, tile)| !is_felled(*tile));
+        self.animals.retain(|life| !is_felled(life.tile));
     }
 }
 
@@ -135,6 +135,7 @@ pub(super) fn spawn_chunk(
     }
     if let Some(paving) = &pictures.paving {
         super::ramon::spawn_paving(commands, root, coord, paving);
+        super::ramon::spawn_lamps(commands, root, coord);
     }
     super::ramon::spawn_buildings(commands, root, coord, &pictures.buildings);
     for (place, shrub) in &pictures.flowers {
@@ -147,24 +148,35 @@ pub(super) fn spawn_chunk(
     root
 }
 
-/// Деревья с высоким открытым стволом: на нём видно дятла и сову. Ель закрыта ветвями до земли.
-pub(super) fn perches(coord: IVec2, area: &Area, grown: &HashMap<IVec2, Plant>) -> Vec<IVec2> {
-    // Дупла и ветки больших деревьев выше, чем сидят птицы.
-    if area.is_ramon {
-        return Vec::new();
+/// Где в чанке могут сидеть птицы и кормиться пчёлы.
+pub(super) fn spots(coord: IVec2, area: &Area, plants: &[(IVec2, Plant)]) -> Spots {
+    let tall = plants.iter().filter(|(_, plant)| plant.crown().is_some());
+    // Ель закрыта ветвями до земли, а у больших деревьев дупла и сучья выше, чем сидят птицы.
+    let is_open = |plant| !area.is_ramon && !matches!(plant, Plant::Spruce | Plant::SpruceSecond);
+    let blooms = if area.is_ramon {
+        let flowers = super::ramon::flowers(coord).into_iter();
+        flowers.map(|(place, _)| tile_at(place)).collect()
+    } else {
+        Default::default()
+    };
+    Spots {
+        trunks: tall
+            .clone()
+            .filter(|(_, plant)| is_open(*plant))
+            .map(|(tile, _)| *tile)
+            .collect(),
+        tops: tall.copied().collect(),
+        blooms,
     }
-    let plants = plants(coord, area, grown).into_iter();
-    plants
-        .filter(|(_, plant)| {
-            plant.crown().is_some() && !matches!(plant, Plant::Spruce | Plant::SpruceSecond)
-        })
-        .map(|(tile, _)| tile)
-        .collect()
 }
 
 /// Что стоит в чанке и на каких тайлах мира. `grown` — что выросло по условиям места,
 /// остальные деревья, кусты и камни обычные.
-fn plants(coord: IVec2, area: &Area, grown: &HashMap<IVec2, Plant>) -> Vec<(IVec2, Plant)> {
+pub(super) fn plants(
+    coord: IVec2,
+    area: &Area,
+    grown: &HashMap<IVec2, Plant>,
+) -> Vec<(IVec2, Plant)> {
     let origin = coord * CHUNK_SIZE;
     let chunk = area.chunk_at(origin);
     let objects = chunk.cells().filter_map(|(local, cell)| {

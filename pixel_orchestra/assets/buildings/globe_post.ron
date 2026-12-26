@@ -1,0 +1,9 @@
+// Отдельный кирпичный столб с белым плафоном, вытянут в глубину.
+// Образец — `docs/ramon/pixel/estate/globe-post.png`.
+(
+    size: (18, 18),
+    shadow: 14,
+    body: Parts([
+        Post(at: (2, 2, 0), side: 14, post: Gabled(h: 46, rise: 12, base: 10, globe: 30)),
+    ]),
+)

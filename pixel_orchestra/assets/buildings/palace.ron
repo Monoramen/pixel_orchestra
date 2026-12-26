@@ -1,0 +1,195 @@
+// Дворец Ольденбургских. Главный корпус уходит в глубину, перед ним башня с крыльцом,
+// слева башня с шатром, справа низкое крыло с круглой башней в дальнем углу.
+(
+    size: (432, 176),
+    axis: 276,
+    shadow: 52,
+    body: Parts([
+        // Главный корпус со стрельчатыми окнами, крыша — за зубцами.
+        Group(at: [(146, 14, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (180, 158, 166),
+                south: [
+                    Plinth(20),
+                    Dentils(157),
+                    Window(x: [14, 36, 58], y: 128, size: (13, 22)),
+                    Arched(x: [14, 36, 58], y: 74, size: (11, 38), frame: 'Ы', bar: '@'),
+                    Window(x: [18, 48], y: 28, size: (14, 30)),
+                    Cellar([18, 48]),
+                ],
+                east: [
+                    Plinth(20),
+                    Dentils(157),
+                    Window(x: [70, 100, 130], y: 124, size: (13, 26)),
+                ],
+            ),
+            Battlement(at: (0, 0, 166), size: (180, 158)),
+            Roof(at: (6, 6, 171), size: (168, 146, 44), shape: Hipped),
+            // Балкон под средним окном.
+            Block(at: (23, -9, 66), size: (26, 9, 4), skin: Trim),
+            Block(at: (27, -5, 59), size: (4, 5, 7), skin: Trim),
+            Block(at: (41, -5, 59), size: (4, 5, 7), skin: Trim),
+            Block(at: (23, -9, 70), size: (26, 1, 10), skin: Grille(step: 4, color: 'K')),
+            Block(at: (48, -9, 70), size: (1, 9, 10), skin: Grille(step: 4, color: 'K')),
+        ]),
+        Chimney(at: (152, 60, 171), h: 46),
+        Chimney(at: (170, 150, 171), h: 50),
+        Chimney(at: (236, 88, 171), h: 62),
+        Chimney(at: (304, 150, 171), h: 50),
+
+        // Западная башня с высоким шатром.
+        Group(at: [(0, 10, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (64, 64, 186),
+                south: [
+                    Plinth(20),
+                    Dentils(177),
+                    Hooded(x: [32], y: 54, size: (18, 58)),
+                    Cellar([32]),
+                    Window(x: [24, 40], y: 142, size: (11, 26)),
+                ],
+                east: [Plinth(20), Dentils(177)],
+            ),
+            Battlement(at: (0, 0, 186), size: (64, 64)),
+            Roof(at: (5, 5, 191), size: (54, 54, 74), shape: Hipped),
+            Finial(at: (32, 32, 265), h: 14),
+        ]),
+
+        // Стена с двумя щипцами.
+        Group(at: [(64, 20, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (82, 110, 134),
+                south: [
+                    Plinth(20),
+                    Band(36),
+                    Hooded(x: [21, 61], y: 46, size: (15, 34)),
+                    Hooded(x: [21, 61], y: 98, size: (13, 32)),
+                    Cellar([21, 61]),
+                ],
+            ),
+            Roof(at: (-2, -2, 134), size: (86, 114, 56), shape: Ridged),
+            Gable(at: (1, -1, 134), size: (39, 34, 26)),
+            Gable(at: (42, -1, 134), size: (39, 34, 26)),
+            Dormer(at: (32, 22, 152), w: 16, h: 16, frame: 'Ъ'),
+            Chimney(at: (8, 56, 168), h: 56),
+            Chimney(at: (38, 72, 164), h: 50),
+            Pipe(at: (0, -4, 0), h: 130),
+            Pipe(at: (39, -4, 0), h: 130),
+            Pipe(at: (73, -4, 0), h: 130),
+        ]),
+
+        // Башня над входом.
+        Group(at: [(226, 6, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (100, 62, 188),
+                south: [
+                    Plinth(20),
+                    Dentils(179),
+                    Window(x: [28, 72], y: 120, size: (15, 38)),
+                    // Белая бровка поднимается ступенью над доской в середине.
+                    Rect(x: [40], y: 128, size: (21, 42), color: 'Ы'),
+                    Rect(x: [43], y: 131, size: (15, 34), color: 'И'),
+                    Rect(x: [44], y: 131, size: (13, 33), color: 'Д'),
+                    Hood(x: [28, 72], y: 164, w: 28),
+                    Hood(x: [50], y: 176, w: 29),
+                    Rect(x: [35, 61], y: 161, size: (4, 15), color: 'Ы'),
+                ],
+                east: [Plinth(20), Dentils(179)],
+            ),
+            Battlement(at: (0, 0, 188), size: (100, 62)),
+            Roof(at: (6, 6, 193), size: (88, 50, 22), shape: Hipped),
+        ]),
+
+        // Крыльцо: арка, карниз и ступенчатый парапет с шарами.
+        Group(at: [(229, -6, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (94, 14, 102),
+                south: [GreatDoor(x: 47, half: 30, h: 76)],
+            ),
+            Block(at: (-2, -2, 102), size: (98, 16, 7), skin: Trim),
+            Block(at: (0, 0, 109), size: (94, 6, 7), skin: Brick),
+            Block(at: (24, 0, 109), size: (46, 6, 12), skin: Brick),
+            Block(at: (23, -1, 121), size: (9, 8, 3), skin: Trim),
+            Block(at: (61, -1, 121), size: (9, 8, 3), skin: Trim),
+            Block(at: (31, 0, 109), size: (32, 6, 20), skin: Brick),
+            Block(at: (30, -1, 129), size: (9, 8, 3), skin: Trim),
+            Block(at: (54, -1, 129), size: (9, 8, 3), skin: Trim),
+            Block(at: (38, 0, 109), size: (18, 6, 28), skin: Brick),
+            Block(at: (37, -1, 137), size: (9, 8, 3), skin: Trim),
+            Block(at: (47, -1, 137), size: (9, 8, 3), skin: Trim),
+            Block(at: (37, -1, 137), size: (20, 8, 4), skin: Trim),
+            Group(at: [(12, 0, 116), (72, 0, 116)], parts: [
+                Block(at: (0, 0, 0), size: (9, 6, 4), skin: Brick),
+                Block(at: (-1, -1, 4), size: (11, 8, 4), skin: Trim),
+            ]),
+            Group(at: [(1, -1, 116), (85, -1, 116), (43, -1, 141)], parts: [
+                Block(at: (0, 0, 0), size: (8, 8, 4), skin: Trim),
+                Ball(at: (0, 0, 3), size: (8, 8, 11), skin: Knob),
+            ]),
+            // Каменные тумбы и ступени.
+            Block(at: (-3, -4, 0), size: (17, 10, 24), skin: Stones),
+            Block(at: (80, -4, 0), size: (17, 10, 24), skin: Stones),
+            Block(at: (15, -9, 0), size: (64, 12, 2), skin: Plain('ё', '(', ')')),
+            Block(at: (15, -5, 2), size: (64, 12, 2), skin: Plain('ё', '(', ')')),
+            Block(at: (15, -1, 4), size: (64, 12, 2), skin: Plain('ё', '(', ')')),
+        ]),
+
+        // Низкое правое крыло за зубцами.
+        Group(at: [(326, 12, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (106, 164, 100),
+                south: [
+                    Plinth(20),
+                    Dentils(91),
+                    Hooded(x: [32, 76], y: 34, size: (17, 40)),
+                    Cellar([32, 76]),
+                ],
+                east: [
+                    Plinth(20),
+                    Dentils(91),
+                    Hooded(x: [28, 64, 100, 136], y: 34, size: (16, 40)),
+                    Cellar([28, 64, 100, 136]),
+                ],
+            ),
+            Battlement(at: (0, 0, 100), size: (106, 164)),
+            Roof(at: (-6, 6, 105), size: (106, 60, 20), shape: Ridged),
+        ]),
+
+        // Второй ярус крыла под своей крышей.
+        Group(at: [(326, 46, 0)], parts: [
+            Block(at: (0, 0, 105), size: (86, 84, 26), skin: Brick),
+            Block(at: (0, -2, 131), size: (88, 88, 4), skin: Trim),
+            Roof(at: (-4, -4, 135), size: (94, 92, 40), shape: Ridged, skin: FringedMetal(edge: 5)),
+            Dormer(at: (34, 10, 142), w: 16, h: 16, frame: 'Ъ'),
+            Chimney(at: (12, 18, 148), h: 44),
+        ]),
+
+        // Круглая башня: белый венец на кронштейнах, кирпичные зубцы и железная крыша.
+        Group(at: [(358, 108, 0)], parts: [
+            RoundWalls(at: (0, 0, 0), side: 66, h: 236, width: 80, shift: 26, marks: [
+                Slit(x: [14, 40, 62], y: 176, h: 24),
+                Slit(x: [27], y: 138, h: 24),
+            ]),
+            Drum(at: (-3, -3, 228), size: (72, 72, 8), skin: Rim(step: 7, fill: 4, color: 'Ы', gap: 'Ф')),
+            Drum(at: (-6, -6, 236), size: (78, 78, 6), skin: Rim(color: 'Ы')),
+            Drum(at: (-3, -3, 242), size: (72, 72, 9), skin: BrickRim),
+            Drum(at: (3, 3, 251), size: (60, 60, 1), skin: Sheets),
+            RoundMerlons(at: (33, 33, 251), radius: 33),
+            Block(at: (32, 32, 251), size: (2, 2, 52), skin: Plain('^', '!', '@')),
+        ]),
+
+        // Кусты вдоль цоколя, вход и окна подвала свободны.
+        Bush(at: (92, 2, 0), side: 22),
+        Bush(at: (110, 4, 0), side: 18),
+        Bush(at: (166, -4, 0), side: 24),
+        Bush(at: (188, 0, 0), side: 18),
+        Bush(at: (344, -4, 0), side: 20),
+        Bush(at: (396, -2, 0), side: 24),
+    ]),
+)

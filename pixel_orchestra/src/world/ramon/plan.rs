@@ -23,8 +23,6 @@ pub enum Cover {
     Road,
     Gravel,
     Brick,
-    /// Лестница по склону: сколько точек пройдено от её верха и сколько до края.
-    Steps(f32, f32),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -33,8 +31,6 @@ struct Segment {
     half: f32,
     from: Vec2,
     to: Vec2,
-    /// Длина дороги до начала отрезка.
-    start: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -114,12 +110,10 @@ impl<T: Copy> Near<T> {
 }
 
 impl Segment {
-    /// Место вдоль дороги и расстояние до её края, если точка на ней.
-    fn covers(&self, plan: Vec2) -> Option<(f32, f32)> {
+    fn covers(&self, plan: Vec2) -> bool {
         let way = self.to - self.from;
         let part = ((plan - self.from).dot(way) / way.length_squared()).clamp(0.0, 1.0);
-        let inside = self.half - plan.distance(self.from + way * part);
-        (inside > 0.0).then(|| (self.start + part * way.length(), inside))
+        plan.distance(self.from + way * part) < self.half
     }
 }
 
@@ -153,7 +147,6 @@ fn cover(word: &str) -> Cover {
         "brick" => Cover::Brick,
         "lawn" => Cover::Lawn,
         "lot" => Cover::Lot,
-        "steps" => Cover::Steps(0.0, 0.0),
         _ => panic!("в плане незнакомое покрытие {word}"),
     }
 }
@@ -168,7 +161,6 @@ impl Plan {
             match words[0] {
                 "way" => {
                     let half = number(2) as f32 / 2.0;
-                    let mut start = 0.0;
                     for pair in points(&words[3..]).windows(2) {
                         let [from, to] = [pair[0], pair[1]];
                         if from == to {
@@ -179,9 +171,7 @@ impl Plan {
                             half,
                             from,
                             to,
-                            start,
                         };
-                        start += from.distance(to);
                         plan.segments
                             .insert(from.min(to) - half, from.max(to) + half, segment);
                     }
@@ -288,11 +278,10 @@ impl Plan {
     pub fn cover(&self, plan: Vec2) -> Cover {
         let mut found = Cover::Wild;
         for segment in self.segments.at(plan) {
-            let Some((along, inside)) = segment.covers(plan) else {
+            if !segment.covers(plan) {
                 continue;
-            };
+            }
             match segment.cover {
-                Cover::Steps(..) => return Cover::Steps(along, inside),
                 // Проезжая часть не прерывается там, где к ней выходит дорожка.
                 Cover::Road => found = Cover::Road,
                 other if found == Cover::Wild => found = other,
@@ -323,19 +312,17 @@ mod tests {
         for (name, x, y, cover) in [
             ("улица у ворот", 400.0, -30.0, Cover::Road),
             ("кольцо парка", 446.0, -1382.0, Cover::Gravel),
-            ("южный партер", 300.0, -500.0, Cover::Lawn),
+            ("южный партер", 400.0, -500.0, Cover::Lawn),
+            ("дорожка через лужайку", 294.0, -500.0, Cover::Gravel),
             ("газон круглого двора", 230.0, 412.0, Cover::Lawn),
-            ("двор служб", -410.0, 480.0, Cover::Brick),
+            ("дорожка двора служб", -454.0, 480.0, Cover::Brick),
+            ("газон двора служб", -390.0, 480.0, Cover::Lawn),
             ("площадь на северо-востоке", -1288.0, 741.0, Cover::Lot),
             ("дорога на склоне", 511.0, 1214.0, Cover::Road),
             ("лес", 1100.0, 1600.0, Cover::Wild),
         ] {
             assert_eq!(PLAN.cover(Vec2::new(x, y)), cover, "{name}");
         }
-        assert!(matches!(
-            PLAN.cover(Vec2::new(264.0, 1400.0)),
-            Cover::Steps(..)
-        ));
         assert!(PLAN.houses.len() > 15 && PLAN.rows.len() > 8);
     }
 

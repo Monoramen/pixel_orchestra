@@ -48,8 +48,9 @@ ROWS = [  # ряды деревьев и кустов: шаг в точках п
 DRAWN = [
     # Лужайка с партерами, двор служб и двор перед дворцом.
     "area lawn -440 -930 -530 -110 690 -110 640 -765",
-    "area brick -440 330 -130 330 -130 624 -440 624",
-    "area lawn -380 390 -180 390 -180 564 -380 564",
+    "area brick -470 300 -130 300 -130 352 -300 352 -300 624 -470 624",
+    "area lawn -438 352 -338 352 -338 588 -438 588",
+    "area gravel -188 590 -112 590 -112 668 -144 668 -144 780 -188 780",
     # Аллеи и стриженые кусты вокруг лужайки, липы вдоль улиц.
     "row tree 100 -470 -860 -505 -130", "row bush 48 -400 -900 -455 -140",
     "row tree 100 650 -720 670 -130", "row bush 48 600 -730 620 -140",
@@ -58,7 +59,25 @@ DRAWN = [
     "row tree 105 -560 -1960 -545 -1100", "row tree 105 640 -2200 650 -1450",
     "row tree 105 -520 -2050 70 -2190",
     # Терраса спускается к дороге длинной лестницей.
-    "way steps 48 264 1180 266 1590", "way path 26 266 1590 420 1650 600 1240",
+    "way path 26 136 1638 190 1668 330 1668 420 1650 600 1240",
+    # Главная аллея парка на снимке шириной 4,5 м, дорожки через лужайку по бокам от неё — 1,7 м.
+    "way path 46 119 -1256 119 -1105 120 -1045 125 -941 129 -830 130 -797 137 -160 138 -110 137 -62 136 -15",
+    "way path 18 -43 -112 -46 -892", "way path 18 296 -112 292 -840",
+    # Выходы парка: южная и восточная дорожки за стеной шире и доходят до улиц.
+    "way path 26 110 -2248 110 -2400", "area gravel 62 -2286 161 -2286 161 -2390 62 -2390",
+    "area gravel 706 -1335 880 -1335 880 -1398 706 -1398",
+    # Улицы шире, чем в `ROADS`, и их середина сдвинута; вдоль них тротуары.
+    "way road 140 -760 -2160 -748 -2050 -731 -1850 -699 -1400 -670 -1130 -645 -700 -650 -250 -670 -60",
+    "way path 18 -655 -1850 -620 -1400 -591 -1130 -567 -700 -580 -250 -600 -70",
+    "way road 108 -850 -2140 -760 -2180 -530 -2240 110 -2410 510 -2535 692 -2600",
+    "way path 20 -650 -2106 -562 -2146 46 -2314 174 -2338 638 -2455",
+    "way road 64 -600 -20 136 -22 530 -36 700 -32",
+    "way path 20 746 -60 742 -590", "way path 20 742 -820 736 -1800",
+    # Круг перед дворцом раскрывается к воротам, от него дорожки к корпусам, двору служб и проходу.
+    "area gravel 10 290 75 190 105 110 165 110 200 180 290 300",
+    "area gravel 40 570 230 570 230 610 40 610",
+    "way path 40 290 310 430 255 590 250", "way path 22 0 270 -60 252 -454 252 -454 310",
+    "way path 30 -100 612 10 520", "area brick -140 300 -20 300 -20 352 -140 352",
     # Цех сахарного завода у края области.
     "house grey 2 -80 3090 340 200",
 ]
@@ -74,11 +93,12 @@ HOUSES = {  # номер: (вид, этажей)
 
 FENCES = (288180927, 272236768, 272236770)
 YARD = (131, 412)                      # середина круглого двора
+RING = (119, -1381)                    # клумба парка, дорожка вокруг неё шире остальных
 
 
-def disc(radius):
+def disc(radius, middle=YARD):
     turns = (math.tau * i / 40 for i in range(40))
-    return [(YARD[0] + radius * math.cos(a), YARD[1] + radius * math.sin(a)) for a in turns]
+    return [(middle[0] + radius * math.cos(a), middle[1] + radius * math.sin(a)) for a in turns]
 
 
 def fetch(folder, name, url, data=None):
@@ -125,6 +145,12 @@ def plan(point):
 def in_oval(p, reach=1.0):
     e, n = (p[0] - CORNER[0]) / DOTS - OVAL[0], (p[1] - CORNER[1]) / DOTS - OVAL[1]
     return math.hypot(e / OVAL[2], n / OVAL[3]) < reach
+
+
+def nudged(p):
+    """Дорожка к юго-восточному углу парка: на снимке она у самого угла стены, а в OSM на 1,6 м западнее."""
+    near = max(0, 1 - abs(p[1] + 2320) / 130) if 540 < p[0] < 700 else 0
+    return (p[0] + 17 * min(1, near * 1.5), p[1])
 
 
 def rounded(points):
@@ -195,7 +221,10 @@ def main():
             # Круг перед дворцом посыпан тем же камнем, что и весь двор.
             is_yard = all(math.dist(p, YARD) < 240 for p in points)
             surface = "path" if kind in ("footway", "path") or is_yard else "road"
-            lines.append(f"way {surface} {ROADS[kind]} {write(rounded(points))}")
+            road = rounded(points)
+            if kind == "footway":
+                road = [nudged(p) for p in road]
+            lines.append(f"way {surface} {ROADS[kind]} {write(road)}")
         elif way["id"] in FENCES:
             lines.append(f"fence {write(points)}")
         elif tags.get("amenity") == "parking":
@@ -211,8 +240,10 @@ def main():
         lines += [f"area {kind} {write(plan(metres_of(p)) for p in area)}" for area in areas]
     for kind, step, row in ROWS:
         lines.append(f"row {kind} {step} {write(plan(metres_of(p)) for p in row)}")
-    lines += [f"area gravel {write(disc(228))}", "area gravel -112 600 330 600 330 700 -112 700"]
+    lines += [f"area gravel {write(disc(186))}", "area gravel -112 600 330 600 330 700 -112 700"]
     lines += [f"area lawn {write(disc(136))}"] + DRAWN
+    ring = disc(119, RING)
+    lines.append(f"way path 36 {write(ring + ring[:1])}")
     ground = heights(folder)
     zero = ground(*GATE)
     lines.append(f"heights {GRID} {HALF}")

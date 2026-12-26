@@ -1,0 +1,19 @@
+// Кусок аллеи: песчаная дорожка в каменном бордюре между двумя низкими изгородями, идёт на север.
+// Образец — `docs/ramon/pixel/estate/avenue.png`. Куски одного размера ставятся встык.
+(
+    size: (76, 288),
+    body: Parts([
+        Block(at: (0, 0, 0), size: (76, 288, 1), skin: Plain('7', '6', '5')),
+        Block(at: (15, 5, 1), size: (46, 278, 1), skin: Gravel),
+        // Бордюр по кругу.
+        Group(at: [(10, 0, 0), (61, 0, 0)], parts: [
+            Block(at: (0, 0, 0), size: (5, 288, 3), skin: Slabs(step: (5, 12), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        ]),
+        Group(at: [(10, 0, 0), (10, 283, 0)], parts: [
+            Block(at: (0, 0, 0), size: (56, 5, 3), skin: Slabs(step: (12, 5), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        ]),
+        Group(at: [(0, 0, 1), (66, 0, 1)], parts: [
+            Block(at: (0, 0, 0), size: (10, 288, 11), skin: Leaves),
+        ]),
+    ]),
+)

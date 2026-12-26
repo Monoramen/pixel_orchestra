@@ -4,8 +4,9 @@
 use bevy::math::{IVec2, Vec2};
 
 use super::{
+    grand::OAK,
     pixels::{PixelSheet, Symbols, build_sheet},
-    plants::{Frame, LIGHT, Plant, Ramp},
+    plants::{Frame, LIGHT, Plant, step},
 };
 use crate::world::noise::chance;
 
@@ -36,7 +37,6 @@ const FLOOR: f32 = SHRUB_SIZE as f32 - 4.0;
 
 /// Пучков листвы в кусте.
 const TUFTS: i32 = 44;
-const GREEN: Ramp = ['0', 'T', 'V', 'W', 'X'];
 
 impl Shrub {
     pub fn index(self) -> usize {
@@ -86,7 +86,7 @@ pub fn sheet() -> PixelSheet {
 fn bush(seed: u32, size: Vec2, bloom: Option<[char; 3]>) -> Symbols {
     let mut frame = Frame::sized(SHRUB_SIZE);
     let center = Vec2::new(MIDDLE, FLOOR - size.y);
-    frame.ellipse(center, size * 0.92, |_| GREEN[0]);
+    frame.ellipse(center, size * 0.92, |_| OAK[0]);
     let mut tufts: Vec<_> = (0..TUFTS)
         .map(|index| {
             let part = Vec2::from_angle(index as f32 * 2.4) * (index as f32 / TUFTS as f32).sqrt();
@@ -124,7 +124,7 @@ impl Frame {
             let luck = chance(seed, 85, at);
             if part.length() < 0.8 + 0.3 * luck {
                 let tone = bright + 1.5 * part.dot(LIGHT) + 0.9 * luck - 0.45;
-                self.put(at.x, at.y, GREEN[tone.clamp(0.0, 4.0) as usize]);
+                self.put(at.x, at.y, step(&OAK, tone));
             }
         }
     }

@@ -1,0 +1,38 @@
+// Левая башня ворот: восьмигранный ствол с часами, над ним ярус поуже и железный конус.
+(
+    size: (46, 46),
+    shadow: 40,
+    body: Parts([
+        Foot(side: 46, cut: 11),
+        Shaft(
+            at: (0, 0, 0),
+            size: (46, 46, 158),
+            cut: 11,
+            south: [
+                Door(x: 12, y: 14, size: (13, 38)),
+                Lancet(x: [12], y: 72, size: (13, 44)),
+                Clock(x: 12, y: 137, r: 11),
+            ],
+            east: [Lancet(x: [12], y: 72, size: (13, 44))],
+        ),
+        Crown(at: (0, 0, 158), side: 46, cut: 11),
+
+        Group(at: [(6, 6, 167)], parts: [
+            Shaft(
+                at: (0, 0, 0),
+                size: (34, 34, 54),
+                cut: 8,
+                south: [
+                    Rect(x: [0], y: 0, size: (18, 10), color: 'Д'),
+                    Lancet(x: [9], y: 6, size: (9, 34)),
+                ],
+                east: [
+                    Rect(x: [0], y: 0, size: (18, 10), color: 'Д'),
+                    Lancet(x: [9], y: 6, size: (9, 34)),
+                ],
+            ),
+            Crown(at: (0, 0, 54), side: 34, cut: 8),
+            ConeRoof(at: (1, 1, 63), side: 32, h: 40, pole: 36),
+        ]),
+    ]),
+)

@@ -1,0 +1,151 @@
+// Свитский корпус справа от ворот: двухэтажная середина с балконом под зубцами
+// и два низких крыла со слуховыми окнами. Образец — `docs/ramon/pixel/estate/svitsky.png`.
+(
+    size: (368, 112),
+    shadow: 40,
+    body: Parts([
+        // Западное крыло.
+        Group(at: [(0, 8, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (96, 100, 82),
+                south: [
+                    Plinth(12),
+                    Dentils(73),
+                    Window(x: [22, 52], y: 24, size: (18, 36), bar: 'b'),
+                    PanelDoor(x: 82, y: 9, size: (15, 44)),
+                ],
+            ),
+            Roof(at: (-4, -4, 82), size: (102, 108, 56), shape: Ridged),
+            Block(at: (-5, -5, 80), size: (101, 4, 4), skin: Plain('^', '~', '@')),
+            Block(at: (-4, 48, 136), size: (102, 4, 4), skin: Plain('^', '~', '@')),
+            Dormer(at: (36, 8, 92), w: 24, h: 28, frame: 'b'),
+            Pipe(at: (-3, -5, 0), h: 76),
+            // Крыльцо в две ступени.
+            Block(at: (71, -12, 0), size: (23, 12, 5), skin: Plain('ё', '(', ')')),
+            Block(at: (73, -6, 5), size: (19, 6, 5), skin: Plain('ё', '(', ')')),
+        ]),
+
+        // Восточное крыло, на его щипце белая кайма и чердачное окошко.
+        Group(at: [(266, 8, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (102, 100, 82),
+                south: [
+                    Plinth(12),
+                    Dentils(73),
+                    PanelDoor(x: 18, y: 9, size: (15, 44)),
+                    Window(x: [50, 80], y: 24, size: (18, 36), bar: 'b'),
+                ],
+                east: [
+                    Plinth(12),
+                    Window(x: [38], y: 24, size: (22, 40), bar: 'b'),
+                ],
+            ),
+            Roof(
+                at: (-2, -4, 82),
+                size: (108, 108, 56),
+                shape: Ridged,
+                skin: FringedMetal(edge: 7, line: 1, foot: 5),
+            ),
+            Block(at: (0, -5, 80), size: (107, 4, 4), skin: Plain('^', '~', '@')),
+            Block(at: (-2, 48, 136), size: (108, 4, 4), skin: Plain('^', '~', '@')),
+            Block(at: (106, 45, 94), size: (1, 10, 20), skin: Picture(
+                south: [
+                    "Ы", "Ы", "Ы", "Ы", "Ы", "Ы", "Ы", "Ы", "Ы", "Ы",
+                    "Ы", "Ы", "Ы", "Ы", "Ы", "Ы", "Ы", "Ы", "Ы", "Ы",
+                ],
+                east: [
+                    "ЪЪЪЪЪЪЪЪЪЪ",
+                    "ЪЪЪЪЪЪЪЪЪЪ",
+                    "ЪЪzzzzzzЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪBBBBBBЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪBBBBBBЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪJJBBJJЪЪ",
+                    "ЪЪЪЪЪЪЪЪЪЪ",
+                    "ЪЪЪЪЪЪЪЪЪЪ",
+                    "ЦЦЦЦЦЦЦЦЦЦ",
+                ],
+            )),
+            Dormer(at: (48, 8, 92), w: 24, h: 28, frame: 'b'),
+            Pipe(at: (1, -5, 0), h: 76),
+            Pipe(at: (100, -5, 0), h: 76),
+            Block(at: (7, -12, 0), size: (23, 12, 5), skin: Plain('ё', '(', ')')),
+            Block(at: (9, -6, 5), size: (19, 6, 5), skin: Plain('ё', '(', ')')),
+        ]),
+
+        // Двухэтажная середина под шатровой крышей.
+        Group(at: [(96, 4, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (170, 104, 140),
+                south: [
+                    Plinth(12),
+                    Dentils(131),
+                    Window(x: [25, 145], y: 24, size: (20, 38), bar: 'b'),
+                    Window(x: [17, 34, 136, 153], y: 84, size: (11, 30), bar: 'b'),
+                ],
+                east: [Plinth(12), Dentils(131)],
+            ),
+            Block(at: (-2, -2, 140), size: (174, 108, 3), skin: Trim),
+            Block(at: (-4, -4, 143), size: (178, 112, 3), skin: Plain('^', '~', '@')),
+            Roof(at: (-4, -4, 145), size: (178, 112, 46), shape: Hipped),
+            Chimney(at: (60, 72, 166), h: 52),
+            Chimney(at: (92, 72, 166), h: 52),
+            Chimney(at: (152, 28, 148), h: 48),
+            Chimney(at: (152, 68, 148), h: 48),
+        ]),
+
+        // Выступ с балконом: две лопатки, пояса кирпичных арочек и зубцы.
+        Group(at: [(146, 0, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (70, 16, 172),
+                south: [
+                    Plinth(12),
+                    Window(x: [35], y: 22, size: (20, 38), bar: 'b'),
+                    Window(x: [24, 46], y: 84, size: (13, 42), bar: 'b'),
+                    Rect(x: [11], y: 146, size: (48, 1), color: 'Г'),
+                    Rect(x: [13, 20, 27, 34, 41, 48, 55], y: 137, size: (4, 7), color: 'Ц'),
+                    Rect(x: [14, 21, 28, 35, 42, 49, 56], y: 144, size: (2, 1), color: 'Ц'),
+                    Rect(x: [2, 9, 16, 23, 30, 37, 44, 51, 58, 65], y: 160, size: (4, 9), color: 'Ц'),
+                    Rect(x: [3, 10, 17, 24, 31, 38, 45, 52, 59, 66], y: 169, size: (2, 1), color: 'Ц'),
+                ],
+                east: [Plinth(12)],
+            ),
+            Group(at: [(0, -2, 0), (60, -2, 0)], parts: [
+                Block(at: (0, 0, 0), size: (10, 2, 158), skin: Brick),
+                Block(at: (-1, -1, 0), size: (12, 4, 20), skin: Stones),
+                Block(at: (-1, -1, 20), size: (12, 4, 2), skin: Trim),
+            ]),
+            Block(at: (-2, -3, 171), size: (74, 20, 11), skin: Brick),
+            Group(at: [
+                (-2, -3, 182), (11, -3, 182), (25, -3, 182),
+                (38, -3, 182), (52, -3, 182), (65, -3, 182),
+            ], parts: [
+                Block(at: (0, 0, 0), size: (7, 5, 7), skin: Brick),
+                Block(at: (-1, -1, 7), size: (9, 6, 3), skin: Trim),
+            ]),
+
+            // Балкон на двух кронштейнах.
+            Block(at: (12, -7, 68), size: (5, 7, 5), skin: Trim),
+            Block(at: (12, -10, 73), size: (5, 10, 5), skin: Trim),
+            Block(at: (53, -7, 68), size: (5, 7, 5), skin: Trim),
+            Block(at: (53, -10, 73), size: (5, 10, 5), skin: Trim),
+            Block(at: (7, -13, 78), size: (56, 13, 4), skin: Trim),
+            Block(at: (7, -13, 82), size: (56, 1, 14), skin: Grille(step: 4, color: 'K')),
+            Block(at: (62, -13, 82), size: (1, 13, 14), skin: Grille(step: 4, color: 'K')),
+        ]),
+    ]),
+)

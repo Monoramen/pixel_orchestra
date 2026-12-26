@@ -75,6 +75,13 @@ impl Glow {
         offset: FLAME,
         flickers: true,
     };
+    /// Фонарь парка в усадьбе: горит ровно, место уже указано на высоте света.
+    pub const LAMP: Self = Self {
+        radius: 84.0,
+        power: 1.0,
+        offset: Vec2::ZERO,
+        flickers: false,
+    };
     /// Предмет слегка светится, чтобы его было легко заметить.
     pub const ITEM: Self = Self {
         radius: 26.0,

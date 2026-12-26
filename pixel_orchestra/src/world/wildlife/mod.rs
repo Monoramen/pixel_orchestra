@@ -7,21 +7,25 @@ pub(super) use motion::Life;
 use bevy::prelude::*;
 
 use super::{
-    Chop, Ground, TILE_SIZE, WorldMap, depth,
+    Chop, Ground, Ramon, TILE_SIZE, WorldMap, depth,
+    ecology::Dweller,
     noise::hash,
     tile_at,
-    view::{SHADOW_OPACITY, SHADOWS_Z},
+    view::{SHADOW_OPACITY, SHADOWS_Z, fade, plant_bottom},
 };
 use crate::{
     art::{
         GameArt,
         animals::{AnimalKind, frame},
         beasts::{self, BEAST_FLOOR, BEAST_SIZE},
+        grand,
         pixels::SPRITE_SIZE,
+        plants::{self, Plant},
     },
     light::LIGHT_Z,
     player::{MovePlayer, Player},
     state::in_world,
+    weather::{MoveSky, Sky, snow::Dress},
 };
 
 /// После долгой паузы кадра никто не должен прыгать далеко.
@@ -31,6 +35,8 @@ const PAWS: Rect = Rect {
     min: Vec2::new(-5.0, 0.0),
     max: Vec2::new(5.0, 4.0),
 };
+/// Птица сидит на ветке, а не на самом кончике листа.
+const CLAWS: f32 = 2.0;
 /// Светлячки горят поверх вечерней темноты.
 const FIREFLY_Z: f32 = LIGHT_Z + 0.5;
 
@@ -42,6 +48,8 @@ struct Animal {
     life: Life,
     /// Тень объёмного животного: в прыжке и в полёте она остаётся на земле.
     shadow: Option<Entity>,
+    /// Дерево, на верхушке которого оно сидит.
+    tree: Option<Plant>,
 }
 
 #[derive(Component)]
@@ -55,13 +63,28 @@ impl Plugin for WildlifePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Chop>().add_systems(
             Update,
-            (leave, live).chain().after(MovePlayer).run_if(in_world),
+            (leave, live)
+                .chain()
+                .after(MovePlayer)
+                .after(MoveSky)
+                .run_if(in_world),
         );
     }
 }
 
 /// Животное, которое живёт на этом тайле. Место одно и то же при каждой загрузке чанка.
-pub(super) fn settle(kind: AnimalKind, tile: IVec2) -> Life {
+pub(super) fn settle(dweller: &Dweller, is_isometric: bool) -> Life {
+    let Dweller { kind, tile, tree } = *dweller;
+    if let Some(tree) = tree {
+        let top = if is_isometric {
+            grand::top(tree)
+        } else {
+            plants::top(tree)
+        };
+        let mut life = Life::new(kind, plant_bottom(tile, tree), hash(0, 78, tile));
+        life.top = top.expect("птицы сидят только на высоких деревьях") - CLAWS;
+        return life;
+    }
     let corner = tile.as_vec2() * TILE_SIZE;
     let home = corner
         + match kind {
@@ -103,11 +126,12 @@ pub(super) fn spawn(
     commands: &mut Commands,
     art: &GameArt,
     root: Entity,
-    animals: Vec<(AnimalKind, IVec2)>,
+    animals: Vec<Dweller>,
     is_isometric: bool,
 ) {
-    for (kind, tile) in animals {
-        let life = settle(kind, tile);
+    for dweller in animals {
+        let life = settle(&dweller, is_isometric);
+        let Dweller { kind, tree, .. } = dweller;
         if let Some([index, shadow]) = beast_frames(&life).filter(|_| is_isometric) {
             let shadow = Sprite {
                 color: Color::WHITE.with_alpha(SHADOW_OPACITY),
@@ -120,7 +144,7 @@ pub(super) fn spawn(
                 ChildOf(root),
                 beast_sprite(art, index),
                 Transform::from_translation(middle(&life)),
-                Animal { life, shadow },
+                Animal { life, shadow, tree },
             ));
             continue;
         }
@@ -136,7 +160,11 @@ pub(super) fn spawn(
                 ..Sprite::from_atlas_image(art.animals.clone(), atlas)
             },
             Transform::from_translation(middle(&life)),
-            Animal { life, shadow: None },
+            Animal {
+                life,
+                shadow: None,
+                tree,
+            },
         ));
     }
 }
@@ -151,12 +179,13 @@ pub(super) fn middle(life: &Life) -> Vec3 {
     (ground + Vec2::Y * (life.height() + SPRITE_SIZE as f32 / 2.0)).extend(z)
 }
 
-/// Где животное стоит в глубину. Дятел и сова сидят на стволе, поэтому они ближе дерева:
-/// оно стоит на нижнем крае тайла.
+/// Где животное стоит в глубину. Птицы на дереве чуть ближе него, чтобы оно их не закрыло.
+/// Дерево стоит на нижнем крае тайла, а место дятла и совы выше: на середине ствола.
 pub(super) fn floor(life: &Life) -> f32 {
     let ground = life.place.y.round();
     match life.kind {
         AnimalKind::Woodpecker | AnimalKind::Owl => ground - 8.0,
+        AnimalKind::Crow | AnimalKind::Magpie => ground - 2.0,
         _ => ground,
     }
 }
@@ -195,16 +224,20 @@ fn leave(mut chops: MessageReader<Chop>, mut animals: Query<&mut Animal>) {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
 fn live(
     mut commands: Commands,
     time: Res<Time>,
     map: Res<WorldMap>,
+    sky: Res<Sky>,
+    ramon: Option<Res<Ramon>>,
     player: Single<&Player>,
     mut animals: Query<(Entity, &mut Animal, &mut Transform, &mut Sprite)>,
     mut shadows: Query<(&mut Transform, &mut Sprite), IsShadow>,
 ) {
     let seconds = time.delta_secs().min(MAX_FRAME_SECONDS);
     let hero = player.pixel_position();
+    let dress = Dress::new(sky.lying(), sky.wind().length(), sky.time());
     for (entity, mut animal, mut transform, mut sprite) in &mut animals {
         let life = &animal.life;
         // Правила места зависят только от вида, а не от того, где животное сейчас.
@@ -217,7 +250,15 @@ fn live(
             commands.entity(entity).despawn();
             continue;
         }
-        transform.set_if_neq(Transform::from_translation(middle(life)));
+        let mut place = middle(life);
+        if let Some(tree) = animal.tree.filter(|_| !life.is_leaving()) {
+            // Верхушку качает ветер, и птицу вместе с ней.
+            place.x += dress.sway(tree, life.top, ramon.is_some());
+        }
+        transform.set_if_neq(Transform::from_translation(place));
+        // Кто не зимует, тот прячется, пока лежит снег.
+        let is_out = if life.is_out(sky.lying()) { 1.0 } else { 0.0 };
+        fade(&mut sprite, is_out, seconds);
         let shadow = animal
             .shadow
             .and_then(|shadow| shadows.get_mut(shadow).ok());
@@ -225,6 +266,7 @@ fn live(
         {
             show_frame(&mut sprite, index);
             show_frame(&mut shadow, shade);
+            fade(&mut shadow, is_out * SHADOW_OPACITY, seconds);
             place.set_if_neq(Transform::from_translation(shadow_middle(life)));
             continue;
         }
@@ -248,13 +290,53 @@ fn show_frame(sprite: &mut Mut<Sprite>, index: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::drawn_map::parse;
+    use crate::{weather::Weather, world::drawn_map::parse};
+
+    fn on_ground(kind: AnimalKind, tile: IVec2) -> Dweller {
+        let tree = None;
+        Dweller { kind, tile, tree }
+    }
+
+    /// Снег лёг: ёж спрятался, лиса осталась.
+    #[test]
+    fn snow_hides_everyone_but_the_fox() {
+        let map = parse(&["@........."]);
+        let mut app = App::new();
+        let step = std::time::Duration::from_millis(16);
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step))
+            .insert_resource(GameArt::default())
+            .insert_resource(Sky::settled(Weather::Snow))
+            .add_systems(Update, live);
+        app.world_mut().spawn(Player::new(map.start_position()));
+        app.insert_resource(map);
+        app.add_systems(Startup, |mut commands: Commands, art: Res<GameArt>| {
+            let root = commands.spawn_empty().id();
+            let kinds = [AnimalKind::Hedgehog, AnimalKind::Fox];
+            let animals = kinds.map(|kind| on_ground(kind, IVec2::X * 8)).to_vec();
+            spawn(&mut commands, &art, root, animals, true);
+        });
+        for _ in 0..60 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let mut animals = world.query::<(&Animal, &Sprite)>();
+        for (animal, sprite) in animals.iter(world) {
+            let is_fox = animal.life.kind == AnimalKind::Fox;
+            assert_eq!(sprite.color.alpha(), if is_fox { 1.0 } else { 0.0 });
+        }
+        let mut shadows = world.query_filtered::<&Sprite, With<AnimalShadow>>();
+        let shown = shadows
+            .iter(world)
+            .filter(|shadow| shadow.color.alpha() > 0.0);
+        assert_eq!(shown.count(), 1);
+    }
 
     #[test]
     fn duck_stays_on_water_and_hare_on_land() {
         let map = parse(&["~~~", "@.T"]);
         let (duck, hare) = [AnimalKind::Duck, AnimalKind::Hare]
-            .map(|kind| settle(kind, IVec2::ZERO))
+            .map(|kind| settle(&on_ground(kind, IVec2::ZERO), false))
             .into();
         let (water, land, tree) = (
             Vec2::new(24.0, 20.0),
@@ -275,12 +357,13 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step))
             .insert_resource(GameArt::default())
+            .insert_resource(Sky::new(1, None))
             .add_systems(Update, live);
         app.world_mut().spawn(Player::new(map.start_position()));
         app.insert_resource(map);
         app.add_systems(Startup, |mut commands: Commands, art: Res<GameArt>| {
             let root = commands.spawn_empty().id();
-            let animals = vec![(AnimalKind::Hedgehog, IVec2::X)];
+            let animals = vec![on_ground(AnimalKind::Hedgehog, IVec2::X)];
             spawn(&mut commands, &art, root, animals, false);
         });
         for _ in 0..5 {
@@ -301,12 +384,13 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step))
             .insert_resource(GameArt::default())
+            .insert_resource(Sky::new(1, None))
             .add_systems(Update, live);
         app.world_mut().spawn(Player::new(map.start_position()));
         app.insert_resource(map);
         app.add_systems(Startup, |mut commands: Commands, art: Res<GameArt>| {
             let root = commands.spawn_empty().id();
-            let animals = vec![(AnimalKind::Hare, IVec2::X)];
+            let animals = vec![on_ground(AnimalKind::Hare, IVec2::X)];
             spawn(&mut commands, &art, root, animals, true);
         });
         let mut highest: f32 = 0.0;

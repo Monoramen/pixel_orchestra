@@ -3,10 +3,12 @@
 use bevy::math::{IVec2, Vec2, Vec3, Vec3Swizzles};
 
 use super::Dice;
+use crate::art::hero::TILT;
 
-/// Сколько секунд держится след на сухом песке.
-pub const PRINT_SECONDS: f32 = 40.0;
-const MOST_PRINTS: usize = 300;
+/// Сколько секунд держится след: на песке его заносит ветер, на снегу он лежит дольше.
+const SAND_SECONDS: f32 = 40.0;
+const SNOW_SECONDS: f32 = 120.0;
+const MOST_PRINTS: usize = 500;
 const GRAVITY: f32 = 260.0;
 const MOST_DROPS: usize = 300;
 pub const RING_SECONDS: f32 = 0.9;
@@ -14,10 +16,57 @@ pub const RING_SECONDS: f32 = 0.9;
 #[derive(Debug, Clone, Copy)]
 pub struct Print {
     pub at: IVec2,
-    /// След вытянут вдоль взгляда: вбок или вверх-вниз.
-    pub sideways: bool,
-    pub age: f32,
+    /// Куда смотрит носок, на земле. Длина 1.
+    way: Vec2,
+    age: f32,
     pub on_snow: bool,
+}
+
+/// Какая часть следа видна в пикселе.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tread {
+    /// Дальний край вмятины: он в тени.
+    Shade,
+    Bottom,
+    /// Выдавленный край, на него падает свет.
+    Rim,
+}
+
+/// Дальше стольких пикселей от середины следа ничего нет.
+pub const PRINT_REACH: i32 = 6;
+
+impl Print {
+    /// Сколько от следа осталось, от 1 до 0.
+    pub fn left(&self) -> f32 {
+        1.0 - self.age / self.seconds()
+    }
+
+    fn seconds(&self) -> f32 {
+        if self.on_snow {
+            SNOW_SECONDS
+        } else {
+            SAND_SECONDS
+        }
+    }
+
+    /// Вдавлен ли пиксель: широкая подошва и отдельно каблук.
+    fn is_deep(&self, step: IVec2) -> bool {
+        let ground = step.as_vec2() / Vec2::new(1.0, TILT);
+        let place = Vec2::new(ground.dot(self.way), ground.dot(self.way.perp()));
+        let inside =
+            |middle: f32, size: Vec2| ((place - Vec2::X * middle) / size).length_squared() <= 1.0;
+        inside(1.4, Vec2::new(2.9, 2.0)) || inside(-3.0, Vec2::new(1.6, 1.7))
+    }
+
+    /// `step` — пиксель относительно места следа, Y вверх.
+    pub fn tread(&self, step: IVec2) -> Option<Tread> {
+        if self.is_deep(step) {
+            let is_edge = !self.is_deep(step + IVec2::Y);
+            return Some(if is_edge { Tread::Shade } else { Tread::Bottom });
+        }
+        let is_rim = self.is_deep(step + IVec2::Y) || self.is_deep(step + IVec2::NEG_X);
+        is_rim.then_some(Tread::Rim)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -49,7 +98,7 @@ impl Marks {
         }
         self.prints.push(Print {
             at: place.floor().as_ivec2(),
-            sideways: facing.x.abs() > facing.y.abs(),
+            way: (facing / Vec2::new(1.0, TILT)).normalize_or(Vec2::X),
             age: 0.0,
             on_snow,
         });
@@ -116,7 +165,7 @@ impl Marks {
             print.age += seconds;
         }
         self.prints
-            .retain(|print| print.age < PRINT_SECONDS && !is_washed(print.at));
+            .retain(|print| print.left() > 0.0 && !is_washed(print.at));
 
         for ring in &mut self.rings {
             ring.age += seconds;
@@ -150,8 +199,34 @@ mod tests {
         marks.advance(0.1, |at| at.x < 10, |_| false);
         assert_eq!(marks.prints.len(), 1);
         assert_eq!(marks.prints[0].at.x, 50);
-        marks.advance(PRINT_SECONDS, |_| false, |_| false);
+        marks.advance(SAND_SECONDS, |_| false, |_| false);
         assert!(marks.prints.is_empty());
+    }
+
+    #[test]
+    fn print_is_a_long_sole_with_a_heel_pointing_where_the_hero_looks() {
+        for facing in [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::new(1.0, 0.8)] {
+            let mut marks = Marks::default();
+            marks.step(Vec2::ZERO, facing, true);
+            let print = marks.prints[0];
+            let near = -PRINT_REACH..=PRINT_REACH;
+            let dots: Vec<_> = near
+                .clone()
+                .flat_map(|y| near.clone().map(move |x| IVec2::new(x, y)))
+                .filter_map(|step| Some((step, print.tread(step)?)))
+                .collect();
+            // Рисунок целиком внутри квадрата, который обходит кисть.
+            assert!(
+                dots.iter()
+                    .all(|(step, _)| step.abs().max_element() < PRINT_REACH),
+                "{facing}"
+            );
+            let deep = dots.into_iter().filter(|(_, tread)| *tread != Tread::Rim);
+            let along = |step: &IVec2| step.as_vec2().dot(facing.normalize());
+            let (toe, heel): (Vec<_>, Vec<_>) = deep.partition(|(step, _)| along(step) > -1.2);
+            assert!(toe.len() > heel.len() && heel.len() >= 5, "{facing}");
+            assert!(toe.len() + heel.len() >= 18, "{facing}");
+        }
     }
 
     #[test]

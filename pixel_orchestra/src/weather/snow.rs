@@ -167,6 +167,8 @@ pub struct Dress {
 }
 
 const MOST_SNOW: u8 = 6;
+/// Во столько раз сильнее гнутся большие деревья и толще снег на них.
+const GRAND_DETAIL: usize = 2;
 
 impl Default for Dress {
     /// Тихо и без снега: лист такой, каким нарисован.
@@ -195,6 +197,17 @@ impl Dress {
         }
     }
 
+    /// На сколько пикселей ветер сдвинул точку дерева на высоте `height`.
+    pub fn sway(&self, tree: Plant, height: f32, is_grand: bool) -> f32 {
+        let (side, detail) = if is_grand {
+            (GRAND_SIZE, GRAND_DETAIL)
+        } else {
+            (PLANT_SIZE, 1)
+        };
+        let lean = f32::from(self.leans[tree.index()]);
+        (lean * height / side as f32 * detail as f32).round()
+    }
+
     /// Лист растений в снегу и на ветру. `base` — лист, каким он нарисован,
     /// `detail` — во сколько раз он плотнее мира.
     pub fn draw(&self, base: &[u8], detail: usize) -> Vec<u8> {
@@ -203,7 +216,7 @@ impl Dress {
 
     /// То же для листа больших деревьев: снега на них вдвое больше, и гнутся они сильнее.
     pub fn draw_grand(&self, base: &[u8]) -> Vec<u8> {
-        self.draw_frames(base, GRAND_SIZE, GRAND_COLUMNS, 2, |index| {
+        self.draw_frames(base, GRAND_SIZE, GRAND_COLUMNS, GRAND_DETAIL, |index| {
             index == grand::shadow_column()
         })
     }

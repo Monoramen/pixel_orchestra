@@ -1,0 +1,25 @@
+// Кирпичная водонапорная башня: ствол с узкими окнами, широкий бак и шатёр.
+(
+    size: (112, 112),
+    shadow: 60,
+    body: Parts([
+        RoundWalls(at: (10, 10, 0), side: 92, h: 128, width: 184, shift: 46, marks: [
+            Lancet(x: [20], y: 24, size: (10, 26)),
+            Lancet(x: [52], y: 62, size: (10, 26)),
+            Lancet(x: [20], y: 86, size: (10, 26)),
+            Band(56),
+        ]),
+        Drum(at: (5, 5, 128), size: (102, 102, 6), skin: Rim(step: 8, fill: 4, color: 'B', gap: 'Ы')),
+        // Бак с рядом окошек.
+        RoundWalls(at: (0, 0, 134), side: 112, h: 46, width: 224, shift: 0, marks: [
+            Bare,
+            Rect(x: [0], y: 0, size: (224, 3), color: 'Ы'),
+            Rect(x: [0], y: 42, size: (224, 4), color: 'Ы'),
+            Rect(x: [9, 39, 69, 99, 129, 159, 189], y: 10, size: (13, 24), color: 'Ы'),
+            Rect(x: [11, 41, 71, 101, 131, 161, 191], y: 12, size: (9, 20), color: 'J'),
+        ]),
+        Dome(at: (56, 56, 180), radius: 61, rings: 28, tones: ('^', '~', '!', '@')),
+        Block(at: (55, 55, 232), size: (2, 2, 22), skin: Plain('d', 'q', 'K')),
+        Ball(at: (53, 53, 238), size: (6, 6, 6), skin: Plain('y', 'y', 'Y')),
+    ]),
+)

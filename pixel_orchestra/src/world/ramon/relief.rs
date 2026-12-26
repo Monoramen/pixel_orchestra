@@ -9,16 +9,17 @@
 
 use std::sync::LazyLock;
 
-use bevy::math::{Vec2, Vec2Swizzles};
+use bevy::math::Vec2;
 
-use super::plan::{Near, PLAN};
+use super::{
+    plan::{Near, PLAN},
+    stairs,
+};
 use crate::world::iso::{to_plan, to_screen};
 
 /// Ровный двор: земля сглажена до нуля внутри и за `YARD_EDGE` точек переходит в склон.
 const YARD: (Vec2, Vec2) = (Vec2::new(-130.0, 60.0), Vec2::new(440.0, 860.0));
 const YARD_EDGE: f32 = 160.0;
-/// Каменные лестницы опускаются на точку за две точки пути.
-const STEEP: f32 = 0.5;
 /// Глубина ступени.
 pub const TREAD: f32 = 8.0;
 /// Соседние места с такой разницей высот — уже обрыв, а не лестница.
@@ -27,12 +28,10 @@ const CLIFF: f32 = 24.0;
 const TALLEST: f32 = 160.0;
 
 /// Террасы за дворцом и лестница между ними.
-pub const UPPER: (Vec2, Vec2) = (Vec2::new(40.0, 560.0), Vec2::new(360.0, 1016.0));
-pub const LOWER: (Vec2, Vec2) = (Vec2::new(60.0, 1080.0), Vec2::new(340.0, 1190.0));
-pub const LOWER_LEVEL: f32 = -20.0;
-/// Проёмы лестниц нижней террасы: к реке по оси X, на восток по оси Y.
-pub const NORTH_STAIR: (f32, f32) = (240.0, 288.0);
-pub const EAST_STAIR: (f32, f32) = (1112.0, 1160.0);
+pub const UPPER: (Vec2, Vec2) = (Vec2::new(-18.0, 560.0), Vec2::new(360.0, 1016.0));
+/// С севера к нижней террасе по оси дворца примыкает грот, см. `stairs`.
+pub const LOWER: (Vec2, Vec2) = (Vec2::new(-18.0, 1080.0), Vec2::new(290.0, 1190.0));
+pub const LOWER_LEVEL: f32 = -18.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -81,12 +80,7 @@ impl Solid {
     }
 }
 
-struct Solids {
-    all: Vec<Solid>,
-    near: Near<Solid>,
-}
-
-static SOLIDS: LazyLock<Solids> = LazyLock::new(|| {
+static SOLIDS: LazyLock<Near<Solid>> = LazyLock::new(|| {
     let mut all = terraces();
     all.extend(super::footprints().into_iter().map(|(low, high)| {
         // Дом стоит вровень с самой высокой землёй под ним.
@@ -102,11 +96,22 @@ static SOLIDS: LazyLock<Solids> = LazyLock::new(|| {
             fall: Vec2::ZERO,
         }
     }));
+    // Корпуса, которые стоят вплотную, — одно здание: высота у них общая.
+    for index in 0..all.len() {
+        let solid = all[index];
+        let touching = all.iter().filter(|other| {
+            let is_apart = other.low.cmpgt(solid.high).any() || solid.low.cmpgt(other.high).any();
+            other.kind == Kind::Plinth && solid.kind == Kind::Plinth && !is_apart
+        });
+        all[index].level = touching
+            .map(|other| other.level)
+            .fold(solid.level, f32::max);
+    }
     let mut near = Near::default();
     for solid in &all {
         near.insert(solid.low - TALLEST, solid.high + TALLEST, *solid);
     }
-    Solids { all, near }
+    near
 });
 
 fn terraces() -> Vec<Solid> {
@@ -116,21 +121,6 @@ fn terraces() -> Vec<Solid> {
         high,
         level,
         fall: Vec2::ZERO,
-    };
-    let stair = |low: Vec2, across: f32, way: Vec2| {
-        // Лестница кончается там, где встречает склон.
-        let middle = low + way.yx() * across / 2.0;
-        let mut run = 32.0;
-        while natural(middle + way * run) < LOWER_LEVEL - run * STEEP && run < 240.0 {
-            run += 16.0;
-        }
-        Solid {
-            kind: Kind::Stair,
-            low,
-            high: low + way * run + way.yx() * across,
-            level: LOWER_LEVEL,
-            fall: way * STEEP,
-        }
     };
     vec![
         flat(UPPER, 0.0),
@@ -144,35 +134,23 @@ fn terraces() -> Vec<Solid> {
             // Эта лестница положе, и площадки видны.
             fall: Vec2::Y * -LOWER_LEVEL / (LOWER.0.y - UPPER.1.y),
         },
-        stair(
-            Vec2::new(NORTH_STAIR.0, LOWER.1.y),
-            NORTH_STAIR.1 - NORTH_STAIR.0,
-            Vec2::Y,
-        ),
-        stair(
-            Vec2::new(LOWER.1.x, EAST_STAIR.0),
-            EAST_STAIR.1 - EAST_STAIR.0,
-            Vec2::X,
-        ),
     ]
-}
-
-/// Лестницы, которым нужны перила: узкие, от нижней террасы.
-pub fn railed_stairs() -> impl Iterator<Item = Solid> {
-    let stairs = SOLIDS.all.iter().copied();
-    stairs.filter(|solid| solid.kind == Kind::Stair && solid.level == LOWER_LEVEL)
 }
 
 /// Тела, которые могут закрыть землю или бросить на неё тень рядом с точкой плана.
 pub fn solids_near(plan: Vec2) -> &'static [Solid] {
-    SOLIDS.near.at(plan)
+    SOLIDS.at(plan)
+}
+
+fn smooth(part: f32) -> f32 {
+    part * part * (3.0 - 2.0 * part)
 }
 
 /// Склон без построек.
-fn natural(plan: Vec2) -> f32 {
+pub fn natural(plan: Vec2) -> f32 {
     let away = (YARD.0 - plan).max(plan - YARD.1).max(Vec2::ZERO).length();
     let part = (away / YARD_EDGE).min(1.0);
-    PLAN.height(plan) * part * part * (3.0 - 2.0 * part)
+    PLAN.height(plan) * smooth(part)
 }
 
 /// Куда и насколько круто поднимается склон.
@@ -194,6 +172,12 @@ fn solid_at(plan: Vec2) -> Option<(&'static Solid, f32)> {
 
 /// Высота земли в точке плана. Ноль — двор перед дворцом.
 pub fn height(plan: Vec2) -> f32 {
+    let ground = bare(plan);
+    stairs::floor(plan).map_or(ground, |floor| floor.max(ground))
+}
+
+/// Земля и террасы без лестниц из `stairs`.
+pub fn bare(plan: Vec2) -> f32 {
     solid_at(plan).map_or_else(|| natural(plan), |(_, top)| top)
 }
 
@@ -245,6 +229,26 @@ pub fn seen(screen: Vec2) -> Seen {
             wall = (up > 1.5).then_some((solid.kind, up, is_south));
         }
     }
+    for area in stairs::areas() {
+        // Луч идёт на запад и на север сверху вниз, пока он над лестницей.
+        let start = (area.high.x - ground.x)
+            .min(ground.y - area.low.y)
+            .min(area.top);
+        let end = (area.low.x - ground.x)
+            .max(ground.y - area.high.y)
+            .max(high);
+        let mut step = start;
+        while step > end {
+            let over = stairs::floor(at(step)).map_or(0.0, |floor| floor - step);
+            if over > 0.0 {
+                let is_south = start == ground.y - area.low.y;
+                high = step;
+                wall = (over > 1.5).then_some((Kind::Terrace, over, is_south));
+                break;
+            }
+            step -= 0.5;
+        }
+    }
     let plan = at(high);
     Seen {
         plan,
@@ -271,8 +275,12 @@ pub fn is_edge(middle: Vec2) -> bool {
     let seen = places.map(|shift| seen(middle + shift));
     let heights = || seen.iter().map(|seen| seen.height);
     let drop = heights().fold(f32::MIN, f32::max) - heights().fold(f32::MAX, f32::min);
+    // Спуск от зрителя на экране сжат: рядом видны далёкие ступени, но обрыва там нет.
+    let is_stair = seen.iter().all(|seen| {
+        stairs::floor(seen.plan).is_some_and(|floor| (floor - seen.height).abs() < 2.0)
+    });
     // Кромка в пару точек герою не помеха.
-    drop > CLIFF
+    (drop > CLIFF && !is_stair)
         || seen
             .iter()
             .any(|seen| seen.wall.is_some_and(|wall| wall.up + wall.down > 6.0))
@@ -304,19 +312,23 @@ pub enum Surface {
     Tread,
     /// Край ступени.
     Nose,
-    /// Вертикальная грань ступени, видна только у лестниц на восток.
-    Riser,
+    /// Лестница или площадка из `stairs`.
+    Built,
 }
 
 pub fn surface(plan: Vec2) -> Surface {
-    match solid_at(plan) {
+    let solid = solid_at(plan);
+    let ground = solid.map_or_else(|| natural(plan), |(_, top)| top);
+    if stairs::floor(plan).is_some_and(|floor| floor > ground) {
+        return Surface::Built;
+    }
+    match solid {
         Some((solid, _)) if solid.kind == Kind::Stair => {
-            let is_east = solid.fall.x > 0.0;
             let down = (plan - solid.low).dot(solid.fall.normalize()) % TREAD;
-            match down {
-                ..1.5 if is_east => Surface::Riser,
-                6.5.. => Surface::Nose,
-                _ => Surface::Tread,
+            if down >= 6.5 {
+                Surface::Nose
+            } else {
+                Surface::Tread
             }
         }
         Some((solid, _)) if solid.kind == Kind::Terrace => Surface::Terrace,
@@ -328,6 +340,20 @@ pub fn surface(plan: Vec2) -> Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wing_barely_lifts_the_house_it_touches() {
+        let highest = |low: Vec2, high: Vec2| {
+            let parts = (0..25).map(|i| Vec2::new((i % 5) as f32, (i / 5) as f32) / 4.0);
+            parts
+                .map(|part| natural(low + (high - low) * part))
+                .fold(f32::MIN, f32::max)
+        };
+        let (low, high) = (Vec2::new(-625.0, 633.0), Vec2::new(-192.0, 744.0));
+        let level = height((low + high) / 2.0);
+        let lift = level - highest(low, high);
+        assert!((0.0..4.0).contains(&lift), "{lift}");
+    }
 
     #[test]
     fn every_visible_place_is_found_back_from_the_screen() {
@@ -359,23 +385,13 @@ mod tests {
     }
 
     #[test]
-    fn terrace_walls_are_seen_from_the_east_and_stairs_lead_down() {
-        let foot = Vec2::new(LOWER.1.x, 1092.0);
+    fn terrace_wall_is_seen_from_the_east() {
+        let foot = Vec2::new(LOWER.1.x, 1120.0);
         let wall = seen(to_screen(foot) + Vec2::Y * (LOWER_LEVEL - 8.0)).wall;
         assert!(
             wall.is_some_and(|wall| wall.kind == Kind::Terrace),
             "{wall:?}"
         );
-        for stair in railed_stairs() {
-            let way = stair.fall / STEEP;
-            let start = (stair.low + stair.high) / 2.0;
-            let half = (stair.high - stair.low).dot(way) / 2.0;
-            assert!(half >= 16.0, "{stair:?}");
-            // Нижняя ступень приходит на склон без уступа.
-            let step = height(start + way * (half - 2.0)) - height(start + way * (half + 2.0));
-            assert!((-2.0..9.0).contains(&step), "{stair:?}: {step}");
-            assert!(!is_edge(on_screen(start)));
-        }
     }
 
     #[test]
@@ -383,9 +399,11 @@ mod tests {
         let way = to_screen(Vec2::X).normalize();
         let flat = on_screen(Vec2::new(300.0, 500.0));
         assert!(along_ground(flat, way).distance(way) < 0.02);
-        let stair = Vec2::new(LOWER.1.x + 12.0, 1136.0);
+        // Парадная лестница спускается на север на 15 точек за каждые 50.
+        let stair = Vec2::new(136.0, 1370.0);
+        let way = to_screen(Vec2::Y).normalize();
         let down = along_ground(on_screen(stair), way);
-        assert!((down.x + down.y).abs() < 0.05, "{down}");
+        assert!(down.y < way.y - 0.1, "{down}");
         assert!((down.length() - 1.0).abs() < 1e-4);
     }
 }

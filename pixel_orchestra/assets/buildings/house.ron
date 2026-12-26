@@ -1,0 +1,23 @@
+// Кирпичный дом: правила вместо частей. Размер, этажи и крышу каждому дому даёт карта.
+// Окна идут по обеим видимым сторонам, дверь — посередине длинной.
+(
+    shadow: 18,
+    body: House(
+        inset: 4,
+        base: 8,
+        floor: 46,
+        band: 10,
+        window_every: 40,
+        window_up: 16,
+        window: (16, 25),
+        door_up: 2,
+        door: (20, 42),
+        step: (32, 7, 3),
+        step_skin: Plain('a', 'm', 'x'),
+        cornice: 4,
+        rise: 40,
+        chimneys: [25, 75],
+        chimney_up: 18,
+        floor_shadow: 14,
+    ),
+)

@@ -4,7 +4,10 @@
 //! Проходимость не меняется: твёрдое вырастает только на месте камня, куста или одинокого дерева,
 //! а в остальных местах растёт то, сквозь что можно пройти. Камень остаётся камнем: он звенит в `nature`.
 
-use std::{collections::HashMap, ops::RangeInclusive};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::RangeInclusive,
+};
 
 use bevy::math::IVec2;
 
@@ -78,10 +81,16 @@ impl Habitat {
 }
 
 /// Доля деревьев вокруг, ближние весят больше. В самой густой роще около единицы.
+/// Деревья усадьбы втрое выше и стоят реже: их кроны закрывают небо и над дальними клетками.
 fn canopy(tile: IVec2, area: &Area) -> f32 {
+    let (reach, dense) = if area.is_ramon {
+        (4_i32, 0.2)
+    } else {
+        (2, 0.6_f32)
+    };
     let (mut trees, mut all) = (0.0, 0.0);
-    for y in -2..=2_i32 {
-        for x in -2..=2_i32 {
+    for y in -reach..=reach {
+        for x in -reach..=reach {
             let weight = 1.0 / (1 + x.abs().max(y.abs())) as f32;
             all += weight;
             if area.cell(tile + IVec2::new(x, y)).object == Some(Object::Tree) {
@@ -89,7 +98,7 @@ fn canopy(tile: IVec2, area: &Area) -> f32 {
             }
         }
     }
-    (trees / all / 0.6_f32).min(1.0)
+    (trees / all / dense).min(1.0)
 }
 
 /// Сколько клеток до ближайшей подходящей, не больше `FAR`.
@@ -124,6 +133,15 @@ struct Niche {
 const TURF: &[Ground] = &[Ground::Grass, Ground::TallGrass, Ground::Flowers];
 /// Ракушек здесь нет: в них прячутся маракасы.
 const SAND: &[Ground] = &[Ground::Sand];
+/// Вся суша, кроме ракушек, скал и бродов.
+const EVERYWHERE: &[Ground] = &[
+    Ground::Grass,
+    Ground::TallGrass,
+    Ground::Flowers,
+    Ground::Path,
+    Ground::Gravel,
+    Ground::Sand,
+];
 const ANYTHING: RangeInclusive<f32> = 0.0..=1.0;
 const ANYWHERE: RangeInclusive<f32> = 0.0..=FAR as f32;
 
@@ -348,7 +366,7 @@ struct AnimalSpecies {
     niche: Niche,
 }
 
-const ANIMALS: [AnimalSpecies; 15] = [
+const ANIMALS: [AnimalSpecies; 20] = [
     AnimalSpecies {
         kind: AnimalKind::Squirrel,
         share: 0.6,
@@ -360,11 +378,10 @@ const ANIMALS: [AnimalSpecies; 15] = [
     },
     AnimalSpecies {
         kind: AnimalKind::Hedgehog,
-        share: 0.45,
+        share: 0.08,
         group: 1,
         niche: Niche {
-            moisture: 0.35..=0.9,
-            canopy: 0.1..=0.6,
+            canopy: 0.4..=1.0,
             ..ANY
         },
     },
@@ -380,12 +397,18 @@ const ANIMALS: [AnimalSpecies; 15] = [
     },
     AnimalSpecies {
         kind: AnimalKind::Dragonfly,
-        share: 0.8,
+        share: 0.45,
         group: 2,
         niche: Niche {
-            soil: &[Ground::Water],
+            soil: &[
+                Ground::Water,
+                Ground::Grass,
+                Ground::TallGrass,
+                Ground::Flowers,
+            ],
             moisture: 0.55..=1.0,
-            to_shore: 1.0..=2.0,
+            canopy: 0.0..=0.3,
+            to_shore: 0.0..=2.0,
             ..ANY
         },
     },
@@ -410,12 +433,10 @@ const ANIMALS: [AnimalSpecies; 15] = [
     },
     AnimalSpecies {
         kind: AnimalKind::Butterfly,
-        share: 0.7,
-        group: 3,
+        share: 0.25,
+        group: 2,
         niche: Niche {
-            soil: &[Ground::Flowers],
-            warmth: 0.3..=1.0,
-            canopy: 0.0..=0.25,
+            soil: EVERYWHERE,
             ..ANY
         },
     },
@@ -438,10 +459,10 @@ const ANIMALS: [AnimalSpecies; 15] = [
     },
     AnimalSpecies {
         kind: AnimalKind::Fox,
-        share: 0.35,
+        share: 0.05,
         group: 1,
         niche: Niche {
-            canopy: 0.05..=0.5,
+            canopy: 0.4..=1.0,
             to_path: 2.0..=FAR as f32,
             ..ANY
         },
@@ -494,7 +515,72 @@ const ANIMALS: [AnimalSpecies; 15] = [
             ..ANY
         },
     },
+    AnimalSpecies {
+        kind: AnimalKind::Bee,
+        share: 0.5,
+        group: 3,
+        niche: Niche {
+            soil: EVERYWHERE,
+            ..ANY
+        },
+    },
+    AnimalSpecies {
+        kind: AnimalKind::Fly,
+        share: 0.25,
+        group: 3,
+        niche: Niche {
+            soil: EVERYWHERE,
+            ..ANY
+        },
+    },
+    AnimalSpecies {
+        kind: AnimalKind::Pigeon,
+        share: 0.25,
+        group: 4,
+        niche: Niche {
+            soil: EVERYWHERE,
+            ..ANY
+        },
+    },
+    AnimalSpecies {
+        kind: AnimalKind::Crow,
+        share: 0.2,
+        group: 2,
+        niche: Niche {
+            soil: EVERYWHERE,
+            ..ANY
+        },
+    },
+    AnimalSpecies {
+        kind: AnimalKind::Magpie,
+        share: 0.2,
+        group: 2,
+        niche: Niche {
+            soil: EVERYWHERE,
+            ..ANY
+        },
+    },
 ];
+
+/// Кто и на каком тайле живёт.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dweller {
+    pub kind: AnimalKind,
+    pub tile: IVec2,
+    /// Дерево, на верхушке которого он сидит.
+    pub tree: Option<Plant>,
+}
+
+/// Особые места чанка: их находит показ, потому что знает, как всё выглядит.
+#[derive(Default)]
+pub struct Spots {
+    /// Открытые стволы, на которых удержатся дятел и сова.
+    pub trunks: Vec<IVec2>,
+    /// Высокие деревья, на верхушках которых сидят вороны и сороки.
+    pub tops: Vec<(IVec2, Plant)>,
+    /// Цветы, к которым летят пчёлы.
+    pub blooms: HashSet<IVec2>,
+}
 
 /// Условия всех клеток чанка.
 pub struct Ecology {
@@ -545,24 +631,37 @@ impl Ecology {
         self.places.iter().filter_map(grow).collect()
     }
 
-    /// Кто живёт в чанке. `perches` — деревья, на которых удержатся дятел и сова.
-    pub fn animals(&self, area: &Area, perches: &[IVec2]) -> Vec<(AnimalKind, IVec2)> {
-        let mut animals: Vec<(AnimalKind, IVec2)> = Vec::new();
+    /// Кто живёт в чанке.
+    pub fn animals(&self, area: &Area, spots: &Spots) -> Vec<Dweller> {
+        let tree_at = |tile: IVec2| {
+            let mut tops = spots.tops.iter();
+            tops.find_map(|(top, plant)| (*top == tile).then_some(*plant))
+        };
+        let mut animals: Vec<Dweller> = Vec::new();
         for species in &ANIMALS {
             let salt = salt::ANIMAL + 3 * species.kind as u32;
             if chance(self.seed, salt, self.coord) >= species.share {
                 continue;
             }
-            let climbs = matches!(species.kind, AnimalKind::Woodpecker | AnimalKind::Owl);
+            // На одном дереве — один житель.
+            let is_empty = |tile: IVec2| animals.iter().all(|other| other.tile != tile);
             let homes: Vec<_> = self
                 .places
                 .iter()
                 .filter(|(tile, place)| {
-                    let has_room = if climbs {
-                        // На одном дереве — один житель.
-                        perches.contains(tile) && animals.iter().all(|(_, home)| home != tile)
-                    } else {
-                        area.cell(*tile).object.is_none() && !area.has_item(*tile)
+                    let is_open = area.cell(*tile).object.is_none() && !area.has_item(*tile);
+                    let has_room = match species.kind {
+                        AnimalKind::Woodpecker | AnimalKind::Owl => {
+                            spots.trunks.contains(tile) && is_empty(*tile)
+                        }
+                        AnimalKind::Crow | AnimalKind::Magpie => {
+                            tree_at(*tile).is_some() && is_empty(*tile)
+                        }
+                        AnimalKind::Bee => {
+                            is_open
+                                && (place.ground == Ground::Flowers || spots.blooms.contains(tile))
+                        }
+                        _ => is_open,
                     };
                     has_room && species.niche.suits(place) >= GOOD_HOME
                 })
@@ -577,7 +676,13 @@ impl Ecology {
             let mut near = homes;
             near.sort_by_key(|tile| (*tile - first).length_squared());
             let taken = near.into_iter().step_by(2).take(count as usize);
-            animals.extend(taken.map(|tile| (species.kind, tile)));
+            let kind = species.kind;
+            let sits_on_top = matches!(kind, AnimalKind::Crow | AnimalKind::Magpie);
+            animals.extend(taken.map(|tile| Dweller {
+                kind,
+                tile,
+                tree: tree_at(tile).filter(|_| sits_on_top),
+            }));
         }
         animals
     }
@@ -587,7 +692,6 @@ impl Ecology {
 mod tests {
     use super::*;
     use crate::world::{WorldMap, generator::Generator, view};
-    use std::collections::HashSet;
 
     /// Обходит квадрат чанков вокруг старта.
     fn walk(seed: u32, radius: i32, mut visit: impl FnMut(&Ecology, &Area)) {
@@ -663,11 +767,12 @@ mod tests {
             let mut met = HashSet::new();
             walk(seed, 3, |ecology, area| {
                 let plants = ecology.plants(area);
-                let animals = ecology.animals(area, &view::perches(ecology.coord, area, &plants));
+                let grown = view::plants(ecology.coord, area, &plants);
+                let animals = ecology.animals(area, &view::spots(ecology.coord, area, &grown));
                 total[0] += plants.len();
                 total[1] += animals.len();
                 met.extend(plants.values().map(|plant| format!("{plant:?}")));
-                met.extend(animals.iter().map(|(kind, _)| format!("{kind:?}")));
+                met.extend(animals.iter().map(|life| format!("{:?}", life.kind)));
             });
             for name in met {
                 *rare.entry(name).or_default() += 1;
@@ -683,10 +788,12 @@ mod tests {
             total[1] as f32 / chunks as f32
         );
         assert_eq!(rare.len(), 21 + ANIMALS.len());
-        assert!(
-            rare.iter().all(|(_, count)| *count >= worlds * 2 / 3),
-            "{rare:?}"
-        );
+        // Лису и ежа встретить — удача.
+        let is_met = |(name, count): &(String, u32)| match name.as_str() {
+            "Fox" | "Hedgehog" => *count >= worlds / 5,
+            _ => *count >= worlds * 2 / 3,
+        };
+        assert!(rare.iter().all(is_met), "{rare:?}");
     }
 
     #[test]
@@ -695,7 +802,7 @@ mod tests {
             let mut all = Vec::new();
             walk(7, 1, |ecology, area| {
                 let plants = ecology.plants(area);
-                all.push((ecology.animals(area, &[]), plants));
+                all.push((ecology.animals(area, &Spots::default()), plants));
             });
             all
         };
@@ -703,7 +810,7 @@ mod tests {
     }
 
     #[test]
-    fn ferns_like_damp_shade_and_butterflies_like_open_meadows() {
+    fn ferns_and_foxes_like_shade_and_butterflies_live_everywhere() {
         let glade = Habitat {
             ground: Ground::Flowers,
             moisture: 0.3,
@@ -723,13 +830,70 @@ mod tests {
         };
         let fern = &PLANTS[0].niche;
         assert_eq!((fern.suits(&glade), fern.suits(&grove)), (0.0, 1.0));
-        let butterfly = ANIMALS
-            .iter()
-            .find(|species| species.kind == AnimalKind::Butterfly);
-        let butterfly = &butterfly.unwrap().niche;
-        assert_eq!(
-            (butterfly.suits(&glade), butterfly.suits(&grove)),
-            (1.0, 0.0)
-        );
+        let suits = |kind: AnimalKind| {
+            let species = ANIMALS.iter().find(|species| species.kind == kind);
+            let niche = &species.unwrap().niche;
+            [&glade, &grove].map(|place| niche.suits(place))
+        };
+        assert_eq!(suits(AnimalKind::Butterfly), [1.0, 1.0]);
+        assert_eq!(suits(AnimalKind::Fox), [0.0, 1.0]);
+        assert_eq!(suits(AnimalKind::Hedgehog), [0.0, 1.0]);
+    }
+
+    /// В усадьбе есть все, кому там место, лис и ежей мало, и живут они только среди деревьев.
+    #[test]
+    fn estate_has_few_foxes_and_birds_on_the_tree_tops() {
+        let generator = Generator::ramon(1);
+        let map = WorldMap::new(generator.start());
+        let middle = crate::world::chunk_of(generator.start());
+        const RADIUS: i32 = 14;
+        let rows: Vec<_> = (-RADIUS..=RADIUS).collect();
+        let chunks = rows.len().pow(2);
+        let settle_row = &|y: i32| {
+            let mut kinds = Vec::new();
+            for x in -RADIUS..=RADIUS {
+                let coord = middle + IVec2::new(x, y);
+                let area = Area::around(coord, &map, &generator);
+                for life in view::ChunkLife::new(coord, &area, &generator).animals {
+                    kinds.push(life.kind);
+                    let is_bird = matches!(life.kind, AnimalKind::Crow | AnimalKind::Magpie);
+                    assert_eq!(life.tree.is_some(), is_bird, "{life:?}");
+                    if matches!(life.kind, AnimalKind::Fox | AnimalKind::Hedgehog) {
+                        assert!(canopy(life.tile, &area) > 0.3, "{life:?}");
+                    }
+                }
+            }
+            kinds
+        };
+        let mut met: HashMap<AnimalKind, usize> = HashMap::new();
+        // Ряды друг от друга не зависят, а счёта много.
+        std::thread::scope(|scope| {
+            let parts = rows.chunks(rows.len().div_ceil(6));
+            let parts: Vec<_> = parts
+                .map(|part| {
+                    scope
+                        .spawn(move || part.iter().flat_map(|y| settle_row(*y)).collect::<Vec<_>>())
+                })
+                .collect();
+            for kind in parts.into_iter().flat_map(|part| part.join().unwrap()) {
+                *met.entry(kind).or_default() += 1;
+            }
+        });
+        println!("в {chunks} чанках усадьбы: {met:?}");
+        let count = |kind| met.get(&kind).copied().unwrap_or(0);
+        for kind in [
+            AnimalKind::Fox,
+            AnimalKind::Hedgehog,
+            AnimalKind::Butterfly,
+            AnimalKind::Bee,
+            AnimalKind::Fly,
+            AnimalKind::Dragonfly,
+            AnimalKind::Pigeon,
+            AnimalKind::Crow,
+            AnimalKind::Magpie,
+        ] {
+            assert!(count(kind) > 0, "{kind:?}");
+        }
+        assert!(count(AnimalKind::Fox) * 20 < chunks);
     }
 }

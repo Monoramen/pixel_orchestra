@@ -1,0 +1,10 @@
+// Круглая чаша. На современной фотографии музея она занята цветником.
+(
+    size: (104, 104),
+    body: Parts([
+        Drum(at: (4, 4, 0), size: (96, 96, 11), skin: Masonry('%', 'l')),
+        Drum(at: (1, 1, 11), size: (102, 102, 4), skin: Masonry('I', 'w')),
+        Drum(at: (8, 8, 14), size: (88, 88, 2), skin: Masonry('B', 'B')),
+        Flowers(at: (12, 12, 15), side: 80, colors: ['r', 'o', 'y', 'w', 'p']),
+    ]),
+)

@@ -1,0 +1,71 @@
+// Крыло служб: идёт от длинного корпуса `utility.ron` к воротам, вместе они — буква «Г».
+// На снимке оно из двух частей: ближняя к воротам сдвинута на запад и чуть ниже. Крыша врезана
+// в скат длинного корпуса. Образец — `docs/ramon/pixel/estate/services.png`, но кровля серая.
+(
+    size: (108, 277),
+    shadow: 32,
+    body: Parts([
+        // Дальняя часть, примыкает к длинному корпусу.
+        Group(at: [(20, 126, 0)], parts: [
+            Walls(
+                at: (4, 4, 0),
+                size: (80, 147, 72),
+                south: [Plinth(12), Quoins(false, true)],
+                east: [
+                    Plinth(12),
+                    Quoins(true, false),
+                    Window(x: [28, 119], y: 24, size: (17, 32), bar: 'b'),
+                    Rect(x: [19, 110], y: 54, size: (18, 4), color: 'ё'),
+                    Gates(x: [73], y: 2, size: (38, 50)),
+                    Rect(x: [0], y: 67, size: (147, 5), color: 'Ы'),
+                    Rect(x: [0], y: 66, size: (147, 1), color: 'И'),
+                ],
+            ),
+            Roof(
+                at: (0, 0, 72),
+                size: (88, 200, 44),
+                shape: Gabled,
+                skin: FringedMetal(edge: 5, line: 1, valley: 49),
+            ),
+            Block(at: (42, 0, 114), size: (4, 198, 4), skin: Plain('^', '~', '@')),
+            Block(at: (86, 0, 70), size: (4, 151, 4), skin: Plain('^', '~', '@')),
+            Pipe(at: (85, 0, 0), h: 66),
+        ]),
+
+        // Ближняя к воротам.
+        Walls(
+            at: (4, 4, 0),
+            size: (80, 127, 66),
+            south: [
+                Plinth(12),
+                Quoins(true, true),
+                Gates(x: [40], y: 2, size: (36, 48)),
+            ],
+            east: [
+                Plinth(12),
+                Quoins(true, false),
+                Window(x: [27, 63, 99], y: 22, size: (17, 32), bar: 'b'),
+                Rect(x: [18, 54, 90], y: 52, size: (18, 4), color: 'ё'),
+                Rect(x: [0], y: 61, size: (127, 5), color: 'Ы'),
+                Rect(x: [0], y: 60, size: (127, 1), color: 'И'),
+            ],
+        ),
+        Roof(
+            at: (0, 0, 66),
+            size: (88, 130, 44),
+            shape: Gabled,
+            skin: FringedMetal(edge: 5, line: 1),
+        ),
+        Block(at: (42, 0, 108), size: (4, 130, 4), skin: Plain('^', '~', '@')),
+        Block(at: (86, 0, 64), size: (4, 130, 4), skin: Plain('^', '~', '@')),
+        Pipe(at: (0, 0, 0), h: 60),
+        Pipe(at: (85, 0, 0), h: 60),
+
+        Group(at: [(37, 60, 98), (57, 165, 104), (57, 230, 104)], parts: [
+            Block(at: (0, 0, 0), size: (14, 14, 26), skin: Brick),
+            Block(at: (-2, -2, 24), size: (18, 18, 4), skin: Trim),
+            Block(at: (2, 2, 28), size: (10, 10, 5), skin: Plain('<', '<', 'z')),
+            Roof(at: (-3, -3, 33), size: (20, 20, 8), shape: Hipped),
+        ]),
+    ]),
+)

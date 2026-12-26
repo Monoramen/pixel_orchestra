@@ -1,0 +1,133 @@
+// Мастерские у улицы, фасадом во двор служб: этаж под железной крышей, вход под острым щипцом,
+// простенок со ступенчатым верхом. Образец — `docs/ramon/pixel/estate/workshop.png`, но дом
+// на карте короче, поэтому окон меньше и простенок один.
+(
+    size: (278, 126),
+    faces_east: true,
+    shadow: 32,
+    body: Parts([
+        Walls(
+            at: (2, 6, 0),
+            size: (272, 116, 72),
+            south: [
+                Plinth(12),
+                // Белый поясок огибает окна бровками.
+                Rect(x: [0], y: 50, size: (272, 3), color: 'Ы'),
+                Rect(x: [0], y: 49, size: (272, 1), color: 'И'),
+                Sash(x: [25, 55, 184], y: 20, size: (15, 34)),
+                Hood(x: [25, 55, 184], y: 60, w: 23),
+                Rect(x: [0], y: 65, size: (272, 7), color: 'Ы'),
+                Rect(x: [0], y: 68, size: (272, 1), color: 'Ь'),
+                Rect(x: [0], y: 64, size: (272, 1), color: 'И'),
+            ],
+            east: [
+                Plinth(12),
+                Sash(x: [26, 58, 90], y: 20, size: (15, 34)),
+                Hood(x: [26, 58, 90], y: 60, w: 23),
+            ],
+        ),
+
+        // Крыша и валик на коньке. Жёлоб прерывается у простенка и у входа.
+        Roof(
+            at: (-2, 2, 72),
+            size: (280, 124, 54),
+            shape: Ridged,
+            skin: FringedMetal(edge: 6, line: 1),
+        ),
+        Block(at: (-3, 1, 70), size: (80, 4, 4), skin: Plain('^', '~', '@')),
+        Block(at: (163, 1, 70), size: (39, 4, 4), skin: Plain('^', '~', '@')),
+        Block(at: (-2, 62, 124), size: (280, 4, 4), skin: Plain('^', '~', '@')),
+
+        // Простенок со ступенчатым верхом чуть выступает из стены.
+        Group(at: [(202, 2, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (72, 7, 76),
+                south: [
+                    Plinth(12),
+                    Rect(x: [0], y: 50, size: (72, 3), color: 'Ы'),
+                    Rect(x: [0], y: 49, size: (72, 1), color: 'И'),
+                    Sash(x: [36], y: 20, size: (17, 34)),
+                    Hood(x: [36], y: 60, w: 25),
+                ],
+                east: [Plinth(12)],
+            ),
+            Block(at: (11, 0, 76), size: (50, 7, 8), skin: Brick),
+            Block(at: (19, 0, 76), size: (34, 7, 16), skin: Brick),
+            Block(at: (-1, -1, 76), size: (12, 9, 4), skin: Trim),
+            Block(at: (61, -1, 76), size: (12, 9, 4), skin: Trim),
+            Block(at: (10, -1, 84), size: (9, 9, 4), skin: Trim),
+            Block(at: (53, -1, 84), size: (9, 9, 4), skin: Trim),
+            Block(at: (18, -1, 92), size: (36, 9, 4), skin: Trim),
+        ]),
+
+        // Вход под острым щипцом.
+        Group(at: [(77, 1, 0)], parts: [
+            Walls(
+                at: (0, 0, 0),
+                size: (86, 14, 82),
+                south: [
+                    Plinth(12),
+                    Rect(x: [0], y: 50, size: (86, 3), color: 'Ы'),
+                    Rect(x: [0], y: 49, size: (86, 1), color: 'И'),
+                ],
+                east: [Plinth(12)],
+            ),
+            Gable(at: (0, 0, 82), size: (86, 5, 68)),
+            Block(at: (-6, -2, 79), size: (12, 9, 9), skin: Trim),
+            Block(at: (80, -2, 79), size: (12, 9, 9), skin: Trim),
+            Block(at: (37, -2, 98), size: (13, 1, 17), skin: Picture(
+                south: [
+                    ".............",
+                    "......Ы......",
+                    ".....ЫЫЫ.....",
+                    "....ЫЫЫЫЫ....",
+                    "....ЫЫЫЫЫ....",
+                    "...ЫЫЫJЫЫЫ...",
+                    "..ЫЫЫJJJЫЫЫ..",
+                    ".ЫЫЫJJJJJЫЫЫ.",
+                    ".ЫЫЫJJJJJЫЫЫ.",
+                    ".ЫЫЫJJJJJЫЫЫ.",
+                    "..ЫЫЫJJJЫЫЫ..",
+                    "...ЫЫЫJЫЫЫ...",
+                    "....ЫЫЫЫЫ....",
+                    "....ЫЫЫЫЫ....",
+                    ".....ЫЫЫ.....",
+                    "......Ы......",
+                    ".............",
+                ],
+            )),
+            // Каменный портал с зубцами, в нём двустворчатая дверь.
+            Walls(
+                at: (17, -3, 0),
+                size: (52, 3, 66),
+                south: [
+                    Rect(x: [0], y: 10, size: (52, 56), color: 'ё'),
+                    Rect(x: [0], y: 20, size: (52, 1), color: 'Ь'),
+                    Rect(x: [0], y: 30, size: (52, 1), color: 'Ь'),
+                    Rect(x: [0], y: 40, size: (52, 1), color: 'Ь'),
+                    Rect(x: [0], y: 50, size: (52, 1), color: 'Ь'),
+                    Rect(x: [0], y: 60, size: (52, 1), color: 'Ь'),
+                    PanelDoor(x: 26, y: 9, size: (27, 46)),
+                ],
+                east: [Rect(x: [0], y: 10, size: (3, 56), color: 'Ы')],
+            ),
+            Group(at: [(16, -4, 66), (27, -4, 66), (38, -4, 66), (49, -4, 66), (60, -4, 66)], parts: [
+                Block(at: (0, 0, 0), size: (8, 4, 7), skin: Trim),
+            ]),
+            Block(at: (22, -15, 0), size: (42, 12, 5), skin: Plain('ё', '(', ')')),
+            Block(at: (25, -9, 5), size: (36, 6, 5), skin: Plain('ё', '(', ')')),
+        ]),
+
+        // Трубы под железными колпаками на ножках.
+        Group(at: [(40, 57, 112), (216, 57, 112)], parts: [
+            Block(at: (0, 0, 0), size: (14, 14, 28), skin: Brick),
+            Block(at: (-2, -2, 26), size: (18, 18, 4), skin: Trim),
+            Block(at: (2, 2, 30), size: (10, 10, 5), skin: Plain('<', '<', 'z')),
+            Roof(at: (-3, -3, 35), size: (20, 20, 8), shape: Hipped),
+        ]),
+        Pipe(at: (-1, 1, 0), h: 66),
+        Pipe(at: (199, 1, 0), h: 66),
+        Pipe(at: (273, 1, 0), h: 66),
+    ]),
+)

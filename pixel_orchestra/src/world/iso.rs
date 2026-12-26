@@ -30,6 +30,8 @@ pub enum Face {
     South,
     East,
     Top,
+    /// Скошенный угол восьмигранной башни: смотрит на юго-восток, прямо на зрителя.
+    Corner,
     /// Скат крыши: сторона, куда он опускается, и расстояние вдоль карниза.
     Slope(Side, i32),
     /// Кривая поверхность и её наклон к зрителю.
@@ -54,9 +56,62 @@ enum Shape {
     Block,
     Drum,
     Ball,
+    /// Башня со срезанными углами: сколько точек стороны ушло на срез.
+    Octagon(f32),
+    /// Конус остриём вверх.
+    Cone,
     /// Скаты и крутизна каждого: на сколько точек он поднимается за точку к середине.
     Roof(&'static [Side], f32),
+    /// Столбики в точку толщиной: у каждого своя высота от низа тела.
+    Field(Heights),
+    /// Брус, повёрнутый на плане. Углы тела — у прямоугольника, в который он помещается.
+    Turned(Turned),
 }
+
+struct Turned {
+    middle: Vec2,
+    half: Vec2,
+    /// Куда на плане смотрит его ось X.
+    way: Vec2,
+}
+
+impl Turned {
+    /// Направление плана в осях бруса.
+    fn local(&self, way: Vec2) -> Vec2 {
+        Vec2::new(self.way.dot(way), self.way.perp_dot(way))
+    }
+
+    fn hit(&self, Ray(ground): Ray, low: f32, high: f32) -> Option<(f32, Face)> {
+        let mut span = Span {
+            from: low,
+            to: high,
+            face: Face::Top,
+        };
+        let start = self.local(ground - self.middle);
+        // За точку высоты луч уходит на точку к востоку и к югу.
+        let step = self.local(Vec2::new(1.0, -1.0));
+        for (start, step, half, face) in [
+            (start.x, step.x, self.half.x, Face::East),
+            (start.y, step.y, self.half.y, Face::South),
+        ] {
+            span.cut(step, half - start, face);
+            span.cut(-step, half + start, face);
+        }
+        (span.to > span.from).then_some((span.to, span.face))
+    }
+
+    /// Стороны прямоугольника вдоль осей плана, в который помещается брус.
+    fn frame(&self) -> Vec2 {
+        let (way, half) = (self.way.abs(), self.half);
+        Vec2::new(
+            way.x * half.x + way.y * half.y,
+            way.y * half.x + way.x * half.y,
+        )
+    }
+}
+
+/// Высота столбика по его месту от юго-западного угла. Ноль — столбика нет.
+type Heights = Box<dyn Fn(IVec2) -> i32>;
 
 /// Цвет точки тела по её месту от юго-западного нижнего угла. `TRANSPARENT` — проём насквозь.
 type Skin = Box<dyn Fn(Face, IVec3) -> char>;
@@ -120,6 +175,9 @@ impl Solid {
     fn hit(&self, ray: Ray) -> Option<(f32, Face)> {
         let Ray(ground) = ray;
         let (low, high) = (self.low, self.high);
+        if let Shape::Turned(turned) = &self.shape {
+            return turned.hit(ray, low.z, high.z);
+        }
         let mut span = Span {
             from: low.z,
             to: high.z,
@@ -132,8 +190,8 @@ impl Solid {
         let middle = (low + high) / 2.0;
         let radius = (high.x - low.x) / 2.0;
         let from = ground - middle.truncate();
-        match self.shape {
-            Shape::Block => {}
+        match &self.shape {
+            Shape::Block | Shape::Turned(_) => {}
             Shape::Drum => {
                 let free = from.length_squared() - radius * radius;
                 span.cut_round(2.0, from.x - from.y, free, |high| {
@@ -151,8 +209,28 @@ impl Solid {
                     Face::Round(out.with_z(out.z * squash) / radius)
                 });
             }
+            Shape::Octagon(cut) => {
+                let cut = *cut;
+                let (from, to) = (ground - low.truncate(), high.truncate() - ground);
+                span.cut(2.0, to.x + from.y - cut, Face::Corner);
+                span.cut(-2.0, from.x + to.y - cut, Face::Corner);
+                span.cut(0.0, from.x + from.y - cut, Face::Corner);
+                span.cut(0.0, to.x + to.y - cut, Face::Corner);
+            }
+            Shape::Cone => {
+                // Радиус убывает с высотой в `narrow` раз. Конус круче луча зрения,
+                // поэтому луч проходит его насквозь один раз.
+                let narrow = radius / (high.z - low.z);
+                let square = 2.0 - narrow * narrow;
+                let half = from.x - from.y + narrow * narrow * high.z;
+                let free = from.length_squared() - (narrow * high.z).powi(2);
+                span.cut_round(square, half, free, |up| {
+                    let out = (ray.at(up) - middle).with_z(0.0);
+                    Face::Round(out.normalize_or_zero())
+                });
+            }
             Shape::Roof(sides, steep) => {
-                for side in sides {
+                for side in *sides {
                     let (toward, start) = match side {
                         Side::South => (-1.0, ground.y - low.y),
                         Side::North => (1.0, high.y - ground.y),
@@ -166,14 +244,57 @@ impl Solid {
                     );
                 }
             }
+            Shape::Field(heights) => return self.hit_field(ray, span, heights),
         }
         (span.to > span.from).then_some((span.to, span.face))
     }
 
+    /// Луч спускается от столбика к столбику, на запад и на север.
+    fn hit_field(&self, ray: Ray, span: Span, heights: &Heights) -> Option<(f32, Face)> {
+        /// Не даёт застрять на границе столбиков.
+        const NUDGE: f32 = 1e-3;
+        let Span {
+            from,
+            to: mut high,
+            mut face,
+        } = span;
+        while high > from {
+            let place = (ray.at(high) - self.low).truncate();
+            let cell = Vec2::new(place.x - NUDGE, place.y + NUDGE).floor();
+            let top = self.low.z + heights(cell.as_ivec2()) as f32;
+            if top >= high {
+                return Some((high, face));
+            }
+            let (west, north) = (place.x - cell.x, cell.y + 1.0 - place.y);
+            let next = high - west.min(north).max(NUDGE);
+            if top > next.max(from) {
+                return Some((top, Face::Top));
+            }
+            face = if west < north {
+                Face::East
+            } else {
+                Face::South
+            };
+            high = next;
+        }
+        None
+    }
+
     fn color(&self, ray: Ray, high: f32, face: Face) -> char {
         // Чуть вглубь тела: на самой грани округление выбирало бы соседнюю точку.
-        let inside = (ray.at(high) - self.low).max(Vec3::ZERO);
-        let inside = inside.min(self.high - self.low - 0.01).as_ivec3();
+        let place = ray.at(high);
+        let (inside, size) = match &self.shape {
+            Shape::Turned(turned) => {
+                let from = turned.local(place.truncate() - turned.middle) + turned.half;
+                let size = 2.0 * turned.half;
+                (
+                    from.extend(place.z - self.low.z),
+                    size.extend(self.high.z - self.low.z),
+                )
+            }
+            _ => (place - self.low, self.high - self.low),
+        };
+        let inside = inside.max(Vec3::ZERO).min(size - 0.01).as_ivec3();
         let face = match face {
             Face::Slope(side, _) => {
                 let along = match side {
@@ -208,6 +329,58 @@ impl Model {
         });
     }
 
+    /// Ставит на место `at` другую постройку целиком.
+    pub fn join(&mut self, at: IVec3, other: Model) {
+        let shift = at.as_vec3();
+        self.0.extend(other.0.into_iter().map(|solid| Solid {
+            low: solid.low + shift,
+            high: solid.high + shift,
+            shape: match solid.shape {
+                Shape::Turned(turned) => Shape::Turned(Turned {
+                    middle: turned.middle + shift.truncate(),
+                    ..turned
+                }),
+                shape => shape,
+            },
+            ..solid
+        }));
+    }
+
+    /// Поворачивает постройку на плане вокруг точки `middle` на угол до 45°: дальше стали бы
+    /// видны стороны, для которых нет рисунка. Брусья поворачиваются сами, а квадратное и
+    /// круглое только переезжает: столбы, стёкла фонарей и крыши остаются вдоль осей.
+    pub fn turned(self, middle: Vec2, degrees: i32) -> Self {
+        debug_assert!(degrees.abs() <= 45, "слишком большой поворот: {degrees}");
+        let turn = Vec2::from_angle((degrees as f32).to_radians());
+        let solids = self.0.into_iter().map(|mut solid| {
+            let (low, high) = (solid.low.truncate(), solid.high.truncate());
+            let (from, size) = ((low + high) / 2.0, high - low);
+            let place = middle + turn.rotate(from - middle);
+            let way = match &solid.shape {
+                Shape::Block if size.x != size.y => Some((turn, size / 2.0)),
+                Shape::Turned(turned) => Some((turn.rotate(turned.way), turned.half)),
+                _ => None,
+            };
+            let (low, high) = if let Some((way, half)) = way {
+                let turned = Turned {
+                    middle: place,
+                    half,
+                    way,
+                };
+                let frame = turned.frame();
+                solid.shape = Shape::Turned(turned);
+                (place - frame, place + frame)
+            } else {
+                let shift = (place - from).round();
+                (low + shift, high + shift)
+            };
+            solid.low = low.extend(solid.low.z);
+            solid.high = high.extend(solid.high.z);
+            solid
+        });
+        Self(solids.collect())
+    }
+
     pub fn block(&mut self, at: IVec3, size: IVec3, skin: impl Fn(Face, IVec3) -> char + 'static) {
         self.add(at, size, Shape::Block, skin);
     }
@@ -219,6 +392,24 @@ impl Model {
 
     pub fn ball(&mut self, at: IVec3, size: IVec3, skin: impl Fn(Face, IVec3) -> char + 'static) {
         self.add(at, size, Shape::Ball, skin);
+    }
+
+    /// Башня со срезанными на `cut` точек углами.
+    pub fn octagon(
+        &mut self,
+        at: IVec3,
+        size: IVec3,
+        cut: i32,
+        skin: impl Fn(Face, IVec3) -> char + 'static,
+    ) {
+        self.add(at, size, Shape::Octagon(cut as f32), skin);
+    }
+
+    /// Конус с основанием, вписанным в `size`. Высота — не меньше трёх четвертей радиуса:
+    /// более пологий луч зрения пересекал бы дважды.
+    pub fn cone(&mut self, at: IVec3, size: IVec3, skin: impl Fn(Face, IVec3) -> char + 'static) {
+        debug_assert!(size.z * 8 >= size.x * 3, "конус слишком пологий: {size}");
+        self.add(at, size, Shape::Cone, skin);
     }
 
     /// Крыша, которая достигает высоты `size.z` на коньке.
@@ -238,9 +429,26 @@ impl Model {
         self.add(at, size, Shape::Roof(sides, steep), skin);
     }
 
+    /// Тело любой формы без навесов: `heights` — высота каждой точки его основания.
+    pub fn field(
+        &mut self,
+        at: IVec3,
+        size: IVec3,
+        heights: impl Fn(IVec2) -> i32 + 'static,
+        skin: impl Fn(Face, IVec3) -> char + 'static,
+    ) {
+        self.add(at, size, Shape::Field(Box::new(heights)), skin);
+    }
+
     /// Рисует постройку. Второе число — левый нижний угол картинки на экране
     /// относительно юго-западного угла основания.
     pub fn draw(&self) -> (PixelSheet, IVec2) {
+        let (sheet, _, low) = self.draw_deep();
+        (sheet, low)
+    }
+
+    /// То же и ещё высота каждой точки картинки над основанием, строки сверху вниз.
+    pub fn draw_deep(&self) -> (PixelSheet, Vec<f32>, IVec2) {
         let (mut low, mut high) = (Vec2::MAX, Vec2::MIN);
         for solid in &self.0 {
             let (from, to) = solid.frame();
@@ -272,7 +480,9 @@ impl Model {
                 }
             }
         }
-        (outlined(&seen, size), low)
+        let rows = seen.chunks_exact(size.x as usize).rev();
+        let highs = rows.flatten().map(|(high, _)| *high).collect();
+        (outlined(&seen, size), highs, low)
     }
 }
 
@@ -325,8 +535,18 @@ fn outlined(seen: &[(f32, char)], size: IVec2) -> PixelSheet {
 /// Тот же материал на стороне, куда солнце не попадает.
 pub fn shaded(color: char) -> char {
     match color {
-        'w' => 'I',
-        'I' => 'S',
+        'w' => 'Ч',
+        'I' | 'Ч' => 'Ш',
+        'Ш' => 'Щ',
+        'ё' | 'Ы' | 'Ь' => 'Ъ',
+        'Ъ' | ')' => 'Ё',
+        'Ё' => 'B',
+        '^' => '~',
+        '~' => '!',
+        '!' => '@',
+        '@' => '<',
+        '(' => ')',
+        'Щ' => 'x',
         'S' => 'E',
         'E' => 'D',
         's' => 'S',
@@ -337,10 +557,22 @@ pub fn shaded(color: char) -> char {
         'x' => 'q',
         'd' => 'K',
         'q' => 'K',
+        '<' => 'z',
         '&' | 'H' => '%',
         'h' => 'H',
-        '%' => 'Z',
-        'Z' => 'B',
+        'Г' | 'Д' => 'Л',
+        '%' => 'Й',
+        'Ж' | 'Л' => 'П',
+        'И' => 'Ц',
+        'Б' | 'П' => 'Ф',
+        'Й' => 'П',
+        'Z' | 'Ф' | 'Ц' => 'B',
+        'Ю' => 'Я',
+        'Я' => 'И',
+        '#' => '$',
+        '$' => '*',
+        '*' => '+',
+        '+' => '=',
         't' => 'b',
         'b' => 'B',
         'N' => 'M',
@@ -359,18 +591,18 @@ pub fn shaded(color: char) -> char {
         'c' => 'u',
         'u' => 'U',
         'e' => 'n',
-        'B' | 'K' | 'J' | 'T' | 'f' | 'n' => 'z',
+        'B' | '=' | 'K' | 'J' | 'T' | 'f' | 'n' => 'z',
         other => other,
     }
 }
 
 /// Листва: пучки в пять тонов, к свету ярче.
 pub fn leaves(face: Face, at: IVec3) -> char {
-    const TONES: [char; 5] = ['T', 'T', 'V', 'W', 'X'];
+    const TONES: [char; 8] = ['T', 'T', 'б', 'V', 'в', 'W', 'г', 'X'];
     let light = match face {
         Face::Top => 3.0,
         Face::South => 1.7,
-        Face::East => 0.8,
+        Face::East | Face::Corner => 0.8,
         Face::Slope(..) => 2.0,
         // Свет падает с запада и сверху.
         Face::Round(out) => 1.7 + out.dot(Vec3::new(-0.9, -0.3, 1.5)),
@@ -378,7 +610,8 @@ pub fn leaves(face: Face, at: IVec3) -> char {
     let tuft = IVec2::new(at.x + at.y, at.z + at.y);
     let spot = hash(0, 71, tuft.div_euclid(IVec2::new(3, 2))) % 100;
     let tone = light + spot as f32 / 62.0 - 0.6;
-    TONES[(tone.max(0.0) as usize).min(TONES.len() - 1)]
+    let place = tone.max(0.0) * TONES.len() as f32 / 5.0;
+    TONES[(place as usize).min(TONES.len() - 1)]
 }
 
 #[cfg(test)]
@@ -420,6 +653,94 @@ mod tests {
         assert_eq!(color(48, 2), is('Z'));
         assert_eq!(color(32, 20), is('x'));
         assert_eq!(color(1, 30)[3], 0);
+    }
+
+    #[test]
+    fn cone_narrows_to_a_point_and_octagon_loses_its_corners() {
+        let is = |symbol| palette::rgba(symbol).unwrap();
+        let mut model = Model::default();
+        model.cone(IVec3::ZERO, IVec3::new(32, 32, 40), |_, _| '%');
+        let (_, color) = colors(&model);
+        let width = |y: i32| (0..64).filter(|x| color(*x, y)[3] > 0).count();
+        assert!(width(0) > 38 && width(20) < 30 && width(38) <= 4);
+        assert!((1..39).all(|y| width(y) >= width(y + 1)));
+
+        let mut model = Model::default();
+        model.octagon(
+            IVec3::ZERO,
+            IVec3::new(32, 32, 20),
+            8,
+            |face, _| match face {
+                Face::South => '%',
+                Face::Corner => 'Ж',
+                Face::East => 'Z',
+                _ => 'x',
+            },
+        );
+        let (_, color) = colors(&model);
+        for (x, y, symbol) in [(16, 4, '%'), (32, 4, 'Ж'), (48, 4, 'Z'), (32, 24, 'x')] {
+            assert_eq!(color(x, y), is(symbol), "{x}, {y}");
+        }
+        assert_eq!(color(4, 10)[3], 0);
+    }
+
+    #[test]
+    fn field_of_equal_heights_looks_like_a_block() {
+        let size = IVec3::new(24, 16, 20);
+        let skin = |face: Face, _: IVec3| match face {
+            Face::South => '%',
+            Face::East => 'Z',
+            _ => 'x',
+        };
+        let (mut block, mut field) = (Model::default(), Model::default());
+        block.block(IVec3::ZERO, size, skin);
+        field.field(IVec3::ZERO, size, move |_| size.z, skin);
+        assert_eq!(block.draw().0.rgba, field.draw().0.rgba);
+        // Две ступени: у нижней видны верх и южная грань верхней.
+        let mut steps = Model::default();
+        steps.field(
+            IVec3::ZERO,
+            size,
+            |place| if place.y < 8 { 10 } else { 20 },
+            skin,
+        );
+        let (_, color) = colors(&steps);
+        let is = |symbol| palette::rgba(symbol).unwrap();
+        assert_eq!(color(12, 0), is('%'));
+        assert_eq!(color(16, 6), is('x'));
+        assert_eq!(color(20, 14), is('%'));
+    }
+
+    #[test]
+    fn turned_block_keeps_its_length_and_its_drawing() {
+        let skin = |face: Face, dot: IVec3| match face {
+            Face::South if dot.x < 20 => '%',
+            Face::South => 'Ж',
+            Face::East => 'Z',
+            _ => 'x',
+        };
+        let size = IVec3::new(40, 10, 12);
+        let model = || {
+            let mut model = Model::default();
+            model.block(IVec3::ZERO, size, skin);
+            model
+        };
+        let middle = Vec2::new(20.0, 5.0);
+        assert_eq!(
+            model().draw().0.rgba,
+            model().turned(middle, 0).draw().0.rgba
+        );
+        // Лицом прямо на зрителя: на экране ровная полоса, а боков не видно.
+        let turned = model().turned(middle, 45);
+        let (sheet, color) = colors(&turned);
+        let is = |symbol| palette::rgba(symbol).unwrap();
+        let bottom = (middle.y - middle.x) / 2.0 - 5.0 * std::f32::consts::FRAC_1_SQRT_2;
+        let row = bottom as i32 + 5;
+        let count = |symbol| (-3..53).filter(|x| color(*x, row) == is(symbol)).count();
+        assert!((25..=29).contains(&count('%')), "{}", count('%'));
+        assert!((25..=29).contains(&count('Ж')), "{}", count('Ж'));
+        assert_eq!(count('Z'), 0);
+        assert!(sheet.width >= 56);
     }
 
     #[test]

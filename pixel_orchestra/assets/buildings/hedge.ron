@@ -1,0 +1,9 @@
+// Живая изгородь. Длину даёт карта. Образец — `docs/ramon/pixel/estate/hedge.png`.
+(
+    shadow: 8,
+    body: Row(
+        gap: 72,
+        has_ends: false,
+        layers: [Strip(inset: 0, up: 0, h: 20, skin: Leaves)],
+    ),
+)

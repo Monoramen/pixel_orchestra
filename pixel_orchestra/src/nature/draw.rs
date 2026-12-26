@@ -7,7 +7,7 @@ use super::{
     branches::{Branch, FADE_SECONDS},
     brooks, center_of, chop,
     leaves::{Leaf, PILE_SIZE},
-    marks::{PRINT_SECONDS, RING_SECONDS},
+    marks::{PRINT_REACH, Print, RING_SECONDS, Tread},
     pixel, shape, waves,
 };
 use crate::{
@@ -92,37 +92,8 @@ fn paint_ground_on(nature: &Nature, place: Place, hero: f32, mut canvas: Canvas)
         paint_brook(nature, place, tile, &mut canvas);
     }
     for print in &nature.marks.prints {
-        // Старый след заносит песком: точек всё меньше.
-        let left = 1.0 - print.age / PRINT_SECONDS;
-        let dots: &[(i32, i32, char)] = if print.sideways {
-            &[
-                (-1, 0, 'D'),
-                (0, 0, 'A'),
-                (1, 0, 'D'),
-                (0, -1, 'I'),
-                (-1, -1, 'I'),
-            ]
-        } else {
-            &[
-                (0, 1, 'D'),
-                (0, 0, 'A'),
-                (0, -1, 'D'),
-                (1, 0, 'I'),
-                (1, -1, 'I'),
-            ]
-        };
-        for (x, y, color) in dots {
-            // На снегу тени синие, а выдавленный край светлый.
-            let color = match (print.on_snow, color) {
-                (false, color) => *color,
-                (true, 'A') => 'x',
-                (true, 'D') => 'm',
-                (true, _) => 'w',
-            };
-            let at = print.at + IVec2::new(*x, *y);
-            if dither(at) < left * 2.0 {
-                canvas.dot(at, color);
-            }
+        if canvas.can_see(print.at.as_vec2(), PRINT_REACH as f32) {
+            paint_print(print, &mut canvas);
         }
     }
     paint_rings(nature, place, &mut canvas);
@@ -140,6 +111,33 @@ fn paint_ground_on(nature: &Nature, place: Place, hero: f32, mut canvas: Canvas)
         paint_target(tile, &mut canvas);
     }
     paint_flying(nature, &mut canvas, |bottom| bottom >= hero);
+}
+
+/// След ботинка. Старый заносит песком или снегом: точек всё меньше.
+fn paint_print(print: &Print, canvas: &mut Canvas) {
+    let left = print.left();
+    let near = -PRINT_REACH..=PRINT_REACH;
+    for step in near
+        .clone()
+        .flat_map(|y| near.clone().map(move |x| IVec2::new(x, y)))
+    {
+        let Some(tread) = print.tread(step) else {
+            continue;
+        };
+        // На снегу тени синие, а выдавленный край светлый.
+        let color = match (tread, print.on_snow) {
+            (Tread::Shade, false) => 'A',
+            (Tread::Bottom, false) => 'D',
+            (Tread::Rim, false) => 'I',
+            (Tread::Shade, true) => '!',
+            (Tread::Bottom, true) => '~',
+            (Tread::Rim, true) => 'w',
+        };
+        let at = print.at + step;
+        if dither(at) < left * 2.0 {
+            canvas.dot(at, color);
+        }
+    }
 }
 
 /// Есть ли листья и брызги перед героем.

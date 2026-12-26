@@ -24,6 +24,12 @@ pub enum AnimalKind {
     Plover,
     /// Озёрная чайка.
     Gull,
+    Bee,
+    Fly,
+    Pigeon,
+    /// Серая ворона.
+    Crow,
+    Magpie,
 }
 
 /// Кадр животного, место в его ряду.
@@ -703,9 +709,146 @@ const GULL: [Rows; ANIMAL_COLUMNS] = [
     ],
 ];
 
-const ANIMALS: [[Rows; ANIMAL_COLUMNS]; 15] = [
+const BEE: [Rows; ANIMAL_COLUMNS] = [
+    &["..CC..", "...CO.", "YByBYk", ".YBYy."],
+    &["..CC..", "...CO.", "YByBYk", ".YBYy."],
+    &["......", "YByBYk", "CCBYy.", ".CC..."],
+    &["..CC..", "...CO.", "YByBYk", ".YBYy."],
+];
+
+const FLY: [Rows; ANIMAL_COLUMNS] = [
+    &["l.l.", "KzKr", ".KK."],
+    &["l.l.", "KzKr", ".KK."],
+    &["....", "KzKr", "llK."],
+    &["l.l.", "KzKr", ".KK."],
+];
+
+/// Голубь ходит по земле, а от героя взлетает: кадры в том же порядке, что у зарянки.
+const PIGEON: [Rows; ANIMAL_COLUMNS] = [
+    &[
+        "........++..",
+        ".......+Y+K.",
+        ".......nen..",
+        ".....*##P*..",
+        "..*$###$$...",
+        "==+*$$$$*...",
+        "....$##$....",
+        ".....&.&....",
+    ],
+    &[
+        ".#*.........",
+        ".*#*.....++.",
+        "..*#*...+Y+K",
+        "=+*$$$$nen..",
+        "==..$##$P...",
+        "......##....",
+    ],
+    &[
+        ".........++.",
+        "........+Y+K",
+        "=+*$$$$nen..",
+        "==.*##$$P...",
+        "..*#*.##....",
+        ".*#.........",
+    ],
+    &[
+        ".........++.",
+        "........+Y+K",
+        "........nen.",
+        ".....*##P*..",
+        "..*$###$$...",
+        "==+*$$$$*...",
+        "....$##$....",
+        "....&...&...",
+    ],
+];
+
+/// Серая ворона: тело пепельное, голова, крылья и хвост чёрные.
+const CROW: [Rows; ANIMAL_COLUMNS] = [
+    &[
+        ".........zz...",
+        "........zmzzKK",
+        "........zzzK..",
+        ".......xzzz...",
+        ".....iiizzi...",
+        "...zKKiiiii...",
+        "..zKKKKiix....",
+        ".kzKKzxxx.....",
+        "kk....K.K.....",
+    ],
+    &[
+        ".zK...........",
+        ".zKK......zz..",
+        "..zKK....zmzzK",
+        "...zKKiiizzz..",
+        "kkzzxiiiizz...",
+        "kk...xxii.....",
+    ],
+    &[
+        "..........zz..",
+        ".........zmzzK",
+        "kkzzKKiiizzz..",
+        "kk.zKKiiizz...",
+        "..zKK.xii.....",
+        ".zK...........",
+    ],
+    &[
+        ".........zz...",
+        "........zmzzKK",
+        "........zzzK..",
+        "........zzz...",
+        ".......xzzz...",
+        ".....iiizzi...",
+        "...zKKiiiii...",
+        "..zKKKKiix....",
+        ".kzKKzxxx.....",
+        "kk....K.K.....",
+    ],
+];
+
+const MAGPIE: [Rows; ANIMAL_COLUMNS] = [
+    &[
+        "...........zz..",
+        "..........zmzKK",
+        "..........zzz..",
+        ".......aazzz...",
+        ".....zwwazzz...",
+        "...nUzzUaaa....",
+        ".nUUzz.aaa.....",
+        "nUU.....K.K....",
+    ],
+    &[
+        ".....az........",
+        ".....waz...zz..",
+        "......waz.zmzKK",
+        "nUUUzzzwazzz...",
+        ".nUUUzzaaaz....",
+        "........aa.....",
+    ],
+    &[
+        "...........zz..",
+        "..........zmzKK",
+        "nUUUzzzwazzz...",
+        ".nUUUzwaaaz....",
+        "......wz.a.....",
+        ".....az........",
+    ],
+    &[
+        "...........zz..",
+        "..........zmzKK",
+        "..........zzz..",
+        "nU........zz...",
+        ".nUU...aazzz...",
+        "..nUUzwwazzz...",
+        "....zzzUaaa....",
+        ".......aaa.....",
+        "........K.K....",
+    ],
+];
+
+const ANIMALS: [[Rows; ANIMAL_COLUMNS]; 20] = [
     SQUIRREL, HEDGEHOG, HARE, DRAGONFLY, FIREFLY, SNAIL, BUTTERFLY, DUCK, WOODPECKER, FOX, OWL,
-    ROBIN, LADYBIRD, PLOVER, GULL,
+    ROBIN, LADYBIRD, PLOVER, GULL, BEE, FLY, PIGEON, CROW, MAGPIE,
 ];
 
 pub fn sheet() -> PixelSheet {
@@ -733,8 +876,8 @@ mod tests {
     #[test]
     fn every_frame_is_drawn_and_stands_on_the_floor() {
         let sheet = sheet();
-        assert_eq!((sheet.width, sheet.height), (64, 240));
-        let last = frame(AnimalKind::Gull, Pose::Alert);
+        assert_eq!((sheet.width, sheet.height), (64, 320));
+        let last = frame(AnimalKind::Magpie, Pose::Alert);
         assert_eq!(last + 1, ANIMALS.len() * ANIMAL_COLUMNS);
         for rows in ANIMALS.iter().flatten() {
             let sprite = framed(rows);

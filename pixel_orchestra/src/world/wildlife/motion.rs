@@ -66,6 +66,10 @@ fn habits(kind: AnimalKind) -> Habits {
         AnimalKind::Ladybird => (RunsAway, 18.0, 4.0, 26.0, 16.0, 3.0, 9.0),
         AnimalKind::Plover => (RunsAway, 48.0, 36.0, 85.0, 44.0, 1.5, 0.0),
         AnimalKind::Gull => (RunsAway, 44.0, 12.0, 85.0, 40.0, 5.0, 18.0),
+        AnimalKind::Bee => (Fearless, 0.0, 26.0, 0.0, 30.0, 1.2, 8.0),
+        AnimalKind::Fly => (RunsAway, 24.0, 62.0, 90.0, 24.0, 0.6, 7.0),
+        AnimalKind::Pigeon => (RunsAway, 40.0, 11.0, 85.0, 34.0, 2.5, 20.0),
+        AnimalKind::Crow | AnimalKind::Magpie => (Freezes, 60.0, 0.0, 0.0, 0.0, 4.0, 0.0),
     };
     Habits {
         fright,
@@ -96,6 +100,8 @@ pub struct Life {
     /// Пройденный путь: от него зависят кадры ходьбы.
     path: f32,
     age: f32,
+    /// Высота верхушки дерева, на которой сидит птица.
+    pub top: f32,
     /// На сколько взлетела испуганная птица.
     lift: f32,
     /// Дерево срубили, и птица улетает насовсем.
@@ -119,6 +125,7 @@ impl Life {
             moving: false,
             path: 0.0,
             age: 0.0,
+            top: 0.0,
             lift: 0.0,
             leaving: false,
             looks_left: false,
@@ -140,7 +147,11 @@ impl Life {
     pub fn flies(&self) -> bool {
         matches!(
             self.kind,
-            AnimalKind::Dragonfly | AnimalKind::Firefly | AnimalKind::Butterfly
+            AnimalKind::Dragonfly
+                | AnimalKind::Firefly
+                | AnimalKind::Butterfly
+                | AnimalKind::Bee
+                | AnimalKind::Fly
         )
     }
 
@@ -148,18 +159,35 @@ impl Life {
     fn takes_off(&self) -> bool {
         matches!(
             self.kind,
-            AnimalKind::Robin | AnimalKind::Ladybird | AnimalKind::Gull
+            AnimalKind::Robin | AnimalKind::Ladybird | AnimalKind::Gull | AnimalKind::Pigeon
         )
+    }
+
+    /// Сидит на верхушке дерева и всегда на виду.
+    fn sits_on_top(&self) -> bool {
+        matches!(self.kind, AnimalKind::Crow | AnimalKind::Magpie)
+    }
+
+    /// Показывается ли животное, если снега лежит `snow`. Зимой остаются только лисы,
+    /// а остальные прячутся не все сразу.
+    pub fn is_out(&self, snow: f32) -> bool {
+        let patience = chance(self.number, 76, IVec2::new(-1, 0));
+        self.kind == AnimalKind::Fox || snow < 0.05 + 0.3 * patience
     }
 
     /// Сидит ли животное на дереве, которое растёт на этом тайле.
     pub fn sits_on(&self, tile: IVec2) -> bool {
         let is_perched = matches!(self.kind, AnimalKind::Woodpecker | AnimalKind::Owl);
-        is_perched && tile_at(self.home) == tile
+        (is_perched || self.sits_on_top()) && tile_at(self.home) == tile
     }
 
     pub fn leave(&mut self) {
         self.leaving = true;
+        self.heading = if self.looks_left { HEADINGS / 2 } else { 0 };
+    }
+
+    pub fn is_leaving(&self) -> bool {
+        self.leaving
     }
 
     /// Улетело так далеко, что его больше не видно.
@@ -173,6 +201,7 @@ impl Life {
             let side = if self.looks_left { -1.0 } else { 1.0 };
             self.place.x += side * ESCAPE.x * seconds;
             self.lift += ESCAPE.y * seconds;
+            self.age += seconds;
             return;
         }
         self.act(seconds, hero, free);
@@ -203,6 +232,10 @@ impl Life {
             if self.kind == AnimalKind::Owl {
                 // Поворачивает голову за героем.
                 self.looks_left = away.x > 0.0;
+            }
+            if self.sits_on_top() {
+                self.looks_left = away.x > 0.0;
+                self.heading = beasts::heading(-away, self.heading);
             }
             if habits.fright == Fright::RunsAway {
                 let way = away.normalize_or(Vec2::X);
@@ -241,6 +274,11 @@ impl Life {
             self.goal = None;
             self.walks += 1;
             self.rest = (0.3 + 0.7 * self.random(3)) * habits.rests;
+            if self.sits_on_top() {
+                // Оглядывается по сторонам.
+                self.looks_left = self.random(2) < 0.5;
+                self.heading = (self.random(4) * HEADINGS as f32) as usize;
+            }
         }
     }
 
@@ -264,7 +302,7 @@ impl Life {
         };
         match self.kind {
             // Крылья машут и на месте.
-            AnimalKind::Dragonfly => turns(self.age * 14.0),
+            AnimalKind::Dragonfly | AnimalKind::Bee | AnimalKind::Fly => turns(self.age * 14.0),
             AnimalKind::Butterfly => turns(self.age * if self.moving { 7.0 } else { 2.5 }),
             AnimalKind::Firefly => match self.age.rem_euclid(3.2) {
                 ..0.3 | 1.7..2.0 => Pose::SecondStep,
@@ -272,6 +310,7 @@ impl Life {
                 0.6..1.4 => Pose::Rest,
                 _ => Pose::Alert,
             },
+            _ if self.sits_on_top() && self.leaving => turns(self.age * 9.0),
             _ if self.takes_off() => match () {
                 () if self.lift > 0.0 => turns(self.age * 9.0),
                 () if self.moving && turns(self.path / STRIDE) == Pose::Step => Pose::Alert,
@@ -295,6 +334,7 @@ impl Life {
     pub fn phase(&self) -> usize {
         let circles = match self.kind {
             AnimalKind::Butterfly => self.age * if self.moving { 3.5 } else { 1.25 },
+            AnimalKind::Dragonfly | AnimalKind::Bee | AnimalKind::Fly => self.age * 7.0,
             _ if self.lift > 0.0 => self.age * 4.5,
             // Прыгун вытягивается в воздухе и сжимается, приземляясь.
             _ if habits(self.kind).height > 0.0 => self.path / (4.0 * STRIDE),
@@ -311,8 +351,8 @@ impl Life {
             let wave = (self.age * 0.8).rem_euclid(2.0) - 1.0;
             return height + (wave.abs() * 5.0).round();
         }
-        if self.takes_off() || self.leaving {
-            return self.lift.round();
+        if self.takes_off() || self.sits_on_top() || self.leaving {
+            return self.top + self.lift.round();
         }
         if !self.moving {
             return 0.0;
@@ -325,10 +365,11 @@ impl Life {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{art::plants::Plant, world::ecology::Dweller};
 
     const FRAME: f32 = 1.0 / 60.0;
     const FAR: Vec2 = Vec2::splat(10_000.0);
-    const ALL: [AnimalKind; 15] = [
+    const ALL: [AnimalKind; 20] = [
         AnimalKind::Squirrel,
         AnimalKind::Hedgehog,
         AnimalKind::Hare,
@@ -344,6 +385,11 @@ mod tests {
         AnimalKind::Ladybird,
         AnimalKind::Plover,
         AnimalKind::Gull,
+        AnimalKind::Bee,
+        AnimalKind::Fly,
+        AnimalKind::Pigeon,
+        AnimalKind::Crow,
+        AnimalKind::Magpie,
     ];
 
     fn live(life: &mut Life, seconds: f32, hero: Vec2, free: impl Fn(Vec2) -> bool) {
@@ -364,15 +410,59 @@ mod tests {
                 farthest = farthest.max(life.place.distance(home));
             }
             assert!(farthest <= roams * 1.5, "{kind:?}: {farthest}");
-            let sits = matches!(kind, AnimalKind::Woodpecker | AnimalKind::Owl);
+            let sits = matches!(
+                kind,
+                AnimalKind::Woodpecker | AnimalKind::Owl | AnimalKind::Crow | AnimalKind::Magpie
+            );
             assert_eq!(farthest > 0.0, !sits, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn only_foxes_stay_out_in_deep_snow() {
+        for kind in ALL {
+            for number in 0..20 {
+                let life = Life::new(kind, Vec2::ZERO, number);
+                assert!(life.is_out(0.0), "{kind:?}");
+                assert_eq!(life.is_out(1.0), kind == AnimalKind::Fox, "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn crow_sits_on_the_tree_top_looks_at_the_hero_and_leaves_a_felled_tree() {
+        let tile = IVec2::new(-2, 3);
+        for is_ramon in [false, true] {
+            let mut crow = super::super::settle(
+                &Dweller {
+                    kind: AnimalKind::Crow,
+                    tile,
+                    tree: Some(Plant::Birch),
+                },
+                is_ramon,
+            );
+            let top = crow.height();
+            assert!(top > if is_ramon { 80.0 } else { 30.0 }, "{top}");
+            let hero = crow.place + Vec2::X * 30.0;
+            live(&mut crow, 0.1, hero, |_| true);
+            assert_eq!((crow.pose(), crow.heading), (Pose::Alert, 0));
+            assert!(crow.sits_on(tile) && crow.height() == top);
+            crow.leave();
+            live(&mut crow, 0.5, FAR, |_| true);
+            assert!(crow.height() > top + 20.0);
+            assert!(matches!(crow.pose(), Pose::Step | Pose::SecondStep));
         }
     }
 
     #[test]
     fn owl_flies_away_from_its_felled_tree() {
         let tile = IVec2::new(-2, 3);
-        let mut owl = super::super::settle(AnimalKind::Owl, tile);
+        let owl = Dweller {
+            kind: AnimalKind::Owl,
+            tile,
+            tree: None,
+        };
+        let mut owl = super::super::settle(&owl, false);
         assert!(owl.sits_on(tile) && !owl.sits_on(tile + IVec2::X));
         owl.leave();
         live(&mut owl, 0.5, FAR, |_| true);
@@ -435,7 +525,12 @@ mod tests {
 
     #[test]
     fn birds_take_off_from_the_hero_and_land_again() {
-        for kind in [AnimalKind::Robin, AnimalKind::Ladybird, AnimalKind::Gull] {
+        for kind in [
+            AnimalKind::Robin,
+            AnimalKind::Ladybird,
+            AnimalKind::Gull,
+            AnimalKind::Pigeon,
+        ] {
             let mut bird = Life::new(kind, Vec2::ZERO, 3);
             live(&mut bird, 0.2, Vec2::new(12.0, 0.0), |_| true);
             assert!(bird.height() > 4.0, "{kind:?}");

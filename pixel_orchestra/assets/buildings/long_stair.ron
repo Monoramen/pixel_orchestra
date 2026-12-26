@@ -1,0 +1,77 @@
+// Парадная лестница: пять маршей с площадками спускаются на север от грота, к дороге.
+// Образец — `docs/ramon/pixel/estate/long-stair.png`, там она показана с другой стороны.
+// Под лестницей пусто: её держит склон.
+(
+    size: (76, 290),
+    floor: [
+        Ramp(at: (2, 0, 75), size: (72, 50), up: -15),
+        Ramp(at: (2, 50, 60), size: (72, 10)),
+        Ramp(at: (2, 60, 60), size: (72, 50), up: -15),
+        Ramp(at: (2, 110, 45), size: (72, 10)),
+        Ramp(at: (2, 120, 45), size: (72, 50), up: -15),
+        Ramp(at: (2, 170, 30), size: (72, 10)),
+        Ramp(at: (2, 180, 30), size: (72, 50), up: -15),
+        Ramp(at: (2, 230, 15), size: (72, 10)),
+        Ramp(at: (2, 240, 15), size: (72, 50), up: -15),
+    ],
+    body: Parts([
+        // Марш 1.
+        Flight(at: (10, 0, 60), size: (56, 50, 15), steps: 5, falls: true, deep: 6, skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Group(at: [(2, 0, 66), (66, 0, 66)], parts: [
+            Flight(at: (1, 0, -3), size: (6, 50, 15), falls: true, deep: 26, skin: Stones),
+            Flight(at: (0, 0, 0), size: (8, 50, 15), falls: true, deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        ]),
+        // Площадка с тумбами.
+        Block(at: (10, 50, 54), size: (56, 10, 6), skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Group(at: [(1, 50, 48), (65, 50, 48)], parts: [
+            Block(at: (0, 0, 0), size: (10, 10, 21), skin: Stones),
+            Block(at: (-1, -1, 18), size: (12, 12, 4), skin: Trim),
+        ]),
+        // Марш 2.
+        Flight(at: (10, 60, 45), size: (56, 50, 15), steps: 5, falls: true, deep: 6, skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Group(at: [(2, 60, 51), (66, 60, 51)], parts: [
+            Flight(at: (1, 0, -3), size: (6, 50, 15), falls: true, deep: 26, skin: Stones),
+            Flight(at: (0, 0, 0), size: (8, 50, 15), falls: true, deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        ]),
+        // Площадка с тумбами.
+        Block(at: (10, 110, 39), size: (56, 10, 6), skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Group(at: [(1, 110, 33), (65, 110, 33)], parts: [
+            Block(at: (0, 0, 0), size: (10, 10, 21), skin: Stones),
+            Block(at: (-1, -1, 18), size: (12, 12, 4), skin: Trim),
+        ]),
+        // Марш 3.
+        Flight(at: (10, 120, 30), size: (56, 50, 15), steps: 5, falls: true, deep: 6, skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Group(at: [(2, 120, 36), (66, 120, 36)], parts: [
+            Flight(at: (1, 0, -3), size: (6, 50, 15), falls: true, deep: 26, skin: Stones),
+            Flight(at: (0, 0, 0), size: (8, 50, 15), falls: true, deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        ]),
+        // Площадка с тумбами.
+        Block(at: (10, 170, 24), size: (56, 10, 6), skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Group(at: [(1, 170, 18), (65, 170, 18)], parts: [
+            Block(at: (0, 0, 0), size: (10, 10, 21), skin: Stones),
+            Block(at: (-1, -1, 18), size: (12, 12, 4), skin: Trim),
+        ]),
+        // Марш 4.
+        Flight(at: (10, 180, 15), size: (56, 50, 15), steps: 5, falls: true, deep: 6, skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Group(at: [(2, 180, 21), (66, 180, 21)], parts: [
+            Flight(at: (1, 0, -3), size: (6, 50, 15), falls: true, deep: 26, skin: Stones),
+            Flight(at: (0, 0, 0), size: (8, 50, 15), falls: true, deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        ]),
+        // Площадка с тумбами.
+        Block(at: (10, 230, 9), size: (56, 10, 6), skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Group(at: [(1, 230, 3), (65, 230, 3)], parts: [
+            Block(at: (0, 0, 0), size: (10, 10, 21), skin: Stones),
+            Block(at: (-1, -1, 18), size: (12, 12, 4), skin: Trim),
+        ]),
+        // Марш 5.
+        Flight(at: (10, 240, 0), size: (56, 50, 15), steps: 5, falls: true, deep: 6, skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Group(at: [(2, 240, 6), (66, 240, 6)], parts: [
+            Flight(at: (1, 0, -3), size: (6, 50, 15), falls: true, deep: 26, skin: Stones),
+            Flight(at: (0, 0, 0), size: (8, 50, 15), falls: true, deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        ]),
+        // Тумбы с шарами по концам.
+        Group(at: [(-2, 0, 71), (62, 0, 71), (-2, 274, -4), (62, 274, -4)], parts: [
+            Post(at: (0, 0, 0), side: 16, post: Knobbed(h: 20, skin: Stones, cap_out: 1, cap: 4, ball_inset: 2)),
+        ]),
+    ]),
+)

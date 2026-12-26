@@ -21,6 +21,13 @@ pub(super) const FLOOR: i32 = SIZE - 2;
 
 /// Пять ступеней от тени к свету.
 pub(super) type Ramp = [char; 5];
+
+/// Ступень для света от 0 до 5: чем длиннее ряд, тем мельче переходы.
+pub(super) fn step(ramp: &[char], tone: f32) -> char {
+    let place = tone.max(0.0) * ramp.len() as f32 / 5.0;
+    ramp[(place as usize).min(ramp.len() - 1)]
+}
+
 pub(super) const GREEN: Ramp = ['z', 'T', 'V', 'W', 'X'];
 const AUTUMN: Ramp = ['z', 'B', 'Z', '%', '&'];
 pub(super) const BIRCH: Ramp = ['T', 'V', 'W', 'X', '4'];
@@ -131,6 +138,27 @@ impl Plant {
     }
 }
 
+/// Высота верхушки высокого дерева над землёй: на ней сидят вороны и сороки.
+pub fn top(plant: Plant) -> Option<f32> {
+    TOPS.iter()
+        .find_map(|(tree, top)| (*tree == plant).then_some(*top))
+}
+
+const TOPS: [(Plant, f32); 12] = [
+    (Plant::BigTree, 45.0),
+    (Plant::BigTreeSecond, 44.0),
+    (Plant::BigTreeThird, 46.0),
+    (Plant::BigAutumnTree, 46.0),
+    (Plant::Birch, 44.0),
+    (Plant::BirchSecond, 41.0),
+    (Plant::Pine, 46.0),
+    (Plant::PineSecond, 46.0),
+    (Plant::Spruce, 46.0),
+    (Plant::SpruceSecond, 44.0),
+    (Plant::Linden, 47.0),
+    (Plant::LindenSecond, 44.0),
+];
+
 pub const PLANT_COLUMNS: usize = 45;
 
 pub fn sheet() -> PixelSheet {
@@ -232,9 +260,10 @@ impl Frame {
         self.0
     }
 
-    /// Лист 5×3, вытянутый в сторону `way`, и тень под ним.
-    pub(super) fn leaf(&mut self, center: Vec2, way: Vec2, tone: f32, ramp: &Ramp) {
-        let step = |tone: f32| ramp[tone.clamp(0.0, 4.0) as usize];
+    /// Лист 5×3, вытянутый в сторону `way`, и тень под ним. Свет `tone` — от 0 до 5,
+    /// сколько бы ступеней ни было в `ramp`.
+    pub(super) fn leaf(&mut self, center: Vec2, way: Vec2, tone: f32, ramp: &[char]) {
+        let step = |tone: f32| step(ramp, tone);
         for (shift, darker) in [(Vec2::new(0.7, 1.0), 1.6), (Vec2::ZERO, 0.0)] {
             let middle = center + shift;
             let corner = middle.floor().as_ivec2();
@@ -633,6 +662,20 @@ mod tests {
             assert!(!(0..PLANT_SIZE).any(|x| filled(frame, x, 0)), "{frame}");
             assert!(!(0..PLANT_SIZE).any(|y| filled(frame, 0, y)), "{frame}");
             assert!(!(0..PLANT_SIZE).any(|y| filled(frame, PLANT_SIZE - 1, y)));
+        }
+    }
+
+    /// Птица не должна висеть над деревом или тонуть в кроне.
+    #[test]
+    fn tops_match_the_drawn_trees() {
+        let sheet = sheet();
+        for (plant, top) in TOPS {
+            let middle = plant.index() * PLANT_SIZE + PLANT_SIZE / 2;
+            let is_drawn = |y: usize| {
+                (middle - 1..=middle + 1).any(|x| sheet.rgba[(y * sheet.width + x) * 4 + 3] > 0)
+            };
+            let row = (0..PLANT_SIZE).find(|y| is_drawn(*y)).unwrap();
+            assert_eq!(top, (PLANT_SIZE - row) as f32, "{plant:?}");
         }
     }
 }

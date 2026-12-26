@@ -29,7 +29,7 @@ type Build = fn(Act) -> Body;
 
 /// Кто живёт в усадьбе и рисуется здесь. Порядок совпадает с рядами листа.
 /// Светлячок — просто огонёк, он со всех сторон одинаков и берётся из `animals`.
-const BEASTS: [(AnimalKind, Build); 8] = [
+const BEASTS: [(AnimalKind, Build); 14] = [
     (AnimalKind::Fox, fox),
     (AnimalKind::Hare, hare),
     (AnimalKind::Squirrel, squirrel),
@@ -38,6 +38,12 @@ const BEASTS: [(AnimalKind, Build); 8] = [
     (AnimalKind::Robin, robin),
     (AnimalKind::Butterfly, butterfly),
     (AnimalKind::Ladybird, ladybird),
+    (AnimalKind::Dragonfly, dragonfly),
+    (AnimalKind::Bee, bee),
+    (AnimalKind::Fly, fly),
+    (AnimalKind::Pigeon, pigeon),
+    (AnimalKind::Crow, crow),
+    (AnimalKind::Magpie, magpie),
 ];
 
 /// Что зверь делает в кадре.
@@ -106,6 +112,8 @@ const FEATHERS: Ramp = ['B', 'B', 'b', 'D', 't'];
 const BREAST: Ramp = ['Z', '%', '&', '&', 'h'];
 const SHIELD: Ramp = ['Z', 'Z', '%', '%', '&'];
 const BLACK: Ramp = ['k', 'k', 'z', 'z', 'K'];
+/// Чёрное перо с синим отливом.
+const SOOT: Ramp = ['k', 'z', 'K', '=', '+'];
 
 /// Шар тела. Оси: X вперёд, Y влево, Z вверх, начало на земле под серединой зверя.
 struct Ball {
@@ -813,6 +821,232 @@ fn ladybird(act: Act) -> Body {
     body
 }
 
+/// Чем одна птица отличается от другой.
+struct Plumage {
+    size: f32,
+    back: Ramp,
+    head: Ramp,
+    breast: Ramp,
+    belly: Ramp,
+    /// Сложенное крыло и крыло в полёте.
+    wing: Ramp,
+    tail: Ramp,
+    long_tail: f32,
+    beak: Ramp,
+    long_beak: f32,
+    eye: char,
+    legs: Ramp,
+}
+
+const PIGEON: Plumage = Plumage {
+    size: 1.15,
+    back: ['+', '*', '$', '#', '#'],
+    head: ['=', '+', '+', '*', '$'],
+    breast: ['+', 'n', 'P', 'P', '$'],
+    belly: ['*', '$', '#', '#', '^'],
+    wing: ['+', '$', '#', '#', '^'],
+    tail: ['=', '+', '*', '*', '$'],
+    long_tail: 3.4,
+    beak: ['K', 'K', 'x', 'i', 'a'],
+    long_beak: 1.0,
+    eye: 'Y',
+    legs: BREAST,
+};
+
+/// Ворона чёрная не вся: спина и грудь у неё пепельные.
+const CROW: Plumage = Plumage {
+    size: 1.5,
+    back: ['q', 'x', 'i', 'i', 'l'],
+    head: SOOT,
+    breast: ['q', 'x', 'i', 'i', 'l'],
+    belly: ['q', 'x', 'x', 'i', 'i'],
+    wing: SOOT,
+    tail: SOOT,
+    long_tail: 3.4,
+    beak: SOOT,
+    long_beak: 2.2,
+    eye: 'l',
+    legs: BLACK,
+};
+
+const MAGPIE: Plumage = Plumage {
+    size: 1.25,
+    back: SOOT,
+    head: SOOT,
+    breast: SOOT,
+    belly: WHITE_FUR,
+    wing: ['z', 'U', 'L', 'M', 'w'],
+    tail: ['k', 'z', 'U', 'n', 'M'],
+    long_tail: 8.0,
+    beak: SOOT,
+    long_beak: 1.6,
+    eye: 'l',
+    legs: BLACK,
+};
+
+fn pigeon(act: Act) -> Body {
+    bird(act, &PIGEON)
+}
+
+fn crow(act: Act) -> Body {
+    bird(act, &CROW)
+}
+
+fn magpie(act: Act) -> Body {
+    let mut body = bird(act, &MAGPIE);
+    if !matches!(act, Act::Go(_)) {
+        // Белое плечо видно и на сложенном крыле.
+        for side in SIDES {
+            body.limb(
+                at(0.8, side * 2.7, 7.0),
+                at(-1.6, side * 2.6, 6.8),
+                (1.1, 0.8),
+                &WHITE_FUR,
+            );
+        }
+    }
+    body
+}
+
+/// Птица крупнее зарянки. Во втором кадре она настороже: вытянула шею и сделала шаг.
+fn bird(act: Act, look: &Plumage) -> Body {
+    let mut body = Body::default();
+    let size = look.size;
+    let flies = matches!(act, Act::Go(_));
+    let is_alert = act == Act::Alert;
+    let put = |x: f32, y: f32, z: f32| at(x, y, z) * size;
+    let wide = |from: f32, to: f32| (from * size, to * size);
+
+    body.limb(
+        put(-1.8, 0.0, 4.4),
+        put(0.8, 0.0, 5.0),
+        wide(1.9, 2.2),
+        &look.back,
+    );
+    body.ball(put(1.3, 0.0, 4.6), 2.0 * size, &look.breast);
+    body.ball(put(-0.2, 0.0, 3.5), 1.7 * size, &look.belly);
+    let tail = put(-3.0, 0.0, 4.5);
+    let drop = if flies { 0.0 } else { -0.25 * look.long_tail };
+    let tip = tail + at(-look.long_tail, 0.0, drop);
+    body.limb(tail, tip, wide(1.0, 0.7), &look.tail);
+
+    let head = match act {
+        Act::Go(_) => put(3.0, 0.0, 6.0),
+        Act::Alert => put(2.9, 0.0, 8.2),
+        Act::Rest => put(2.2, 0.0, 7.4),
+    };
+    body.limb(put(1.4, 0.0, 5.6), head, wide(1.6, 1.4), &look.head);
+    let beak = head + at(1.3 * size, 0.0, -0.2);
+    body.limb(
+        beak,
+        beak + at(look.long_beak, 0.0, -0.3),
+        (0.8, 0.55),
+        &look.beak,
+    );
+    for side in SIDES {
+        body.dot(head + at(0.7, side * 1.1, 0.5) * size, look.eye);
+        if let Act::Go(turn) = act {
+            let wing = Wing {
+                long: 7.0 * size,
+                wide: 2.6 * size,
+                sweep: -2.0 * size,
+                ramp: look.wing,
+            };
+            body.wing(
+                put(0.4, side * 1.5, 5.6),
+                side,
+                flap(turn, -0.6, 1.0),
+                &wing,
+            );
+            continue;
+        }
+        body.limb(
+            put(0.6, side * 1.7, 5.2),
+            put(-3.8, side * 0.9, 4.2),
+            wide(1.3, 0.6),
+            &look.wing,
+        );
+        let step = if is_alert { side * 1.2 } else { 0.0 };
+        body.limb(
+            put(0.0, side * 0.9, 2.2),
+            put(0.5 + step, side, 0.0) + Vec3::Z * 0.5,
+            (0.6, 0.6),
+            &look.legs,
+        );
+    }
+    body
+}
+
+/// Прозрачные крылья насекомых.
+const GLASS: Ramp = ['m', 'C', 'O', 'O', 'w'];
+
+fn dragonfly(act: Act) -> Body {
+    const TAIL: Ramp = ['U', 'n', 'u', 'c', 'c'];
+    const CHEST: Ramp = ['J', 'n', 'M', 'N', 'O'];
+    let mut body = Body::default();
+    let raised = match act {
+        Act::Go(turn) => flap(turn, -0.15, 0.55),
+        _ => 0.15,
+    };
+    body.limb(at(-9.0, 0.0, 3.4), at(-1.0, 0.0, 3.8), (0.6, 0.8), &TAIL);
+    body.limb(at(-0.6, 0.0, 4.0), at(1.8, 0.0, 4.0), (1.4, 1.3), &CHEST);
+    body.ball(at(3.4, 0.0, 4.0), 1.3, &CHEST);
+    for side in SIDES {
+        body.dot(at(4.2, side * 1.1, 4.4), 'n');
+        for (x, sweep) in [(1.4, 1.6), (-0.4, -1.6)] {
+            let wing = Wing {
+                long: 8.0,
+                wide: 1.0,
+                sweep,
+                ramp: GLASS,
+            };
+            body.wing(at(x, side * 0.9, 4.8), side, raised, &wing);
+        }
+    }
+    body
+}
+
+fn bee(act: Act) -> Body {
+    const HONEY: Ramp = ['B', 'Y', 'Y', 'y', 'y'];
+    let mut body = Body::default();
+    for (index, x) in [-2.6, -1.7, -0.8, 0.1].into_iter().enumerate() {
+        let ramp = if index % 2 == 0 { &BLACK } else { &HONEY };
+        body.ball(at(x, 0.0, 3.2), 1.2 + 0.12 * index as f32, ramp);
+    }
+    body.ball(at(1.3, 0.0, 3.4), 1.5, &['b', 'Y', 'Y', 'S', 's']);
+    body.ball(at(2.8, 0.0, 3.2), 1.0, &BLACK);
+    insect_wings(&mut body, act, at(0.6, 0.8, 4.4), 3.6);
+    body
+}
+
+fn fly(act: Act) -> Body {
+    let mut body = Body::default();
+    let gloss = ['k', 'z', 'K', 'x', 'm'];
+    body.limb(at(-1.2, 0.0, 2.8), at(0.8, 0.0, 3.0), (1.1, 1.1), &gloss);
+    for side in SIDES {
+        body.ball(at(1.7, side * 0.6, 3.1), 0.7, &['R', 'Z', 'Z', '%', '%']);
+    }
+    insect_wings(&mut body, act, at(0.2, 0.6, 3.8), 2.8);
+    body
+}
+
+/// Пара коротких крыльев от `root`, левое задано, правое — отражение.
+fn insect_wings(body: &mut Body, act: Act, root: Vec3, long: f32) {
+    let raised = match act {
+        Act::Go(turn) => flap(turn, 0.0, 1.0),
+        _ => 0.4,
+    };
+    let wing = Wing {
+        long,
+        wide: 1.1,
+        sweep: -1.8,
+        ramp: GLASS,
+    };
+    for side in SIDES {
+        body.wing(root * at(1.0, side, 1.0), side, raised, &wing);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -825,7 +1059,7 @@ mod tests {
             (sheet.width, sheet.height),
             (HEADINGS * BEAST_SIZE, rows * BEAST_SIZE)
         );
-        let last = shadow_frame(AnimalKind::Ladybird, HEADINGS - 1);
+        let last = shadow_frame(AnimalKind::Magpie, HEADINGS - 1);
         assert_eq!(last, Some(rows * HEADINGS - 1));
         let edge = BEAST_SIZE - 1;
         for (kind, body) in BEASTS {

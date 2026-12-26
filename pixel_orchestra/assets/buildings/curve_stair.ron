@@ -1,0 +1,23 @@
+// Поворот лестницы: четверть круга, поднимается на запад и сворачивает на север.
+// Образец — `docs/ramon/pixel/estate/curve-stair.png`. Под лестницей пусто: её держит склон.
+(
+    size: (110, 110),
+    faces_east: true,
+    floor: [Ring(at: (104, 104, 0), radii: (41, 103), turn: (180, 270), up: (48, 0))],
+    body: Parts([
+        Arc(at: (104, 104, 0), radii: (47, 97), turn: (180, 270), up: (48, 0), steps: 12, deep: 8, skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Arc(at: (104, 104, 0), radii: (41, 47), turn: (180, 270), up: (51, 3), deep: 20, foot: 0, skin: Stones),
+        Arc(at: (104, 104, 0), radii: (40, 48), turn: (180, 270), up: (54, 6), deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        Arc(at: (104, 104, 0), radii: (97, 103), turn: (180, 270), up: (51, 3), deep: 20, foot: 0, skin: Stones),
+        Arc(at: (104, 104, 0), radii: (96, 104), turn: (180, 270), up: (54, 6), deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        // Тумбы на концах перил: внизу и наверху.
+        Group(at: [(100, -1, 0), (100, 55, 0)], parts: [
+            Block(at: (0, 0, 0), size: (10, 10, 11), skin: Stones),
+            Block(at: (0, 0, 11), size: (10, 10, 3), skin: Trim),
+        ]),
+        Group(at: [(-1, 100, 48), (55, 100, 48)], parts: [
+            Block(at: (0, 0, -16), size: (10, 10, 22), skin: Stones),
+            Block(at: (0, 0, 6), size: (10, 10, 3), skin: Trim),
+        ]),
+    ]),
+)

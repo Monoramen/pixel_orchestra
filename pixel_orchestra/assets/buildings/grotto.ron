@@ -1,0 +1,67 @@
+// Терраса над гротом и две лестницы по кругу: они спускаются с её краёв и сходятся внизу у каскада.
+// Образец — `docs/ramon/pixel/estate/grotto.png`, но там вид с севера. Здесь зритель стоит со стороны
+// дворца: гроты в стене ему не видны, поэтому их нет и в файле. Низ неровный: его закрывает склон.
+(
+    size: (308, 178),
+    floor: [
+        Ring(at: (154, 24, 0), radii: (102, 150), turn: (0, 76), up: (86, 10)),
+        Ring(at: (154, 24, 0), radii: (102, 150), turn: (104, 180), up: (10, 86)),
+        Ring(at: (154, 24, 0), radii: (102, 150), turn: (75, 105), up: (10, 10)),
+        Ring(at: (154, 24, 0), radii: (60, 102), turn: (0, 76), up: (86, 10), inner: 34),
+        Ring(at: (154, 24, 0), radii: (60, 102), turn: (104, 180), up: (10, 86), inner: 34),
+        Ring(at: (154, 24, 0), radii: (60, 102), turn: (75, 105), up: (10, 10), inner: 34),
+        Ring(at: (154, 24, 0), radii: (0, 60), turn: (0, 180), up: (34, 34)),
+        Ramp(at: (118, 160, 10), size: (72, 18)),
+    ],
+    body: Parts([
+        // Край террасы: стена из дикого камня и балюстрада между лестницами.
+        Block(at: (0, 0, -10), size: (308, 24, 95), skin: Wild),
+        Block(at: (0, 0, 85), size: (308, 24, 1), skin: Slabs(step: (10, 10), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Block(at: (52, 19, 86), size: (204, 5, 4), skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        Block(at: (52, 19, 90), size: (204, 5, 10), skin: Balusters),
+        Block(at: (52, 19, 100), size: (204, 5, 3), skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        Group(at: [(100, 18, 86), (151, 18, 86), (202, 18, 86)], parts: [
+            Block(at: (0, 0, 0), size: (6, 7, 18), skin: Trim),
+        ]),
+        // Площадка под стеной и чаша на ней.
+        Arc(at: (154, 24, 0), radii: (0, 60), turn: (0, 180), up: (34, 34), deep: 10, skin: Slabs(step: (10, 10), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Drum(at: (138, 40, 34), size: (32, 32, 7), skin: Masonry('Ы', 'ё')),
+        Drum(at: (141, 43, 41), size: (26, 26, 1), skin: Water),
+        // Газон между площадкой и лестницами.
+        Arc(at: (154, 24, 0), radii: (60, 102), turn: (0, 76), up: (86, 10), inner: 34, deep: 12, skin: Lawn),
+        Arc(at: (154, 24, 0), radii: (60, 102), turn: (104, 180), up: (10, 86), inner: 34, deep: 12, skin: Lawn),
+        Arc(at: (154, 24, 0), radii: (60, 102), turn: (75, 105), up: (10, 10), inner: 34, deep: 12, skin: Lawn),
+        // Каскад между каменными берегами.
+        Block(at: (143, 82, 0), size: (22, 14, 30), skin: Falls),
+        Block(at: (143, 96, 0), size: (22, 14, 22), skin: Falls),
+        Block(at: (143, 110, 0), size: (22, 14, 14), skin: Falls),
+        Group(at: [(136, 82, 0), (165, 82, 0)], parts: [
+            Block(at: (0, 0, 0), size: (7, 14, 35), skin: Wild),
+            Block(at: (0, 14, 0), size: (7, 14, 27), skin: Wild),
+            Block(at: (0, 28, 0), size: (7, 14, 19), skin: Wild),
+        ]),
+        // Две лестницы по кругу спускаются с террасы. Во внутренних перилах проход на площадку.
+        Arc(at: (154, 24, 0), radii: (106, 144), turn: (0, 76), up: (86, 10), steps: 20, deep: 12, skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Arc(at: (154, 24, 0), radii: (106, 144), turn: (104, 180), up: (10, 86), steps: 20, deep: 12, skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Arc(at: (154, 24, 0), radii: (102, 106), turn: (0, 40), up: (89, 49), deep: 24, skin: Wild),
+        Arc(at: (154, 24, 0), radii: (101, 107), turn: (0, 40), up: (92, 52), deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        Arc(at: (154, 24, 0), radii: (102, 106), turn: (63, 76), up: (26, 13), deep: 24, skin: Wild),
+        Arc(at: (154, 24, 0), radii: (101, 107), turn: (63, 76), up: (29, 16), deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        Arc(at: (154, 24, 0), radii: (102, 106), turn: (140, 180), up: (49, 89), deep: 24, skin: Wild),
+        Arc(at: (154, 24, 0), radii: (101, 107), turn: (140, 180), up: (52, 92), deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        Arc(at: (154, 24, 0), radii: (102, 106), turn: (104, 117), up: (13, 26), deep: 24, skin: Wild),
+        Arc(at: (154, 24, 0), radii: (101, 107), turn: (104, 117), up: (16, 29), deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        Arc(at: (154, 24, 0), radii: (144, 148), turn: (0, 76), up: (89, 13), deep: 76, skin: Wild),
+        Arc(at: (154, 24, 0), radii: (143, 149), turn: (0, 76), up: (92, 16), deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        Arc(at: (154, 24, 0), radii: (144, 148), turn: (104, 180), up: (13, 89), deep: 76, skin: Wild),
+        Arc(at: (154, 24, 0), radii: (143, 149), turn: (104, 180), up: (16, 92), deep: 4, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        // Внизу они сходятся, дальше начинается `long_stair.ron`.
+        Arc(at: (154, 24, 0), radii: (102, 150), turn: (75, 105), up: (10, 10), deep: 14, skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Block(at: (118, 160, 0), size: (72, 18, 10), skin: Slabs(step: (12, 8), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
+        Arc(at: (154, 24, 0), radii: (102, 106), turn: (75, 105), up: (17, 17), deep: 10, skin: Wild),
+        // Тумбы у внутренних перил. У внешних стоят столбы балюстрады террасы.
+        Group(at: [(47, 18, 86), (251, 18, 86)], parts: [
+            Post(at: (0, 0, 0), side: 10, post: Knobbed(h: 20, skin: Stones, cap_out: 1, cap: 3, ball_inset: 0)),
+        ]),
+    ]),
+)

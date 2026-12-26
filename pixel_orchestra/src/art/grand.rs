@@ -7,7 +7,7 @@ use bevy::math::{IVec2, Vec2};
 use super::{
     palette::TRANSPARENT,
     pixels::{PixelSheet, Symbols, build_sheet},
-    plants::{BIRCH, Frame, LIGHT, LINDEN, Plant, Ramp},
+    plants::{Frame, LIGHT, Plant},
 };
 use crate::world::noise::chance;
 
@@ -23,10 +23,13 @@ const MIDDLE: f32 = GRAND_SIZE as f32 / 2.0;
 const FLOOR: f32 = GRAND_SIZE as f32 - 5.0;
 
 /// Листва и хвоя светлее обычных: в большой кроне и так много тени.
-const GREEN: Ramp = ['0', 'T', 'V', 'W', 'X'];
-const AUTUMN: Ramp = ['B', 'Z', '%', '&', 'S'];
-const SPRUCE: Ramp = ['z', '0', 'f', 'V', 'W'];
-const NEEDLES: Ramp = ['0', 'T', 'V', 'V', 'W'];
+/// Ступеней больше, чем у обычных деревьев, и у каждой породы свой цвет.
+pub(super) const OAK: [char; 8] = ['0', 'T', 'б', 'V', 'в', 'W', 'г', 'X'];
+const LINDEN: [char; 6] = ['T', 'д', 'ж', 'з', 'и', 'й'];
+const BIRCH: [char; 6] = ['б', 'л', 'п', 'ф', 'ц', 'ч'];
+const AUTUMN: [char; 7] = ['B', 'Z', 'ю', '%', 'я', '&', 'Э'];
+const SPRUCE: [char; 7] = ['z', 'ш', 'щ', 'ъ', 'ы', 'ь', 'э'];
+const NEEDLES: [char; 7] = ['ш', '0', 'T', 'б', 'V', 'в', 'W'];
 
 /// Кора от света к тени.
 type Bark = [char; 5];
@@ -53,14 +56,35 @@ pub fn crown(plant: Plant) -> Vec2 {
     }
 }
 
+/// Высота верхушки высокого дерева над землёй: на ней сидят вороны и сороки.
+pub fn top(plant: Plant) -> Option<f32> {
+    TOPS.iter()
+        .find_map(|(tree, top)| (*tree == plant).then_some(*top))
+}
+
+const TOPS: [(Plant, f32); 12] = [
+    (Plant::BigTree, 107.0),
+    (Plant::BigTreeSecond, 102.0),
+    (Plant::BigTreeThird, 96.0),
+    (Plant::BigAutumnTree, 98.0),
+    (Plant::Birch, 104.0),
+    (Plant::BirchSecond, 107.0),
+    (Plant::Pine, 107.0),
+    (Plant::PineSecond, 108.0),
+    (Plant::Spruce, 111.0),
+    (Plant::SpruceSecond, 108.0),
+    (Plant::Linden, 109.0),
+    (Plant::LindenSecond, 103.0),
+];
+
 pub fn sheet() -> PixelSheet {
     let frames: [Symbols; GRAND_COLUMNS] = [
-        broad(1, 1.0, &GREEN),
-        broad(2, 0.95, &GREEN),
-        broad(3, 0.9, &GREEN),
+        broad(1, 1.0, &OAK),
+        broad(2, 0.95, &OAK),
+        broad(3, 0.9, &OAK),
         broad(4, 0.95, &AUTUMN),
-        broad(5, 0.66, &GREEN),
-        broad(6, 0.62, &GREEN),
+        broad(5, 0.66, &OAK),
+        broad(6, 0.62, &OAK),
         broad(7, 0.66, &AUTUMN),
         birch(8),
         birch(9),
@@ -135,7 +159,7 @@ impl Frame {
     }
 
     /// Шапка листвы: верх на свету, низ в тени. Листья смотрят наружу и вниз.
-    fn clump(&mut self, seed: u32, center: Vec2, size: Vec2, bright: f32, ramp: &Ramp) {
+    fn clump(&mut self, seed: u32, center: Vec2, size: Vec2, bright: f32, ramp: &[char]) {
         self.ellipse(center, size * 0.86, |_| ramp[0]);
         let count = (size.x * size.y * 0.42) as i32;
         let mut leaves: Vec<_> = (0..count)
@@ -156,7 +180,7 @@ impl Frame {
 }
 
 /// Дуб или клён: толстый ствол, сучья и широкая крона из отдельных шапок.
-fn broad(seed: u32, scale: f32, leaves: &Ramp) -> Symbols {
+fn broad(seed: u32, scale: f32, leaves: &[char]) -> Symbols {
     let mut frame = Frame::sized(GRAND_SIZE);
     let lean = if seed.is_multiple_of(2) { 3.0 } else { -3.0 } * scale;
     let half = 6.5 * scale;
@@ -409,5 +433,19 @@ mod tests {
         }
         assert_eq!(column(Plant::SmallLinden), Some(SHADOW - 1));
         assert_eq!(column(Plant::Bush), None);
+    }
+
+    /// Птица не должна висеть над деревом или тонуть в кроне.
+    #[test]
+    fn tops_match_the_drawn_trees() {
+        let sheet = sheet();
+        for (plant, top) in TOPS {
+            let middle = plant.index() * GRAND_SIZE + GRAND_SIZE / 2;
+            let is_drawn = |y: usize| {
+                (middle - 1..=middle + 1).any(|x| sheet.rgba[(y * sheet.width + x) * 4 + 3] > 0)
+            };
+            let row = (0..GRAND_SIZE).find(|y| is_drawn(*y)).unwrap();
+            assert_eq!(top, (GRAND_SIZE - row) as f32, "{plant:?}");
+        }
     }
 }

@@ -1,0 +1,655 @@
+{
+  "sprites": [
+    {
+      "id": "../palace-v8",
+      "file": "../palace-v8.png",
+      "title": "Дворец · главный фасад",
+      "group": "Дворцовый двор",
+      "source": [
+        "palace",
+        "aerial"
+      ],
+      "note": ""
+    },
+    {
+      "id": "rear",
+      "file": "rear.png",
+      "title": "Дворец · парковый фасад",
+      "group": "Дворцовый двор",
+      "source": [
+        "ph10",
+        "lo"
+      ],
+      "note": "Отдельная версия со стороны грота. Форма кровли приблизительная."
+    },
+    {
+      "id": "../gate",
+      "file": "../gate.png",
+      "title": "Ворота с часами",
+      "group": "Дворцовый двор",
+      "source": [
+        "aerial",
+        "up"
+      ],
+      "note": ""
+    },
+    {
+      "id": "svitsky",
+      "file": "svitsky.png",
+      "title": "Свитский корпус",
+      "group": "Дворцовый двор",
+      "source": [
+        "ph4",
+        "sv"
+      ],
+      "note": "Дом с балконом и двумя низкими крыльями."
+    },
+    {
+      "id": "../wing",
+      "file": "../wing.png",
+      "title": "Дом с ризалитами",
+      "group": "Дворцовый двор",
+      "source": [
+        "riz",
+        "wing"
+      ],
+      "note": "Прежнее имя файла сохранено. На фото в карточке Свитского корпуса показано это здание."
+    },
+    {
+      "id": "courtyard",
+      "file": "courtyard.png",
+      "title": "Круглый двор",
+      "group": "Дворцовый двор",
+      "source": [
+        "aerial"
+      ],
+      "note": "Условная схема с четырьмя лучами."
+    },
+    {
+      "id": "fountain",
+      "file": "fountain.png",
+      "title": "Чаша фонтана",
+      "group": "Дворцовый двор",
+      "source": [
+        "palace"
+      ],
+      "note": "Струя добавлена для игры."
+    },
+    {
+      "id": "knight",
+      "file": "knight.png",
+      "title": "Рыцарь у ворот",
+      "group": "Дворцовый двор",
+      "source": [
+        "palace"
+      ],
+      "note": "Условная фигура без ниши и ограждения."
+    },
+    {
+      "id": "stone",
+      "file": "stone.png",
+      "title": "Бомарсундский камень",
+      "group": "Дворцовый двор",
+      "source": [
+        "wiki"
+      ],
+      "note": "Условная форма и табличка."
+    },
+    {
+      "id": "carriage",
+      "file": "carriage.png",
+      "title": "Карета",
+      "group": "Дворцовый двор",
+      "source": [
+        "pp5"
+      ],
+      "note": ""
+    },
+    {
+      "id": "tulinov",
+      "file": "tulinov.png",
+      "title": "Дом Тулиновых",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "street",
+        "survey"
+      ],
+      "note": "За оградой видна лишь часть здания. Детали главного фасада и окон условны."
+    },
+    {
+      "id": "workshop",
+      "file": "workshop.png",
+      "title": "Службы · мастерские",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "draw"
+      ],
+      "note": "По проекту реставрации. Фактическое состояние может отличаться."
+    },
+    {
+      "id": "services",
+      "file": "services.png",
+      "title": "Г-образный корпус служб",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "map",
+        "aerial"
+      ],
+      "note": "Объединённый объём по виду сверху. Фасады условны."
+    },
+    {
+      "id": "utility",
+      "file": "utility.png",
+      "title": "Хозяйственная постройка",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "map"
+      ],
+      "note": "Типовой вариант для двора."
+    },
+    {
+      "id": "cellar",
+      "file": "cellar.png",
+      "title": "Винный погреб",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "wiki"
+      ],
+      "note": "Условный вход в холм."
+    },
+    {
+      "id": "feldsher",
+      "file": "feldsher.png",
+      "title": "Фельдшерский дом",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "feld"
+      ],
+      "note": "Прилегающая территория."
+    },
+    {
+      "id": "water-tower",
+      "file": "water-tower.png",
+      "title": "Водонапорная башня",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "ph9"
+      ],
+      "note": "Прилегающая территория. Вход трактован свободно."
+    },
+    {
+      "id": "sugar-mill",
+      "file": "sugar-mill.png",
+      "title": "Сахарный завод",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "ph2",
+        "ph6"
+      ],
+      "note": "Собирательный вид руин у подножия склона."
+    },
+    {
+      "id": "factory-lodge",
+      "file": "factory-lodge.png",
+      "title": "Заводская проходная",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "wiki"
+      ],
+      "note": "Игровая реконструкция по назначению."
+    },
+    {
+      "id": "warehouse",
+      "file": "warehouse.png",
+      "title": "Склад сахара",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "wiki"
+      ],
+      "note": "Игровая реконструкция по назначению."
+    },
+    {
+      "id": "power-house",
+      "file": "power-house.png",
+      "title": "Электростанция",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "wiki"
+      ],
+      "note": "Игровая реконструкция по назначению."
+    },
+    {
+      "id": "confectionery",
+      "file": "confectionery.png",
+      "title": "Конфетный цех",
+      "group": "Хозяйственный двор и окрестности",
+      "source": [
+        "wiki",
+        "ph6"
+      ],
+      "note": "Условный самостоятельный модуль для промышленной зоны."
+    },
+    {
+      "id": "grotto",
+      "file": "grotto.png",
+      "title": "Грот и каскад",
+      "group": "Терраса и спуск",
+      "source": [
+        "lo"
+      ],
+      "note": "Единый модуль с боковыми маршами. Рельеф сокращён."
+    },
+    {
+      "id": "long-stair",
+      "file": "long-stair.png",
+      "title": "Парадная лестница",
+      "group": "Терраса и спуск",
+      "source": [
+        "slope",
+        "lo"
+      ],
+      "note": "Количество ступеней сокращено."
+    },
+    {
+      "id": "stair",
+      "file": "stair.png",
+      "title": "Прямой марш",
+      "group": "Терраса и спуск",
+      "source": [
+        "lo"
+      ],
+      "note": ""
+    },
+    {
+      "id": "curve-stair",
+      "file": "curve-stair.png",
+      "title": "Поворот лестницы",
+      "group": "Терраса и спуск",
+      "source": [
+        "lo"
+      ],
+      "note": ""
+    },
+    {
+      "id": "balustrade",
+      "file": "balustrade.png",
+      "title": "Балюстрада",
+      "group": "Терраса и спуск",
+      "source": [
+        "lo"
+      ],
+      "note": ""
+    },
+    {
+      "id": "retaining-wall",
+      "file": "retaining-wall.png",
+      "title": "Подпорная стена",
+      "group": "Терраса и спуск",
+      "source": [
+        "lo"
+      ],
+      "note": ""
+    },
+    {
+      "id": "fish",
+      "file": "fish.png",
+      "title": "Рыба у грота",
+      "group": "Терраса и спуск",
+      "source": [
+        "lo"
+      ],
+      "note": "Вариант с отдельной чашей, форма скульптуры приблизительная."
+    },
+    {
+      "id": "bridge",
+      "file": "bridge.png",
+      "title": "Мост влюблённых",
+      "group": "Терраса и спуск",
+      "source": [
+        "br2"
+      ],
+      "note": "Показан без временной ограды."
+    },
+    {
+      "id": "pavilion",
+      "file": "pavilion.png",
+      "title": "Деревянный павильон",
+      "group": "Терраса и спуск",
+      "source": [
+        "lo"
+      ],
+      "note": "Исторический вариант по архивному снимку."
+    },
+    {
+      "id": "birch-bridge",
+      "file": "birch-bridge.png",
+      "title": "Берёзовый мостик",
+      "group": "Терраса и спуск",
+      "source": [
+        "lo"
+      ],
+      "note": "Исторический вариант по архивному снимку."
+    },
+    {
+      "id": "iron-fence",
+      "file": "iron-fence.png",
+      "title": "Кованая ограда",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "wing",
+        "pp6"
+      ],
+      "note": ""
+    },
+    {
+      "id": "brick-wall",
+      "file": "brick-wall.png",
+      "title": "Кирпичная стена",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "up"
+      ],
+      "note": ""
+    },
+    {
+      "id": "garden-gate",
+      "file": "garden-gate.png",
+      "title": "Парковые ворота",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "pp6"
+      ],
+      "note": ""
+    },
+    {
+      "id": "low-fence",
+      "file": "low-fence.png",
+      "title": "Низкая оградка",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "pp5"
+      ],
+      "note": ""
+    },
+    {
+      "id": "globe-post",
+      "file": "globe-post.png",
+      "title": "Столб с плафоном",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "pp6"
+      ],
+      "note": ""
+    },
+    {
+      "id": "double-lamp",
+      "file": "double-lamp.png",
+      "title": "Двойной фонарь",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "pp3"
+      ],
+      "note": ""
+    },
+    {
+      "id": "double-lamp-lit",
+      "file": "double-lamp-lit.png",
+      "title": "Двойной фонарь · вечер",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "pp3"
+      ],
+      "note": "Игровой вариант с тёплым светом."
+    },
+    {
+      "id": "single-lamp",
+      "file": "single-lamp.png",
+      "title": "Одиночный фонарь",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "pp3"
+      ],
+      "note": "Вариант для боковой дорожки."
+    },
+    {
+      "id": "bench",
+      "file": "bench.png",
+      "title": "Скамья",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "up"
+      ],
+      "note": "Модель по аналогии."
+    },
+    {
+      "id": "bin",
+      "file": "bin.png",
+      "title": "Урна",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "park"
+      ],
+      "note": "Модель по аналогии."
+    },
+    {
+      "id": "map-board",
+      "file": "map-board.png",
+      "title": "Стенд с планом",
+      "group": "Ограда, свет и мебель",
+      "source": [
+        "map"
+      ],
+      "note": "Условный рисунок на стенде."
+    },
+    {
+      "id": "round-parterre",
+      "file": "round-parterre.png",
+      "title": "Круглый партер",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "pp4",
+        "up"
+      ],
+      "note": ""
+    },
+    {
+      "id": "carpet-parterre",
+      "file": "carpet-parterre.png",
+      "title": "Ковровый цветник",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "up",
+        "map"
+      ],
+      "note": ""
+    },
+    {
+      "id": "flowers",
+      "file": "flowers.png",
+      "title": "Миксбордер",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "up"
+      ],
+      "note": ""
+    },
+    {
+      "id": "oval",
+      "file": "oval.png",
+      "title": "Кольцевая аллея",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "map"
+      ],
+      "note": ""
+    },
+    {
+      "id": "avenue",
+      "file": "avenue.png",
+      "title": "Аллея с бордюром",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "pp3"
+      ],
+      "note": ""
+    },
+    {
+      "id": "plaza",
+      "file": "plaza.png",
+      "title": "Площадка",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "feld"
+      ],
+      "note": ""
+    },
+    {
+      "id": "oak",
+      "file": "oak.png",
+      "title": "Дуб",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "lo"
+      ],
+      "note": ""
+    },
+    {
+      "id": "birch",
+      "file": "birch.png",
+      "title": "Берёза",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "pp4"
+      ],
+      "note": ""
+    },
+    {
+      "id": "spruce",
+      "file": "spruce.png",
+      "title": "Ель",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "lo"
+      ],
+      "note": ""
+    },
+    {
+      "id": "linden",
+      "file": "linden.png",
+      "title": "Стриженая липа",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "pp3"
+      ],
+      "note": ""
+    },
+    {
+      "id": "hedge",
+      "file": "hedge.png",
+      "title": "Живая изгородь",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "pp3"
+      ],
+      "note": ""
+    },
+    {
+      "id": "roses",
+      "file": "roses.png",
+      "title": "Куст роз",
+      "group": "Верхний парк и аллеи",
+      "source": [
+        "park"
+      ],
+      "note": ""
+    }
+  ],
+  "paths": {
+    "width": 192,
+    "height": 96,
+    "mask": {
+      "NE": 1,
+      "SE": 2,
+      "SW": 4,
+      "NW": 8
+    },
+    "full": "0",
+    "files": [
+      "paths/gravel-0.png",
+      "paths/gravel-1.png",
+      "paths/gravel-2.png",
+      "paths/gravel-3.png",
+      "paths/gravel-4.png",
+      "paths/gravel-5.png",
+      "paths/gravel-6.png",
+      "paths/gravel-7.png",
+      "paths/gravel-8.png",
+      "paths/gravel-9.png",
+      "paths/gravel-a.png",
+      "paths/gravel-b.png",
+      "paths/gravel-c.png",
+      "paths/gravel-d.png",
+      "paths/gravel-e.png",
+      "paths/gravel-f.png",
+      "paths/brick-0.png",
+      "paths/brick-1.png",
+      "paths/brick-2.png",
+      "paths/brick-3.png",
+      "paths/brick-4.png",
+      "paths/brick-5.png",
+      "paths/brick-6.png",
+      "paths/brick-7.png",
+      "paths/brick-8.png",
+      "paths/brick-9.png",
+      "paths/brick-a.png",
+      "paths/brick-b.png",
+      "paths/brick-c.png",
+      "paths/brick-d.png",
+      "paths/brick-e.png",
+      "paths/brick-f.png",
+      "paths/stone-0.png",
+      "paths/stone-1.png",
+      "paths/stone-2.png",
+      "paths/stone-3.png",
+      "paths/stone-4.png",
+      "paths/stone-5.png",
+      "paths/stone-6.png",
+      "paths/stone-7.png",
+      "paths/stone-8.png",
+      "paths/stone-9.png",
+      "paths/stone-a.png",
+      "paths/stone-b.png",
+      "paths/stone-c.png",
+      "paths/stone-d.png",
+      "paths/stone-e.png",
+      "paths/stone-f.png"
+    ]
+  },
+  "sources": {
+    "map": "https://www.google.com/maps/@51.9081,39.3402,18z/data=!3m1!1e3?hl=ru",
+    "palace": "https://www.google.com/maps/place/Дворцовый+комплекс+Ольденбургских/@51.9080974,39.3404424,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICi1ODPjwE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgrass-cs%2FAL4_8WimDYJzortt9Z0FxYwrM3rW0dQmUZ_CUcy6ax6asRDLbrr96MHZ3yV_JzBCa3SyuiOUcxfCkZM84H4o_RhotQ8zoYfyq4HSasAMVawRUFk74U8KivUnqxgI7tLVD9aejjXX4MB9Qw%3Dw128-h86-k-no!7i1600!8i1067!4m7!3m6!1s0x413b1fd719753e23:0x278c56be1a679e69!8m2!3d51.9080974!4d39.3404424!10e5!16s%2Fg%2F12h2syp74",
+    "wing": "https://maps.app.goo.gl/UvKgo3UWP8RpSWyk8",
+    "aerial": "https://youtu.be/Inky58vjIkM?t=70",
+    "street": "https://www.google.com/maps/@51.9090471,39.3399489,154a,75y,130.31h,90t/data=!3m7!1e1!3m5!1s_JUsCYqdvN2X7vafWYRppQ!2e0!6shttps:%2F%2Fstreetviewpixels-pa.clients6.google.com%2Fv1%2Fthumbnail%3Fcb_client%3Dmaps_sv.tactile%26w%3D900%26h%3D600%26pitch%3D0%26panoid%3D_JUsCYqdvN2X7vafWYRppQ%26yaw%3D130.30518!7i16384!8i8192?hl=ru&entry=ttu&g_ep=EgoyMDI2MTIxNi4wIKXMDSoASAFQAw%3D%3D",
+    "sv": "https://dvoretsvramoni.ru/o-dvortse/svitskiy-korpus/",
+    "riz": "https://dvoretsvramoni.ru/o-dvortse/dom-s-rizalitami/",
+    "feld": "https://dvoretsvramoni.ru/o-dvortse/feldsherskiy-dom/",
+    "up": "https://dvoretsvramoni.ru/o-dvortse/dvortsovyy-park/",
+    "lo": "https://dvoretsvramoni.ru/o-dvortse/nizhniy-park/",
+    "draw": "https://riavrn.ru/districts/ramonsky/sluzhebnoe-zdanie-dvorcovogo-kompleksa-oldenburgskih-otrestavriruyut-v-2023-godu/",
+    "wiki": "https://ru.wikivoyage.org/wiki/%D0%9A%D1%83%D0%BB%D1%8C%D1%82%D1%83%D1%80%D0%BD%D0%BE%D0%B5_%D0%BD%D0%B0%D1%81%D0%BB%D0%B5%D0%B4%D0%B8%D0%B5_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D0%B8/%D0%92%D0%BE%D1%80%D0%BE%D0%BD%D0%B5%D0%B6%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB%D0%B0%D1%81%D1%82%D1%8C/%D0%A0%D0%B0%D0%BC%D0%BE%D0%BD%D1%81%D0%BA%D0%B8%D0%B9_%D1%80%D0%B0%D0%B9%D0%BE%D0%BD",
+    "slope": "https://moe-online.ru/news/society/1134838/amp",
+    "survey": "https://arsvo.ru/files/vva_11-12.pdf#page=124",
+    "park": "https://www.google.com/maps/@51.9086736,39.3389659,18z",
+    "ph4": "https://www.google.com/maps/place/%D0%94%D0%B2%D0%BE%D1%80%D1%86%D0%BE%D0%B2%D1%8B%D0%B9+%D0%BA%D0%BE%D0%BC%D0%BF%D0%BB%D0%B5%D0%BA%D1%81+%D0%9E%D0%BB%D1%8C%D0%B4%D0%B5%D0%BD%D0%B1%D1%83%D1%80%D0%B3%D1%81%D0%BA%D0%B8%D1%85/@51.9080974,39.3404424,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICMoM6q6QE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgps-cs-s%2FALf8eb5OLjPlT0m5dwsOZHpa08ho4d_-OUJ0dF7A0Ai3Aa-LIRvQPB_jkg7U28iALQxu_Rv7I7rSG1nugwP4HMXaxcXwEWiOM36aR1o6ojXGxyCCHGrkSwr1b-L6oinTzMCTvufh63V1WQ%3Dw203-h152-k-no!7i4160!8i3120!4m7!3m6!1s0x413b1fd719753e23:0x278c56be1a679e69!8m2!3d51.9080974!4d39.3404424!10e5!16s%2Fg%2F12h2syp74?hl=ru",
+    "ph9": "https://www.google.com/maps/place/%D0%94%D0%B2%D0%BE%D1%80%D1%86%D0%BE%D0%B2%D1%8B%D0%B9+%D0%BA%D0%BE%D0%BC%D0%BF%D0%BB%D0%B5%D0%BA%D1%81+%D0%9E%D0%BB%D1%8C%D0%B4%D0%B5%D0%BD%D0%B1%D1%83%D1%80%D0%B3%D1%81%D0%BA%D0%B8%D1%85/@51.9080974,39.3404424,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICyicSZEQ!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgps-cs-s%2FALf8eb6FICzM6-H7jTGLFU9B_vV5sIGZAdTPIZp_bH7KGv2_Emz1SbjiXKWdZ-GC9IJ-rdz29zDIMkkmqDai90DyH2emarzqMBpD18zNysMXNAsxUmiG2kAtOKbYFAJyB8BNrlNpWXDX%3Dw203-h270-k-no!7i3024!8i4032!4m7!3m6!1s0x413b1fd719753e23:0x278c56be1a679e69!8m2!3d51.9080974!4d39.3404424!10e5!16s%2Fg%2F12h2syp74?hl=ru",
+    "ph10": "https://www.google.com/maps/place/%D0%94%D0%B2%D0%BE%D1%80%D1%86%D0%BE%D0%B2%D1%8B%D0%B9+%D0%BA%D0%BE%D0%BC%D0%BF%D0%BB%D0%B5%D0%BA%D1%81+%D0%9E%D0%BB%D1%8C%D0%B4%D0%B5%D0%BD%D0%B1%D1%83%D1%80%D0%B3%D1%81%D0%BA%D0%B8%D1%85/@51.9080974,39.3404424,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIDCwaGtqwE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgps-cs-s%2FALf8eb6bHnEHbynryjocxdqLpzy5PtuoaLQY3Mag4NQ1p7Utyzm70VJYb421BhvdiUh488yO1-GxvbFaX9fTZJ77rtIBK5DLpAVFTNJqprxfJYCM2Bbo3flIPrG2pawl5hS6nkOMaDnIrw%3Dw203-h114-k-no!7i3264!8i1836!4m7!3m6!1s0x413b1fd719753e23:0x278c56be1a679e69!8m2!3d51.9080974!4d39.3404424!10e5!16s%2Fg%2F12h2syp74?hl=ru",
+    "ph2": "https://www.google.com/maps/place/%D0%A1%D0%B0%D1%85%D0%B0%D1%80%D0%BD%D1%8B%D0%B9+%D0%B7%D0%B0%D0%B2%D0%BE%D0%B4/@51.907058,39.3442544,3a,75y,90t/data=!3m8!1e2!3m6!1sCIABIhAhN3FyRnCksf7EXDxEx4v4!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgps-cs-s%2FALf8eb6xC6MJ8KJ5mqWbW_fIO2bdACpJC76RtnWdM5Tc8_VpMf-fj4rvtti25AckhAEfaFpG4ngmT6u5_lOQAagFCc-hbFT62pdYKBMHBkUAekFEejO2IkX-GnZ866uNDceeYFwy4QMxXQ-W6X06%3Dw203-h140-k-no!7i2560!8i1773!4m7!3m6!1s0x413b1fd0d720860d:0x532c423ac70d2d13!8m2!3d51.9071547!4d39.3434961!10e5!16s%2Fg%2F11c0pk1t7v?hl=ru",
+    "ph6": "https://www.google.com/maps/place/%D0%A1%D0%B0%D1%85%D0%B0%D1%80%D0%BD%D1%8B%D0%B9+%D0%B7%D0%B0%D0%B2%D0%BE%D0%B4/@51.9071547,39.3434961,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICk7LuJKg!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgps-cs-s%2FALf8eb7n7LLcDBjxcU2rXcbXCNMEtFL1VTdw6jtArBTgt9_-URqIDIbyuyCf_ycXmQo_pYIZW53vAvhyhP-tSdVU7i88s3blkb-2TfxwwLPaa643boyIxoesBGAPYltN-Ba9J43HYlzP%3Dw203-h152-k-no!7i2272!8i1704!4m7!3m6!1s0x413b1fd0d720860d:0x532c423ac70d2d13!8m2!3d51.9071547!4d39.3434961!10e5!16s%2Fg%2F11c0pk1t7v?hl=ru",
+    "pp3": "https://www.google.com/maps/place/%D0%9F%D0%B0%D1%80%D0%BA/@51.9086736,39.3389659,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICinOik2AE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgps-cs-s%2FALf8eb5FEP2L24lxv9Bez_gwGyWSuVEoIWz6foelDifZAYOnXM3g7TivIRA1LE_LRz3NvOy6-kNOq9r6aD7lnt-IV3iCcVgB0OuwtrJlspWrpUnMPWXPI2A1IXyOACUH2fC4zT3_Kx02MA%3Dw203-h135-k-no!7i1600!8i1066!4m7!3m6!1s0x413b1fd7079d7631:0x3d989b815312e664!8m2!3d51.9086736!4d39.3389659!10e5!16s%2Fg%2F11bzyy7m_5?hl=ru",
+    "pp4": "https://www.google.com/maps/place/%D0%9F%D0%B0%D1%80%D0%BA/@51.9086736,39.3389659,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICinOigqwE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgps-cs-s%2FALf8eb4QV7zW0gdgn7A8gG_vDuUicGURmOSM3WJwu7GOnAnX2oNHXZDsJ-1zwZ2-Ii2Z-aNSU9O_ZmMNA6y2HcU0k9rulDCGQ-IrTgeCBNTppLUtOWQ3W5QuWXAo4y-PcgOJxm_qzvJ5eg%3Dw203-h135-k-no!7i1600!8i1067!4m7!3m6!1s0x413b1fd7079d7631:0x3d989b815312e664!8m2!3d51.9086736!4d39.3389659!10e5!16s%2Fg%2F11bzyy7m_5?hl=ru",
+    "pp5": "https://www.google.com/maps/place/%D0%9F%D0%B0%D1%80%D0%BA/@51.9084818,39.3395274,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICEkYi5Pw!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgps-cs-s%2FALf8eb7Gpa7l1yWlfacMwyx_vB4x2e-fRvr2U8d69wfgQ5crsfXZN6H_3228uZzD2o-e_Bv_407QQpEFndbkMN-Eljg9OfVz_sY2ep1bb61cs4_AJWIVjV719Li_0gxrgumnkXWGonil%3Dw203-h114-k-no!7i4128!8i2322!4m7!3m6!1s0x413b1fd7079d7631:0x3d989b815312e664!8m2!3d51.9086736!4d39.3389659!10e5!16s%2Fg%2F11bzyy7m_5?hl=ru",
+    "pp6": "https://www.google.com/maps/place/%D0%9F%D0%B0%D1%80%D0%BA/@51.9086736,39.3389659,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgIDJje33rgE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgps-cs-s%2FALf8eb5x2rcDmz_un9AFOOrWQfpXQ1adL1MUsP2_-FG1poxsrKX7YHMqQcO8XSswA8D4lIulDs9atLwpXUyn09HTwYTXenqqcXnL4nw3rKOofQ8xFmsZ1xAQIiNr8cMn1WvlvZK8U7fq8A%3Dw203-h114-k-no!7i4624!8i2604!4m7!3m6!1s0x413b1fd7079d7631:0x3d989b815312e664!8m2!3d51.9086736!4d39.3389659!10e5!16s%2Fg%2F11bzyy7m_5?hl=ru",
+    "br2": "https://www.google.com/maps/place/%D0%9C%D0%BE%D1%81%D1%82+%D0%B2%D0%BB%D1%8E%D0%B1%D0%BB%D0%B5%D0%BD%D0%BD%D1%8B%D1%85/@51.9077411,39.3409572,3a,75y,90t/data=!3m8!1e2!3m6!1sCIHM0ogKEICAgICk7If_8QE!2e10!3e12!6shttps:%2F%2Flh3.googleusercontent.com%2Fgps-cs-s%2FALf8eb6dC5lig2j8naPD8wB3pZyJGWKiVRkZWuh16JP_AYZYeJI4YTJUDTt8Wtlv_4FNJWSZUJ98phchnSyg00FiSRROh41ERDUDkiVeBM_FB5A_-nCyYijc0MbPpnbTCmyaNJzcpjXj%3Dw203-h270-k-no!7i1704!8i2272!4m11!1m2!2m1!1z0JzQvtGB0YLQuNC6INCy0LfQtNC-0YXQvtCyINCg0LDQvNC-0L3RjA!3m7!1s0x413b1fd7234568ab:0xf48170d4f5491fb8!8m2!3d51.9072271!4d39.3399751!10e5!15sCijQnNC-0YHRgtC40Log0LLQt9C00L7RhdC-0LIg0KDQsNC80L7QvdGMkgEHZXhoaWJpdOABAA!16s%2Fg%2F11c458g0z4?hl=ru"
+  }
+}
