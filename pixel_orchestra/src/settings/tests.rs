@@ -102,7 +102,7 @@ fn hero_is_chosen_by_arrows_and_enter() {
         "ещё не нажали"
     );
     tap(&mut app, KeyCode::Enter);
-    assert_eq!(*app.world().resource::<Skin>(), Skin::Cat);
+    assert_eq!(*app.world().resource::<Skin>(), Skin::Minstrel);
 }
 
 #[test]

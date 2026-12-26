@@ -4,40 +4,37 @@ use bevy::{math::IVec2, prelude::*};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    cat,
     folk::{self, Clip, DRAW_FRAMES, Look, STRUM_FRAMES, Scene, Shot},
-    hero, painted,
+    hero,
     pixels::PixelSheet,
     style::Style,
 };
 
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Skin {
-    /// Волшебник в красной шляпе.
+    /// Волшебница: розовые волосы и платье, чёрный колпак, посох за спиной.
+    /// Кота больше нет, но в старых настройках он остался.
     #[default]
+    #[serde(alias = "Cat")]
     Wizard,
-    /// Золотисто-жёлтый кот-теоретик в круглых очках.
-    Cat,
     /// Странствующий музыкант с лютней.
     Minstrel,
 }
 
 impl Skin {
-    pub const ALL: [Self; 3] = [Self::Wizard, Self::Cat, Self::Minstrel];
+    pub const ALL: [Self; 2] = [Self::Wizard, Self::Minstrel];
 
     pub fn other(self) -> Self {
         match self {
-            Self::Wizard => Self::Cat,
-            Self::Cat => Self::Minstrel,
+            Self::Wizard => Self::Minstrel,
             Self::Minstrel => Self::Wizard,
         }
     }
 
-    /// Герой из командной строки: `cargo run -- 42 cat`.
+    /// Герой из командной строки: `cargo run -- 42 minstrel`.
     pub fn from_word(word: &str) -> Option<Self> {
         match word {
             "wizard" => Some(Self::Wizard),
-            "cat" => Some(Self::Cat),
             "minstrel" => Some(Self::Minstrel),
             _ => None,
         }
@@ -45,59 +42,46 @@ impl Skin {
 
     /// Герой на прогулке.
     pub fn draw(self, figure: &hero::Figure, style: Style) -> PixelSheet {
-        let figure = match self {
-            Self::Minstrel => return minstrel(figure, style),
-            Self::Wizard => *figure,
-            Self::Cat => cat::squat(figure),
-        };
-        let mut sheet = match (self, style) {
-            (Self::Wizard, Style::Classic) => hero::draw(&figure),
-            (Self::Wizard, Style::Painted) => painted::hero::draw(&figure),
-            (_, style) => cat::draw(&figure, style),
-        };
-        if let Some(axe) = &figure.axe {
-            let stretch: fn(f32) -> f32 = match (self, style) {
-                (Self::Wizard, Style::Classic) => hero::stretch,
-                _ => |up| up,
-            };
-            axe.paint_trail(&mut sheet, stretch);
+        match self {
+            Self::Wizard => person(&Look::WIZARD, figure, style),
+            Self::Minstrel => person(&Look::MINSTREL, figure, style),
         }
-        sheet
     }
 
     /// Тень героя без него самого, той же величины, что и картинка героя.
     pub fn shadow(self, style: Style) -> PixelSheet {
-        match (self, style) {
-            (Self::Wizard, Style::Classic) => hero::shadow(),
-            (Self::Wizard, Style::Painted) => painted::hero::shadow(),
-            (Self::Cat, style) => cat::shadow(style),
-            (Self::Minstrel, style) => folk::shadow(style),
-        }
+        folk::shadow(style)
     }
 
     /// Герой на поляне меню и пиксель кисти с палочкой. Музыкант вместо палочки играет на лютне.
     /// `beat` — номер удара с дробью.
     pub fn draw_conductor(self, figure: &hero::Figure, beat: f32) -> (PixelSheet, Option<IVec2>) {
-        let hand = |figure: &hero::Figure| hero::on_picture(figure.arms[0][2]);
+        let frame = |clip: Clip, beats: f32, frames: usize| {
+            let part = beat.rem_euclid(beats) / beats;
+            Shot::of(figure).doing(clip, (part * frames as f32) as usize)
+        };
+        let picture = |look: &Look, shot: Shot| {
+            (*folk::picture(look, shot, Scene::default(), Style::Classic)).clone()
+        };
         match self {
-            Self::Wizard => (hero::draw(figure), Some(hand(figure))),
-            Self::Cat => {
-                let figure = cat::squat(figure);
-                (cat::draw(&figure, Style::Classic), Some(hand(&figure)))
+            Self::Wizard => {
+                let shot = frame(Clip::Conduct, 2.0, Clip::Conduct.frames());
+                let hand = folk::raised_hand(&Look::WIZARD, shot);
+                (picture(&Look::WIZARD, shot), Some(hand))
             }
             Self::Minstrel => {
-                let strum = (beat.rem_euclid(1.0) * STRUM_FRAMES as f32) as usize;
-                let shot = Shot::of(figure).doing(Clip::Play, DRAW_FRAMES + strum);
-                let sheet = folk::picture(&Look::MINSTREL, shot, Scene::default(), Style::Classic);
-                ((*sheet).clone(), None)
+                let shot = frame(Clip::Play, 1.0, STRUM_FRAMES);
+                let shot = shot.doing(Clip::Play, DRAW_FRAMES + usize::from(shot.frame));
+                (picture(&Look::MINSTREL, shot), None)
             }
         }
     }
 }
 
-/// Музыкант в обычном вечернем свете. Свет мира и игру на лютне добавляет модуль `minstrel`.
-fn minstrel(figure: &hero::Figure, style: Style) -> PixelSheet {
-    let (look, scene, shot) = (&Look::MINSTREL, Scene::default(), Shot::of(figure));
+/// Персонаж из генератора в обычном вечернем свете. Свет мира и игру на лютне музыканту
+/// добавляет модуль `minstrel`.
+fn person(look: &Look, figure: &hero::Figure, style: Style) -> PixelSheet {
+    let (scene, shot) = (Scene::default(), Shot::of(figure));
     match &figure.axe {
         Some(axe) if shot.clip == Clip::Chop => folk::chopping(look, figure, axe, scene, style),
         _ => (*folk::picture(look, shot, scene, style)).clone(),

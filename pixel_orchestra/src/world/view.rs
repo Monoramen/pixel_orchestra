@@ -3,7 +3,10 @@
 
 use std::collections::HashMap;
 
-use bevy::prelude::*;
+use bevy::{
+    prelude::*,
+    tasks::{ComputeTaskPool, TaskPool},
+};
 use bevy_ecs_tilemap::prelude::*;
 
 use super::{
@@ -13,6 +16,7 @@ use super::{
     generator::Generator,
     noise::{chance, hash, smooth},
     painted_land,
+    stock::Pictures,
     terrain::Terrain,
     wildlife,
 };
@@ -24,6 +28,7 @@ use crate::{
         ground::Swatch,
         pixels::PixelSheet,
         plants::{FLAME_HEIGHT, PLANT_SIZE, Plant},
+        shrubs::{SHRUB_SIZE, Shrub},
         style::Style,
         tiles::TileSprite,
     },
@@ -43,6 +48,8 @@ const WATER_FRAME_SECONDS: f32 = 0.7;
 pub(super) const FADED: f32 = 0.35;
 /// Как быстро дерево меняет прозрачность, долей в секунду.
 const FADE_SPEED: f32 = 4.0;
+/// Место кустика цветов в глубину: на сколько оно выше нижнего края картинки.
+pub(super) const SHRUB_DEPTH: f32 = 5.0;
 /// Размер рощ одной породы в тайлах.
 const GROVE: f32 = 11.0;
 
@@ -55,7 +62,7 @@ pub struct WaterFrames([Handle<Image>; 2]);
 
 /// Земля чанка одной картинкой. Внутри — координаты чанка.
 #[derive(Component)]
-pub struct GroundPicture(IVec2);
+pub struct GroundPicture(pub(super) IVec2);
 
 /// Мелочи на земле тайлами. В варианте 2 они часть картинки земли.
 #[derive(Component)]
@@ -70,6 +77,7 @@ pub struct Crown(Rect);
 pub struct Shaking(f32);
 
 /// Всё живое и неподвижное, что стоит на земле чанка.
+#[derive(Clone, Default)]
 pub(super) struct ChunkLife {
     pub plants: Vec<(IVec2, Plant)>,
     pub animals: Vec<(AnimalKind, IVec2)>,
@@ -92,15 +100,16 @@ impl ChunkLife {
     }
 }
 
-pub fn spawn_chunk(
+/// Расставляет готовый чанк. Ничего долгого здесь быть не должно: это основной поток.
+pub(super) fn spawn_chunk(
     commands: &mut Commands,
-    images: &mut Assets<Image>,
     art: &GameArt,
     coord: IVec2,
-    area: &Area,
-    terrain: &Terrain,
+    chunk: &Chunk,
+    pictures: &Pictures<Handle<Image>>,
     life: ChunkLife,
-) {
+    is_ramon: bool,
+) -> Entity {
     let root = commands
         .spawn((
             ChunkRoot(coord),
@@ -109,30 +118,33 @@ pub fn spawn_chunk(
         ))
         .id();
     let origin = coord * CHUNK_SIZE;
-    let chunk = area.chunk_at(origin);
     let corner = origin.as_vec2() * TILE_SIZE;
 
-    spawn_ground(commands, images, art, root, coord, (terrain, chunk));
-    spawn_details(commands, art, root, corner.extend(DETAILS_Z), chunk);
-    for (local, cell) in chunk.cells() {
-        if cell.object == Some(Object::Cottage) {
-            let tile = origin + local;
-            let center = (tile.as_vec2() + Vec2::new(0.5, 1.0)) * TILE_SIZE;
-            let sheet = super::cottage::picture(hash(area.seed, 54, tile));
-            commands.spawn((
-                ChildOf(root),
-                Sprite::from_image(images.add(sheet.into_image())),
-                Transform::from_translation(center.extend(depth(tile.y as f32 * TILE_SIZE))),
-            ));
-        }
+    spawn_ground(commands, root, coord, &pictures.ground);
+    // В усадьбе вместо цветов на тайлах объёмные кустики.
+    if !is_ramon {
+        spawn_details(commands, art, root, corner.extend(DETAILS_Z), chunk);
     }
-    if area.is_ramon {
-        super::ramon::spawn(commands, images, root, coord);
+    for (tile, picture) in &pictures.cottages {
+        let center = (tile.as_vec2() + Vec2::new(0.5, 1.0)) * TILE_SIZE;
+        commands.spawn((
+            ChildOf(root),
+            Sprite::from_image(picture.clone()),
+            Transform::from_translation(center.extend(depth(tile.y as f32 * TILE_SIZE))),
+        ));
     }
-    wildlife::spawn(commands, art, root, life.animals);
+    if let Some(paving) = &pictures.paving {
+        super::ramon::spawn_paving(commands, root, coord, paving);
+    }
+    super::ramon::spawn_buildings(commands, root, coord, &pictures.buildings);
+    for (place, shrub) in &pictures.flowers {
+        spawn_flowers(commands, art, root, *place, *shrub);
+    }
+    wildlife::spawn(commands, art, root, life.animals, is_ramon);
     for (tile, plant) in life.plants {
-        spawn_plant(commands, art, root, tile, plant, area.is_ramon);
+        spawn_plant(commands, art, root, tile, plant, is_ramon);
     }
+    root
 }
 
 /// Деревья с высоким открытым стволом: на нём видно дятла и сову. Ель закрыта ветвями до земли.
@@ -165,10 +177,9 @@ fn plants(coord: IVec2, area: &Area, grown: &HashMap<IVec2, Plant>) -> Vec<(IVec
             );
             area.has_item(near) || (x == 0 && road)
         };
-        // За усадьбой ухаживают: ни грибов, ни пней, один газон и посаженные деревья.
+        // За усадьбой ухаживают: ни грибов, ни пней, один газон, посаженные деревья и кусты.
         if area.is_ramon {
-            let planted = cell.object == Some(Object::Tree);
-            return planted.then(|| (tile, super::ramon::tree(tile)));
+            return Some((tile, super::ramon::plant(tile)?));
         }
         if let Some(plant) = grown.get(&tile) {
             return Some((tile, *plant));
@@ -182,18 +193,7 @@ fn plants(coord: IVec2, area: &Area, grown: &HashMap<IVec2, Plant>) -> Vec<(IVec
     objects.chain(lantern).collect()
 }
 
-fn spawn_ground(
-    commands: &mut Commands,
-    images: &mut Assets<Image>,
-    art: &GameArt,
-    root: Entity,
-    coord: IVec2,
-    (terrain, chunk): (&Terrain, &Chunk),
-) {
-    let mut frames = ground_frames(art, terrain, chunk)
-        .into_iter()
-        .map(|sheet| images.add(sheet.into_image()));
-    let first = frames.next().expect("у земли есть хотя бы один кадр");
+fn spawn_ground(commands: &mut Commands, root: Entity, coord: IVec2, frames: &[Handle<Image>]) {
     let side = CHUNK_SIZE as f32 * TILE_SIZE;
     let center = (coord.as_vec2() + 0.5) * side;
     let mut ground = commands.spawn((
@@ -201,23 +201,28 @@ fn spawn_ground(
         GroundPicture(coord),
         Sprite {
             custom_size: Some(Vec2::splat(side)),
-            ..Sprite::from_image(first.clone())
+            ..Sprite::from_image(frames[0].clone())
         },
         Transform::from_translation(center.extend(GROUND_Z)),
     ));
-    if let Some(second) = frames.next() {
-        ground.insert(WaterFrames([first, second]));
+    if let [first, second] = frames {
+        ground.insert(WaterFrames([first.clone(), second.clone()]));
     }
 }
 
-/// Картинки земли в нынешнем стиле: две, если на чанке есть вода, иначе одна.
-fn ground_frames(art: &GameArt, terrain: &Terrain, chunk: &Chunk) -> Vec<PixelSheet> {
-    match art.style {
+/// Картинки земли в стиле `style`: две, если на чанке есть вода, иначе одна.
+pub(super) fn ground_frames(
+    style: Style,
+    swatches: &PixelSheet,
+    terrain: &Terrain,
+    chunk: &Chunk,
+) -> Vec<PixelSheet> {
+    match style {
         Style::Painted => painted_land::paint(terrain, chunk),
         Style::Classic if terrain.has_water() => [Swatch::Water, Swatch::WaterSecondFrame]
-            .map(|water| terrain.paint(&art.ground, water))
+            .map(|water| terrain.paint(swatches, water))
             .into(),
-        Style::Classic => vec![terrain.paint(&art.ground, Swatch::Water)],
+        Style::Classic => vec![terrain.paint(swatches, Swatch::Water)],
     }
 }
 
@@ -245,12 +250,21 @@ pub fn repaint_ground(
     if art.style == Style::Painted {
         painted_land::prepare();
     }
+    let mut jobs = Vec::new();
     for (GroundPicture(coord), sprite, water) in &grounds {
-        let (Some(chunk), Some(land)) = (map.chunk(*coord), lands.0.get(coord)) else {
-            continue;
-        };
-        let handles = water.map_or(std::slice::from_ref(&sprite.image), |water| &water.0[..]);
-        let frames = ground_frames(&art, &land.terrain, chunk);
+        if let (Some(chunk), Some(land)) = (map.chunk(*coord), lands.0.get(coord)) {
+            let handles = water.map_or(std::slice::from_ref(&sprite.image), |water| &water.0[..]);
+            jobs.push((handles, &land.terrain, chunk));
+        }
+    }
+    let (style, swatches) = (art.style, &*art.ground);
+    let pool = ComputeTaskPool::get_or_init(TaskPool::default);
+    let painted = pool.scope(|scope| {
+        for (_, terrain, chunk) in &jobs {
+            scope.spawn(async move { ground_frames(style, swatches, terrain, chunk) });
+        }
+    });
+    for ((handles, ..), frames) in jobs.into_iter().zip(painted) {
         for (handle, frame) in handles.iter().zip(frames) {
             if let Some(mut image) = images.get_mut(handle) {
                 frame.show_in(&mut image);
@@ -342,18 +356,25 @@ fn spawn_plant(
 ) {
     let bottom = plant_bottom(tile, plant);
     let grand = grand::column(plant).filter(|_| is_isometric);
-    let side = grand.map_or(PLANT_SIZE, |_| GRAND_SIZE);
-    let center = bottom + Vec2::Y * (side as f32 / 2.0);
-    let (picture, shadow) = match grand {
-        Some(column) => (
+    let shrub = Shrub::of(plant).filter(|_| is_isometric);
+    let (side, picture, shadow) = match (grand, shrub) {
+        (Some(column), _) => (
+            GRAND_SIZE,
             grand_sprite(art, column),
             Some(grand_sprite(art, grand::shadow_column())),
         ),
-        None => (
+        (_, Some(shrub)) => (
+            SHRUB_SIZE,
+            shrub_sprite(art, shrub),
+            Some(shrub_sprite(art, shrub.shadow())),
+        ),
+        _ => (
+            PLANT_SIZE,
             plant_sprite(art, plant),
             plant_shadow(plant).map(|shadow| plant_sprite(art, shadow)),
         ),
     };
+    let center = bottom + Vec2::Y * (side as f32 / 2.0);
     if let Some(shadow) = shadow {
         commands.spawn((
             ChildOf(root),
@@ -383,6 +404,27 @@ fn spawn_plant(
     ) {
         entity.insert(Shaking(center.x));
     }
+}
+
+/// Кустик цветов. Сквозь него ходят, рубить его нельзя.
+fn spawn_flowers(commands: &mut Commands, art: &GameArt, root: Entity, bottom: Vec2, shrub: Shrub) {
+    let center = bottom + Vec2::Y * (SHRUB_SIZE as f32 / 2.0);
+    // Ромашки ниже травинок, тени от них не видно.
+    if shrub != Shrub::Daisies {
+        commands.spawn((
+            ChildOf(root),
+            Sprite {
+                color: Color::WHITE.with_alpha(SHADOW_OPACITY),
+                ..shrub_sprite(art, shrub.shadow())
+            },
+            Transform::from_translation(center.extend(SHADOWS_Z)),
+        ));
+    }
+    commands.spawn((
+        ChildOf(root),
+        shrub_sprite(art, shrub),
+        Transform::from_translation(center.extend(depth(bottom.y + SHRUB_DEPTH))),
+    ));
 }
 
 /// Середина нижнего края растения в пикселях мира.
@@ -428,6 +470,17 @@ fn grand_sprite(art: &GameArt, column: usize) -> Sprite {
     Sprite {
         custom_size: Some(Vec2::splat(GRAND_SIZE as f32)),
         ..Sprite::from_atlas_image(art.grand.clone(), atlas)
+    }
+}
+
+fn shrub_sprite(art: &GameArt, shrub: Shrub) -> Sprite {
+    let atlas = TextureAtlas {
+        layout: art.shrubs_layout.clone(),
+        index: shrub.index(),
+    };
+    Sprite {
+        custom_size: Some(Vec2::splat(SHRUB_SIZE as f32)),
+        ..Sprite::from_atlas_image(art.shrubs.clone(), atlas)
     }
 }
 

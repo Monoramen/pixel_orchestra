@@ -1,4 +1,4 @@
-//! Генератор персонажей: музыкант и жители мира собираются из одних и тех же частей.
+//! Генератор персонажей: волшебник, музыкант и жители мира собираются из частей.
 //!
 //! Путь картинки: рецепт [`Look`] и поза [`Pose`] → слои из масок и лент → один рисунок красками →
 //! свет меняет ступени красок и палитру → пиксели. Случайности в кадрах нет: `seed` выбирает только
@@ -9,6 +9,7 @@
 mod canvas;
 mod draw;
 mod dye;
+mod finery;
 mod instrument;
 mod light;
 mod look;
@@ -23,12 +24,12 @@ use std::{
     sync::{Arc, LazyLock, Mutex},
 };
 
-use bevy::math::{IVec2, Vec2};
+use bevy::math::{IVec2, Vec2, Vec3};
 
 pub use instrument::Instrument;
 pub use light::{Scene, Spark};
 pub use look::{Hair, Look, Neckwear, Wrap};
-pub use pose::{Clip, DRAW_FRAMES, STRUM_FRAMES, View};
+pub use pose::{Angle, Clip, DRAW_FRAMES, STRUM_FRAMES, View};
 
 use super::{
     axe::Axe,
@@ -65,13 +66,7 @@ impl Shot {
     /// Кадр для позы героя: поза общая у всех, а здесь из неё нужны сторона, фаза шага и прыжок.
     pub fn of(figure: &Figure) -> Self {
         let forward = figure.forward;
-        // По диагонали персонаж виден сбоку: силуэт с инструментом так узнаётся лучше.
-        let view = match forward {
-            way if way.x > 0.5 => View::Right,
-            way if way.x < -0.5 => View::Left,
-            way if way.y > 0.0 => View::Back,
-            _ => View::Front,
-        };
+        let view = View::of(forward);
         let (clip, frame) = if figure.axe.is_some() && figure.going < 0.3 {
             let lean = (figure.chest - figure.hips).truncate().dot(forward);
             (Clip::Chop, (lean.round() + 1.0).clamp(0.0, 4.0) as usize)
@@ -89,7 +84,7 @@ impl Shot {
                 Clip::Walk
             };
             // Первой в таблице стоит дальняя нога, а спереди — та, что слева на экране.
-            let other_leg = if matches!(view, View::Front | View::Left) {
+            let other_leg = if view == View::Front || view.is_mirrored() {
                 4
             } else {
                 0
@@ -177,9 +172,15 @@ pub fn picture(look: &Look, shot: Shot, scene: Scene, style: Style) -> Arc<Pixel
 pub fn chopping(look: &Look, figure: &Figure, axe: &Axe, scene: Scene, style: Style) -> PixelSheet {
     let shot = Shot::of(figure).doing(Clip::Chop, usize::from(Shot::of(figure).frame));
     let body = layer(look, shot);
-    let arms = draw::arms_with_axe(&shot.pose(), shot.view, figure.arms, axe);
+    // Кисти держат топорище на высоте груди, а она у маленького ниже.
+    let down = look.build.short() as f32;
+    let axe = &axe.lowered(down);
+    let hands = figure
+        .arms
+        .map(|arm| arm.map(|place| place - Vec3::Z * down));
+    let arms = draw::arms_with_axe(look, &shot.pose(), shot.view, hands, axe);
     // Со спины и на замахе топор за головой, при ударе — перед телом.
-    let is_behind = shot.view == View::Back || axe.way.z > 0.6;
+    let is_behind = matches!(shot.view.angle(), Angle::HalfBack | Angle::Back) || axe.way.z > 0.6;
     let (mut whole, over) = if is_behind {
         (arms, &*body)
     } else {
@@ -187,8 +188,13 @@ pub fn chopping(look: &Look, figure: &Figure, axe: &Axe, scene: Scene, style: St
     };
     whole.cover(over);
     let mut sheet = finish(&whole, look, shot, scene, style);
-    axe.paint_trail(&mut sheet, |up| up);
+    axe.paint_trail(&mut sheet);
     sheet
+}
+
+/// Точка картинки, где кисть, поднятая справа на экране: в ней палочка дирижёра.
+pub fn raised_hand(look: &Look, shot: Shot) -> IVec2 {
+    draw::raised_hand(look, &shot.pose()) + IVec2::X * LEFT
 }
 
 /// Одна тень, без персонажа.

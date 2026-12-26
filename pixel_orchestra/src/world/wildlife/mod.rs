@@ -6,11 +6,17 @@ pub(super) use motion::Life;
 
 use bevy::prelude::*;
 
-use super::{Chop, Ground, TILE_SIZE, WorldMap, depth, noise::hash, tile_at};
+use super::{
+    Chop, Ground, TILE_SIZE, WorldMap, depth,
+    noise::hash,
+    tile_at,
+    view::{SHADOW_OPACITY, SHADOWS_Z},
+};
 use crate::{
     art::{
         GameArt,
         animals::{AnimalKind, frame},
+        beasts::{self, BEAST_FLOOR, BEAST_SIZE},
         pixels::SPRITE_SIZE,
     },
     light::LIGHT_Z,
@@ -28,8 +34,20 @@ const PAWS: Rect = Rect {
 /// Светлячки горят поверх вечерней темноты.
 const FIREFLY_Z: f32 = LIGHT_Z + 0.5;
 
+/// Объёмный кадр стоит на земле там же, где плоский: середина у них на одной высоте.
+const _: () = assert!(BEAST_SIZE as f32 / 2.0 - BEAST_FLOOR == SPRITE_SIZE as f32 / 2.0);
+
 #[derive(Component)]
-struct Animal(Life);
+struct Animal {
+    life: Life,
+    /// Тень объёмного животного: в прыжке и в полёте она остаётся на земле.
+    shadow: Option<Entity>,
+}
+
+#[derive(Component)]
+struct AnimalShadow;
+
+type IsShadow = (With<AnimalShadow>, Without<Animal>);
 
 pub struct WildlifePlugin;
 
@@ -56,15 +74,56 @@ pub(super) fn settle(kind: AnimalKind, tile: IVec2) -> Life {
     Life::new(kind, home, hash(0, 78, tile))
 }
 
-/// Животные — потомки чанка: выгружаются вместе с ним.
+/// Кадры объёмного животного и его тени в листе `GameArt::beasts`.
+pub(super) fn beast_frames(life: &Life) -> Option<[usize; 2]> {
+    Some([
+        beasts::frame(life.kind, life.pose(), life.phase(), life.heading)?,
+        beasts::shadow_frame(life.kind, life.heading)?,
+    ])
+}
+
+/// Середина тени на земле.
+pub(super) fn shadow_middle(life: &Life) -> Vec3 {
+    (life.place.round() + Vec2::Y * (SPRITE_SIZE as f32 / 2.0)).extend(SHADOWS_Z)
+}
+
+fn beast_sprite(art: &GameArt, index: usize) -> Sprite {
+    let atlas = TextureAtlas {
+        layout: art.beasts_layout.clone(),
+        index,
+    };
+    Sprite {
+        custom_size: Some(Vec2::splat(BEAST_SIZE as f32)),
+        ..Sprite::from_atlas_image(art.beasts.clone(), atlas)
+    }
+}
+
+/// Животные — потомки чанка: выгружаются вместе с ним. В изометрии они объёмные.
 pub(super) fn spawn(
     commands: &mut Commands,
     art: &GameArt,
     root: Entity,
     animals: Vec<(AnimalKind, IVec2)>,
+    is_isometric: bool,
 ) {
     for (kind, tile) in animals {
         let life = settle(kind, tile);
+        if let Some([index, shadow]) = beast_frames(&life).filter(|_| is_isometric) {
+            let shadow = Sprite {
+                color: Color::WHITE.with_alpha(SHADOW_OPACITY),
+                ..beast_sprite(art, shadow)
+            };
+            let place = Transform::from_translation(shadow_middle(&life));
+            let shadow = commands.spawn((ChildOf(root), AnimalShadow, shadow, place));
+            let shadow = Some(shadow.id());
+            commands.spawn((
+                ChildOf(root),
+                beast_sprite(art, index),
+                Transform::from_translation(middle(&life)),
+                Animal { life, shadow },
+            ));
+            continue;
+        }
         let atlas = TextureAtlas {
             layout: art.animals_layout.clone(),
             index: frame(kind, life.pose()),
@@ -77,7 +136,7 @@ pub(super) fn spawn(
                 ..Sprite::from_atlas_image(art.animals.clone(), atlas)
             },
             Transform::from_translation(middle(&life)),
-            Animal(life),
+            Animal { life, shadow: None },
         ));
     }
 }
@@ -129,8 +188,8 @@ fn leave(mut chops: MessageReader<Chop>, mut animals: Query<&mut Animal>) {
             continue;
         };
         for mut animal in &mut animals {
-            if animal.0.sits_on(*tile) {
-                animal.0.leave();
+            if animal.life.sits_on(*tile) {
+                animal.life.leave();
             }
         }
     }
@@ -142,34 +201,47 @@ fn live(
     map: Res<WorldMap>,
     player: Single<&Player>,
     mut animals: Query<(Entity, &mut Animal, &mut Transform, &mut Sprite)>,
+    mut shadows: Query<(&mut Transform, &mut Sprite), IsShadow>,
 ) {
     let seconds = time.delta_secs().min(MAX_FRAME_SECONDS);
     let hero = player.pixel_position();
     for (entity, mut animal, mut transform, mut sprite) in &mut animals {
-        let life = &animal.0;
+        let life = &animal.life;
         // Правила места зависят только от вида, а не от того, где животное сейчас.
         let rules = life.clone();
         animal
-            .0
+            .life
             .advance(seconds, hero, |place| is_free(&map, &rules, place));
-        let life = &animal.0;
+        let life = &animal.life;
         if life.is_gone() {
             commands.entity(entity).despawn();
             continue;
         }
         transform.set_if_neq(Transform::from_translation(middle(life)));
-        let index = frame(life.kind, life.pose());
-        let changed = sprite.flip_x != life.looks_left
-            || sprite
-                .texture_atlas
-                .as_ref()
-                .is_some_and(|atlas| atlas.index != index);
-        if changed {
-            sprite.flip_x = life.looks_left;
-            if let Some(atlas) = &mut sprite.texture_atlas {
-                atlas.index = index;
-            }
+        let shadow = animal
+            .shadow
+            .and_then(|shadow| shadows.get_mut(shadow).ok());
+        if let (Some([index, shade]), Some((mut place, mut shadow))) = (beast_frames(life), shadow)
+        {
+            show_frame(&mut sprite, index);
+            show_frame(&mut shadow, shade);
+            place.set_if_neq(Transform::from_translation(shadow_middle(life)));
+            continue;
         }
+        show_frame(&mut sprite, frame(life.kind, life.pose()));
+        if sprite.flip_x != life.looks_left {
+            sprite.flip_x = life.looks_left;
+        }
+    }
+}
+
+/// Меняет кадр, только если он другой: иначе спрайт каждый раз готовился бы заново.
+fn show_frame(sprite: &mut Mut<Sprite>, index: usize) {
+    let shown = sprite.texture_atlas.as_ref().map(|atlas| atlas.index);
+    if shown != Some(index)
+        && let Some(atlas) = &mut sprite.texture_atlas
+    {
+        atlas.index = index;
     }
 }
 
@@ -209,7 +281,7 @@ mod tests {
         app.add_systems(Startup, |mut commands: Commands, art: Res<GameArt>| {
             let root = commands.spawn_empty().id();
             let animals = vec![(AnimalKind::Hedgehog, IVec2::X)];
-            spawn(&mut commands, &art, root, animals);
+            spawn(&mut commands, &art, root, animals, false);
         });
         for _ in 0..5 {
             app.update();
@@ -218,5 +290,39 @@ mod tests {
         let (_, sprite) = sprites.single(app.world()).unwrap();
         let hidden = frame(AnimalKind::Hedgehog, crate::art::animals::Pose::Alert);
         assert_eq!(sprite.texture_atlas.as_ref().unwrap().index, hidden);
+    }
+
+    /// В изометрии зверь поворачивается туда, куда бежит, а в прыжке его тень остаётся на земле.
+    #[test]
+    fn hare_turns_and_leaves_its_shadow_on_the_ground() {
+        let map = parse(&["......", "......", "@.....", "......"]);
+        let mut app = App::new();
+        let step = std::time::Duration::from_millis(16);
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step))
+            .insert_resource(GameArt::default())
+            .add_systems(Update, live);
+        app.world_mut().spawn(Player::new(map.start_position()));
+        app.insert_resource(map);
+        app.add_systems(Startup, |mut commands: Commands, art: Res<GameArt>| {
+            let root = commands.spawn_empty().id();
+            let animals = vec![(AnimalKind::Hare, IVec2::X)];
+            spawn(&mut commands, &art, root, animals, true);
+        });
+        let mut highest: f32 = 0.0;
+        for _ in 0..20 {
+            app.update();
+            let world = app.world_mut();
+            let mut shadows = world.query_filtered::<&Transform, With<AnimalShadow>>();
+            let shadow = shadows.single(world).unwrap().translation;
+            let mut animals = world.query::<(&Animal, &Transform, &Sprite)>();
+            let (animal, place, sprite) = animals.single(world).unwrap();
+            let [index, _] = beast_frames(&animal.life).unwrap();
+            assert_eq!(sprite.texture_atlas.as_ref().unwrap().index, index);
+            assert!(!sprite.flip_x && shadow.z < place.translation.z);
+            assert_eq!(shadow.x, place.translation.x);
+            highest = highest.max(place.translation.y - shadow.y);
+        }
+        assert!(highest > 3.0, "{highest}");
     }
 }

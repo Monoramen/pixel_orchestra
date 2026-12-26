@@ -80,13 +80,27 @@ impl Axe {
         }
     }
 
+    /// Тот же топор в руках у героя, который крупнее в `zoom` раз. Сам топор не растёт:
+    /// на замахе он вышел бы за край картинки.
+    pub fn held_by_larger(self, zoom: f32) -> Self {
+        let moved = |(place, way): (Vec3, Vec3)| {
+            let hand = place - Self::blade(Vec3::ZERO, way);
+            (Self::blade(hand * zoom, way), way)
+        };
+        Self {
+            hand: self.hand * zoom,
+            trail: self.trail.map(|trail| trail.map(moved)),
+            ..self
+        }
+    }
+
     /// Место лезвия для следа.
     pub fn blade(hand: Vec3, way: Vec3) -> Vec3 {
         hand + way * (LENGTH + 0.5)
     }
 
-    /// Рисует след на пустых местах готовой картинки. `stretch` — та же подгонка высот, что у тела.
-    pub fn paint_trail(&self, sheet: &mut PixelSheet, stretch: fn(f32) -> f32) {
+    /// Рисует след на пустых местах готовой картинки.
+    pub fn paint_trail(&self, sheet: &mut PixelSheet) {
         let Some(trail) = self.trail else {
             return;
         };
@@ -95,7 +109,7 @@ impl Axe {
         let [red, green, blue, _] = palette::rgba('w').expect("цвет есть в палитре");
         let middle = HERO_SIZE as f32 / 2.0;
         let project = |place: Vec3| {
-            let up = stretch(place.y * TILT + place.z);
+            let up = place.y * TILT + place.z;
             Vec2::new(middle + place.x, middle + GROUND_TO_CENTER - up) * detail
         };
         for (index, pair) in trail.windows(2).enumerate() {

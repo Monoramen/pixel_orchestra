@@ -22,6 +22,9 @@ pub const HEADER: i32 = 29;
 const ROWS: IVec2 = IVec2::new(126, 38);
 const ROW_SIZE: IVec2 = IVec2::new(172, 11);
 
+/// Середина имени героя под карточками.
+pub const NAME: IVec2 = IVec2::new(69, 94);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
     Hero(Skin),
@@ -46,7 +49,7 @@ impl Button {
             rect(corner.x, corner.y, side, side)
         };
         match self {
-            Self::Hero(skin) => rect(14 + 37 * skin as i32, 34, 34, 56),
+            Self::Hero(skin) => rect(33 + 37 * skin as i32, 34, 34, 56),
             Self::Bind(action) => {
                 let top = ROWS.y + ROW_SIZE.y * action as i32;
                 rect(ROWS.x, top, ROW_SIZE.x, ROW_SIZE.y)

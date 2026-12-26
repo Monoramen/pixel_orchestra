@@ -122,7 +122,7 @@ fn key_takes_out_the_lute_and_a_step_puts_it_away() {
 #[test]
 fn only_the_minstrel_plays() {
     let mut app = game(&["@......."]);
-    *app.world_mut().resource_mut::<Skin>() = Skin::Cat;
+    *app.world_mut().resource_mut::<Skin>() = Skin::Wizard;
     hold(&mut app, KeyCode::KeyL, 1);
     wait(&mut app, 30);
     assert!(app.world().resource::<Minstrel>().strummer.is_away());

@@ -347,8 +347,7 @@ mod tests {
         ];
         for (name, menu, backpack, window) in frames {
             let skin = match name {
-                "full" => Skin::Cat,
-                "later" => Skin::Minstrel,
+                "full" | "later" => Skin::Minstrel,
                 _ => Skin::Wizard,
             };
             let stage = stage_in(window.into());

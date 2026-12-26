@@ -4,7 +4,9 @@ use bevy::prelude::*;
 
 use super::{
     Settings,
-    layout::{Button, HEADER, HINT, HINT_PITCH, PANEL, RIBBON, RIBBON_HALF, key_cap, pad_cap},
+    layout::{
+        Button, HEADER, HINT, HINT_PITCH, NAME, PANEL, RIBBON, RIBBON_HALF, key_cap, pad_cap,
+    },
 };
 use crate::{
     art::{GameArt, icons::Icon, pixels::PixelSheet, skin::Skin},
@@ -197,20 +199,18 @@ fn draw_hero(
     }
 }
 
-/// Имя одно на все карточки, под средней: рядом они бы не поместились.
+/// Имя одно на все карточки, под ними посередине: рядом они бы не поместились.
 fn draw_name(canvas: &mut Canvas, settings: &Settings, chosen: Skin) {
     let (skin, color) = match settings.choice.focus() {
         Button::Hero(focused) if focused != chosen => (focused, 'l'),
         _ => (chosen, 's'),
     };
-    let area = Button::Hero(Skin::Cat).rect();
-    canvas.text_centered(area.center().x, area.max.y + 4, name(skin), color);
+    canvas.text_centered(NAME.x, NAME.y, name(skin), color);
 }
 
 fn name(skin: Skin) -> &'static str {
     match skin {
         Skin::Wizard => "ВОЛШЕБНИК",
-        Skin::Cat => "КОТ",
         Skin::Minstrel => "МУЗЫКАНТ",
     }
 }
@@ -294,8 +294,8 @@ mod tests {
         let settings = Settings::new(GameState::Menu, Skin::Wizard);
         let bindings = Bindings::default();
         let wizard = draw(&stage, &settings, Skin::Wizard, &bindings);
-        let cat = draw(&stage, &settings, Skin::Cat, &bindings);
-        assert!(wizard.rgba != cat.rgba);
+        let minstrel = draw(&stage, &settings, Skin::Minstrel, &bindings);
+        assert!(wizard.rgba != minstrel.rgba);
         let mut waiting = Settings::new(GameState::Menu, Skin::Wizard);
         waiting.waiting = Some(Action::Jump);
         assert!(draw(&stage, &waiting, Skin::Wizard, &bindings).rgba != wizard.rgba);
@@ -338,9 +338,9 @@ mod tests {
         waiting.waiting = Some(Action::Jump);
         let frames = [
             ("hero", at(Button::Hero(Skin::Wizard)), Skin::Wizard, &usual),
-            ("cat", at(Button::Done), Skin::Cat, &long),
+            ("long", at(Button::Done), Skin::Minstrel, &long),
             ("minstrel", at(Button::Done), Skin::Minstrel, &usual),
-            ("row", at(Button::Bind(Action::Up)), Skin::Cat, &usual),
+            ("row", at(Button::Bind(Action::Up)), Skin::Minstrel, &usual),
             ("reset", at(Button::Reset), Skin::Wizard, &usual),
             ("waiting", waiting, Skin::Wizard, &usual),
         ];

@@ -3,7 +3,10 @@
 use bevy::math::{IVec2, Vec2};
 
 use crate::{
-    art::animals::{AnimalKind, Pose},
+    art::{
+        animals::{AnimalKind, Pose},
+        beasts::{self, HEADINGS, PHASES},
+    },
     world::{noise::chance, tile_at},
 };
 
@@ -98,6 +101,8 @@ pub struct Life {
     /// Дерево срубили, и птица улетает насовсем.
     leaving: bool,
     pub looks_left: bool,
+    /// Одна из восьми сторон, для изометрии.
+    pub heading: usize,
 }
 
 impl Life {
@@ -117,11 +122,13 @@ impl Life {
             lift: 0.0,
             leaving: false,
             looks_left: false,
+            heading: 0,
         };
         // Соседи двигаются не в такт.
         life.age = life.random(0) * 10.0;
         life.rest = life.random(1) * habits(kind).rests;
         life.looks_left = kind != AnimalKind::Woodpecker && life.random(2) < 0.5;
+        life.heading = (life.random(4) * HEADINGS as f32) as usize;
         life
     }
 
@@ -244,6 +251,7 @@ impl Life {
         if step.x.abs() > 0.3 * step.y.abs() {
             self.looks_left = step.x < 0.0;
         }
+        self.heading = beasts::heading(step, self.heading);
     }
 
     pub fn pose(&self) -> Pose {
@@ -281,6 +289,18 @@ impl Life {
             AnimalKind::Duck => turns(self.age * 1.2),
             _ => Pose::Rest,
         }
+    }
+
+    /// Кадр в круге шага, прыжка или взмаха, для изометрии: он вдвое плавнее, чем `pose`.
+    pub fn phase(&self) -> usize {
+        let circles = match self.kind {
+            AnimalKind::Butterfly => self.age * if self.moving { 3.5 } else { 1.25 },
+            _ if self.lift > 0.0 => self.age * 4.5,
+            // Прыгун вытягивается в воздухе и сжимается, приземляясь.
+            _ if habits(self.kind).height > 0.0 => self.path / (4.0 * STRIDE),
+            _ => self.path / (2.0 * STRIDE),
+        };
+        (circles.fract() * PHASES as f32) as usize
     }
 
     /// На сколько пикселей животное сейчас поднято над своим местом.
@@ -391,6 +411,26 @@ mod tests {
             hare.advance(FRAME, hero, |_| true);
         }
         assert!(hare.place.length() < LEASH);
+    }
+
+    #[test]
+    fn hare_turns_to_where_it_runs_and_stretches_in_the_air() {
+        for (hero, side) in [
+            (Vec2::new(-20.0, 0.0), 0),
+            (Vec2::new(-20.0, -10.0), 1),
+            (Vec2::new(20.0, -10.0), 3),
+            (Vec2::new(0.0, 20.0), 6),
+        ] {
+            let mut hare = Life::new(AnimalKind::Hare, Vec2::ZERO, 1);
+            let mut phases = [false; PHASES];
+            for _ in 0..25 {
+                hare.advance(FRAME, hero, |_| true);
+                phases[hare.phase()] = true;
+                // Второй кадр — вытянутое тело, он не бывает на земле.
+                assert!(hare.phase() != 1 || hare.height() > 2.0);
+            }
+            assert_eq!((hare.heading, phases), (side, [true; PHASES]), "{hero}");
+        }
     }
 
     #[test]

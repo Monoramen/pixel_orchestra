@@ -21,7 +21,7 @@ use crate::{
     light::Glow,
     minstrel::Minstrel,
     state::GameState,
-    world::{Ramon, SHADOWS_Z, TILE_SIZE, WorldMap, depth},
+    world::{Ramon, SHADOWS_Z, TILE_SIZE, WorldMap, along_ground, depth},
 };
 pub use movement::along_paths;
 use movement::{FEET, Jump, change_speed, move_with_collisions};
@@ -122,7 +122,7 @@ impl Player {
         self.position + Vec2::Y * GROUND
     }
 
-    /// Ветер треплет плащ и колпак, но идти не мешает.
+    /// Ветер треплет волосы, шарф и хвост, но идти не мешает.
     pub fn set_wind(&mut self, wind: Vec2) {
         self.wind = wind;
     }
@@ -300,7 +300,7 @@ fn walk(
             player.jump();
         }
         match isometry {
-            Some(_) => along_paths(controls.direction()),
+            Some(_) => along_ground(player.ground(), along_paths(controls.direction())),
             None => controls.direction(),
         }
     } else {

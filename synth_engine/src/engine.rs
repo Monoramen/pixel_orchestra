@@ -4,14 +4,28 @@ use crate::dsp::smooth::Smooth;
 use crate::midi::MidiInput;
 use crate::params::level_gain;
 use crate::track::Track;
-use crate::{CONTROL_INTERVAL, Event, FX_TRACK, Kit, ParamId, TimedEvent};
+use crate::{
+    CONTROL_INTERVAL, Event, FX_TRACK, Kit, ParamId, TRACKS, TimedEvent,
+    ambient::{Haze, PingPong, Sends},
+};
 
 /// Когда звучит столько голосов, новые ноты отбирают голоса у своей же дорожки.
 const MAX_VOICES: usize = 24;
 
+/// Куда идёт дорожка.
+#[derive(Clone, Copy, PartialEq)]
+enum Route {
+    Dry,
+    Reverb,
+    Delay,
+}
+
 pub struct Engine {
     /// Всегда `TRACKS` дорожек.
     tracks: Box<[Track]>,
+    /// Дилей и шиммер-реверберация.
+    ambience: Option<Box<(PingPong, Haze)>>,
+    routes: [Route; TRACKS],
     master: Smooth,
     tempo: f32,
     midi: MidiInput,
@@ -39,11 +53,34 @@ impl Engine {
         });
         Self {
             tracks: tracks.collect(),
+            ambience: None,
+            routes: [Route::Dry; TRACKS],
             master,
             tempo: kit.tempo,
             midi: MidiInput::default(),
             until_control: 0,
         }
+    }
+
+    /// Дилей и шиммер-реверберация только для выбранных дорожек. Создавать вне звукового потока.
+    ///
+    /// # Panics
+    /// Частота должна быть в пределах 8–384 кГц.
+    pub fn with_ambience(sample_rate: f32, sends: Sends) -> Self {
+        let mut engine = Self::new(sample_rate);
+        engine.routes = std::array::from_fn(|i| {
+            let i = i as u8;
+            if sends.delay.contains(&i) {
+                Route::Delay
+            } else if sends.reverb.contains(&i) {
+                Route::Reverb
+            } else {
+                Route::Dry
+            }
+        });
+        let haze = Haze::new(sample_rate);
+        engine.ambience = Some(Box::new((PingPong::new(sample_rate), haze)));
+        engine
     }
 
     /// Можно вызывать в звуковом потоке. Звучащие ноты доигрывают с новыми настройками.
@@ -164,9 +201,21 @@ impl Engine {
             let (left, right) = (&mut left[done..end], &mut right[done..end]);
             left.fill(0.0);
             right.fill(0.0);
-            for track in &mut self.tracks {
-                track.add_to(left, right, tick, self.tempo);
+            // Эффекты считаются прямо в выходном буфере, поэтому сухие дорожки ложатся последними.
+            let (tracks, routes, tempo) = (&mut self.tracks, &self.routes, self.tempo);
+            let mut add = |route, left: &mut [f32], right: &mut [f32]| {
+                for (track, _) in tracks.iter_mut().zip(routes).filter(|(_, r)| **r == route) {
+                    track.add_to(left, right, tick, tempo);
+                }
+            };
+            if let Some(ambience) = &mut self.ambience {
+                let (delay, haze) = &mut **ambience;
+                add(Route::Delay, left, right);
+                delay.process(left, right, tempo);
+                add(Route::Reverb, left, right);
+                haze.process(left, right);
             }
+            add(Route::Dry, left, right);
             for (left, right) in left.iter_mut().zip(right) {
                 let gain = self.master.next();
                 *left *= gain;

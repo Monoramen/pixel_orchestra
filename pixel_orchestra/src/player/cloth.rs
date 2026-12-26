@@ -1,11 +1,12 @@
-//! Плащ и кончик шляпы: лёгкие точки, которые отстают от героя и качаются. Без ECS.
+//! Плащ: лёгкие точки, которые отстают от героя и качаются. Без ECS.
+//! Сам плащ не рисуется: его подол шевелит листья.
 //!
 //! Точки хранятся относительно героя, а их скорости — относительно земли, поэтому
 //! на ходу ткань сама уносится назад. Оси: X вправо, Y от зрителя, Z вверх.
 
 use bevy::math::{Vec2, Vec3};
 
-use crate::art::hero::{CAPE_COLUMNS, CAPE_ROWS, HAT_POINTS};
+use crate::art::hero::{CAPE_COLUMNS, CAPE_ROWS};
 
 /// Ткань падает медленнее камня: иначе плащ висит, как доска.
 const GRAVITY: f32 = 330.0;
@@ -17,29 +18,19 @@ const TOP_WIDTH: f32 = 8.5;
 const HEM_WIDTH: f32 = 16.0;
 /// С какой силой края плаща обнимают тело.
 const WRAP: f32 = 45.0;
-/// С какой силой самый сильный ветер тянет подол и кончик колпака.
+/// С какой силой самый сильный ветер тянет подол.
 const CAPE_GALE: f32 = 260.0;
-const HAT_GALE: f32 = 150.0;
 const LINK_PASSES: usize = 4;
 /// Ближе к спине ткань не подходит.
 const BACK: f32 = 2.6;
-
-const HAT_LINK: f32 = 3.3;
-const HAT_STIFFNESS: f32 = 420.0;
-const HAT_DAMPING: f32 = 11.0;
-/// Сильнее колпак не наклоняется, иначе со спины он похож на гриб.
-const HAT_UPRIGHT: f32 = 1.7;
 
 /// Тело, за которым летит ткань.
 #[derive(Debug, Clone, Copy)]
 pub struct Wearer {
     pub hips: Vec3,
     pub chest: Vec3,
-    /// Куда повёрнуты плечи и голова, длина 1.
+    /// Куда повёрнуты плечи, длина 1.
     pub shoulders: Vec2,
-    pub look: Vec2,
-    /// Середина полей шляпы.
-    pub hat: Vec3,
 }
 
 /// Чем дышит воздух вокруг.
@@ -164,56 +155,6 @@ fn keep_behind(wearer: &Wearer, place: &mut Vec3) {
     }
 }
 
-/// Мягкий колпак: от полей к кончику.
-#[derive(Debug, Clone)]
-pub struct Hat([Point; HAT_POINTS]);
-
-impl Hat {
-    pub fn new(wearer: &Wearer) -> Self {
-        let mut hat = Self([Point::default(); HAT_POINTS]);
-        let mut place = wearer.hat;
-        for (index, point) in hat.0.iter_mut().enumerate() {
-            if index > 0 {
-                place += rest_direction(wearer, index) * HAT_LINK;
-            }
-            point.place = place;
-        }
-        hat
-    }
-
-    pub fn places(&self) -> [Vec3; HAT_POINTS] {
-        self.0.map(|point| point.place)
-    }
-
-    pub fn step(&mut self, wearer: &Wearer, air: Air, seconds: f32) {
-        self.0[0].place = wearer.hat;
-        for index in 1..HAT_POINTS {
-            let below = self.0[index - 1].place;
-            let rest = below + rest_direction(wearer, index) * HAT_LINK;
-            let point = &mut self.0[index];
-            let old = point.place;
-            let sway = (air.clock * 1.7).sin() * 6.0 * index as f32;
-            let push =
-                (rest - old) * HAT_STIFFNESS / index as f32 + Vec3::X * sway + air.wind * HAT_GALE;
-            point.velocity += push * seconds;
-            point.velocity *= (-HAT_DAMPING * seconds).exp();
-            let moved = old + point.velocity * seconds - air.shift;
-            // Колпак гнётся, но не растягивается.
-            let mut link = moved - below;
-            link.z = link.z.max(link.truncate().length() * HAT_UPRIGHT);
-            point.place = below + link.normalize_or(Vec3::Z) * HAT_LINK;
-            point.velocity = (point.place - old + air.shift) / seconds;
-        }
-    }
-}
-
-/// Куда смотрит звено колпака в покое: чем выше, тем сильнее он завален назад.
-fn rest_direction(wearer: &Wearer, index: usize) -> Vec3 {
-    let bend = [0.0, 0.0, 0.2, 0.8][index.min(3)];
-    let side = right_of(wearer.look) * bend * 0.45;
-    (side - wearer.look * bend).extend(1.0).normalize()
-}
-
 /// Направление вправо от взгляда.
 pub fn right_of(forward: Vec2) -> Vec2 {
     -forward.perp()
@@ -230,8 +171,6 @@ mod tests {
             hips: Vec3::Z * 9.0,
             chest: Vec3::Z * 16.0,
             shoulders: Vec2::X,
-            look: Vec2::X,
-            hat: Vec3::Z * 23.0,
         }
     }
 
@@ -259,26 +198,5 @@ mod tests {
         let (rest, run) = (hem_behind(0.0), hem_behind(76.0));
         assert!(rest < 6.0, "{rest}");
         assert!(run > rest + 4.0, "{run}");
-    }
-
-    #[test]
-    fn hat_bends_back_but_keeps_its_length() {
-        let wearer = wearer();
-        let mut hat = Hat::new(&wearer);
-        let rest = hat.places()[HAT_POINTS - 1];
-        for _ in 0..120 {
-            let air = Air {
-                shift: Vec3::X * 76.0 * STEP,
-                flutter: 0.0,
-                clock: 0.0,
-                wind: Vec3::ZERO,
-            };
-            hat.step(&wearer, air, STEP);
-        }
-        let places = hat.places();
-        assert!(places[HAT_POINTS - 1].x < rest.x - 0.5);
-        for link in places.windows(2) {
-            assert!((link[0].distance(link[1]) - HAT_LINK).abs() < 0.01);
-        }
     }
 }

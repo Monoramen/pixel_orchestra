@@ -24,20 +24,20 @@ use crate::{
 const PAUSE_Z: f32 = UI_Z + 10.0;
 
 const WIZARD_FACE: [&str; 14] = [
-    "........oo......",
-    ".......orrr.....",
-    "......orrrr.....",
-    "......rrrrR.....",
-    ".....orrrrR.....",
-    ".....yyyyyY.....",
-    "..oorrrrrrrrRR..",
-    ".oorrrrrrrrrrRR.",
-    "...RRRRRRRRRR...",
-    "....zzCzzCzz....",
-    "....zzczzczz....",
-    ".....zzzzzz.....",
-    "....RrrrrrrR....",
-    "...RrrryyrrrR...",
+    "........KKd.....",
+    ".......KKK.d....",
+    "......KKKz......",
+    ".....KKKKzz.....",
+    ".....yyyYYz.....",
+    ".dKKKKKKKKKKzz..",
+    "..zzKKKKKKzzzz..",
+    "..ppPppppPppP...",
+    "..phhpphhpphP...",
+    "..pPkkhhkkhPP...",
+    "..phwkhhwkhPR...",
+    "..pphhhhhhPPR...",
+    "..pPphHHhhPPR...",
+    "..PPsssssssPR...",
 ];
 const MINSTREL_FACE: [&str; 14] = [
     ".....b...bb.....",
@@ -55,23 +55,6 @@ const MINSTREL_FACE: [&str; 14] = [
     ".rooorrrrroorR..",
     "enrrrrrrrrrrRne.",
 ];
-const CAT_FACE: [&str; 14] = [
-    ".yy..........yy.",
-    ".ypy........ypy.",
-    ".yppyyYyyYyyppy.",
-    ".yyyyyYyyYyyyyy.",
-    "yyyyyyyyyyyyyyyy",
-    "yykkkkyyyykkkkyy",
-    "ykwwwwkyykwwwwky",
-    "kkwkkwkkkkwkkwkk",
-    "ykwkkwkyykwkkwky",
-    "yykkkkyyyykkkkyy",
-    "yyyyyyykkyyyyyyy",
-    ".YYyykykkykyyYY.",
-    "..yyyykyykyyyy..",
-    "....YYYYYYYY....",
-];
-
 #[derive(Component)]
 struct PauseScreen;
 
@@ -217,7 +200,6 @@ fn draw_style(canvas: &mut Canvas, style: Style, place: IVec2) {
 fn draw_skin(canvas: &mut Canvas, skin: Skin, place: IVec2) {
     let face = match skin {
         Skin::Wizard => &WIZARD_FACE,
-        Skin::Cat => &CAT_FACE,
         Skin::Minstrel => &MINSTREL_FACE,
     };
     let corner = place - IVec2::new(8, 7);

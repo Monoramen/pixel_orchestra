@@ -13,12 +13,14 @@ use crate::{
     art::{
         self,
         animals::{self, AnimalKind},
+        beasts::{self, BEAST_SIZE},
         grand::{self, GRAND_SIZE},
         ground::{self, Swatch},
         hero, painted,
         palette::{from_light, to_light},
         pixels::{PixelSheet, SPRITE_SIZE},
         plants::{self, PLANT_SIZE, Plant},
+        shrubs::{self, SHRUB_SIZE, Shrub},
         skin::Skin,
         sources::{self, SOURCE_SIZE, View},
         style::Style,
@@ -230,10 +232,19 @@ fn draw_glade(
         rgba: dress.draw_grand(&grand::sheet().rgba),
         ..grand::sheet()
     };
-    let grand_trees = match style {
-        Style::Classic => grand_trees,
-        Style::Painted => painted::enlarge(&grand_trees),
-    };
+    let grand_trees = dense_twin(grand_trees, style);
+    let shrubs = dense_twin(
+        PixelSheet {
+            rgba: dress.draw_shrubs(&shrubs::sheet().rgba),
+            ..shrubs::sheet()
+        },
+        style,
+    );
+    let beasts = single_frames(
+        &dense_twin(beasts::sheet(), style),
+        BEAST_SIZE * style.detail(),
+    );
+    let mut flat_shadows = Vec::new();
     let mut grand_shadows = Vec::new();
     let mut fireflies = Vec::new();
     let corner = |bottom: Vec2| bottom + Vec2::new(PLANT_SIZE as f32 / -2.0, PLANT_SIZE as f32);
@@ -269,6 +280,7 @@ fn draw_glade(
             }
             if let Some(detail) = view::detail_sprite(cell)
                 && style == Style::Classic
+                && !generator.is_ramon()
             {
                 let place = (origin + local + IVec2::Y).as_vec2() * TILE_SIZE;
                 frame.sprite(&details, SPRITE_SIZE, detail.index() as usize, place, 1.0);
@@ -279,6 +291,16 @@ fn draw_glade(
         for (kind, tile) in life.animals {
             let animal = wildlife::settle(kind, tile);
             let middle = wildlife::middle(&animal).truncate();
+            if let Some([index, shadow]) = wildlife::beast_frames(&animal)
+                && generator.is_ramon()
+            {
+                let half = Vec2::new(-0.5, 0.5) * BEAST_SIZE as f32;
+                let below = wildlife::shadow_middle(&animal).truncate() + half;
+                flat_shadows.push((&beasts[shadow], BEAST_SIZE, 0, below));
+                let bottom = wildlife::floor(&animal);
+                standing.push((bottom, &beasts[index], BEAST_SIZE, 0, middle + half));
+                continue;
+            }
             let index = animals::frame(kind, animal.pose());
             let top_left = middle + Vec2::new(-8.0, 8.0);
             let bottom = match kind {
@@ -290,6 +312,18 @@ fn draw_glade(
             };
             standing.push((bottom, &creatures[index], SPRITE_SIZE, 0, top_left));
         }
+        let half = SHRUB_SIZE as f32 / 2.0;
+        let shrub_corner = |bottom: Vec2| bottom + Vec2::new(-half, 2.0 * half);
+        if generator.is_ramon() {
+            for (bottom, shrub) in super::ramon::flowers(coord) {
+                let corner = shrub_corner(bottom);
+                if shrub != Shrub::Daisies {
+                    flat_shadows.push((&shrubs, SHRUB_SIZE, shrub.shadow().index(), corner));
+                }
+                let floor = bottom.y + view::SHRUB_DEPTH;
+                standing.push((floor, &shrubs, SHRUB_SIZE, shrub.index(), corner));
+            }
+        }
         for (tile, plant) in life.plants {
             let bottom = view::plant_bottom(tile, plant);
             if generator.is_ramon()
@@ -299,6 +333,14 @@ fn draw_glade(
                 let corner = bottom + Vec2::new(-side / 2.0, side);
                 grand_shadows.push(corner);
                 standing.push((bottom.y + 2.0, &grand_trees, GRAND_SIZE, column, corner));
+                continue;
+            }
+            if generator.is_ramon()
+                && let Some(shrub) = Shrub::of(plant)
+            {
+                let corner = shrub_corner(bottom);
+                flat_shadows.push((&shrubs, SHRUB_SIZE, shrub.shadow().index(), corner));
+                standing.push((bottom.y + 2.0, &shrubs, SHRUB_SIZE, shrub.index(), corner));
                 continue;
             }
             shadows.extend(view::plant_shadow(plant).map(|shadow| (shadow, corner(bottom))));
@@ -369,6 +411,9 @@ fn draw_glade(
             place,
             view::SHADOW_OPACITY,
         );
+    }
+    for (sheet, size, index, place) in flat_shadows {
+        frame.sprite(sheet, size, index, place, view::SHADOW_OPACITY);
     }
     for place in grand_shadows {
         let column = grand::shadow_column();
@@ -469,6 +514,14 @@ fn draw_glade(
     frame
 }
 
+/// Лист, общий для двух вариантов рисунка, в плотности нужного.
+fn dense_twin(sheet: PixelSheet, style: Style) -> PixelSheet {
+    match style {
+        Style::Classic => sheet,
+        Style::Painted => painted::enlarge(&sheet),
+    }
+}
+
 /// Ближайший ручей: сначала как есть, потом с плотиной и ямками.
 fn save_brook(seed: u32, generator: &Generator, folder: &Path) {
     let map = WorldMap::new(generator.start());
@@ -562,19 +615,40 @@ fn save_ramon_pictures() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ramon");
     std::fs::create_dir_all(&folder).unwrap();
     let sky = Sky::settled(Weather::Sun);
-    for (name, x, y) in [
-        ("gate", 8, 2),
-        ("houses", 32, -42),
-        ("park", 5, 18),
-        ("palace", 8, 44),
-        ("behind-palace", 4, 60),
-        ("wing", -24, 2),
-        ("garden", -15, -23),
-    ] {
-        let middle = super::iso::to_screen((Vec2::new(x as f32, y as f32) + 0.5) * TILE_SIZE);
-        draw_world(&sky, Style::Classic, Generator::ramon(42), middle, stand)
-            .save(&folder.join(format!("{name}.ppm")));
-    }
+    let places = [
+        ("gate", 136, 30),
+        ("yard", 131, 412),
+        ("palace", 136, 700),
+        ("terrace", 200, 1080),
+        ("long-stairs", 264, 1400),
+        ("slope-road", 520, 1230),
+        ("services", -400, 470),
+        ("suite", 544, 60),
+        ("lawn", 136, -430),
+        ("park", 110, -1381),
+        ("park-edge", -560, -2050),
+        ("school-street", 1200, -300),
+        ("square", -1000, 700),
+        ("water-tower", -1350, -1000),
+        ("ravine", -300, 1700),
+        ("factory", 60, 2950),
+        ("forest", 1100, 1500),
+        ("border", 136, -3150),
+    ];
+    // Кадры друг от друга не зависят, а в каждом много счёта.
+    std::thread::scope(|scope| {
+        for part in places.chunks(places.len().div_ceil(6)) {
+            let (sky, folder) = (&sky, &folder);
+            scope.spawn(move || {
+                for (name, x, y) in part {
+                    let plan = Vec2::new(*x as f32, *y as f32);
+                    let middle = super::ramon::on_screen(plan);
+                    draw_world(sky, Style::Classic, Generator::ramon(42), middle, stand)
+                        .save(&folder.join(format!("{name}.ppm")));
+                }
+            });
+        }
+    });
     // Вариант 2 и герой в проёме ворот.
     for (name, style, y) in [
         ("painted", Style::Painted, 44.5),

@@ -34,7 +34,7 @@ impl Ground {
 }
 
 /// То, что стоит на земле и загораживает путь.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Object {
     Tree,
     /// Растёт на песке, в отличие от остальных деревьев.
@@ -218,8 +218,21 @@ impl WorldMap {
         self.chunks.insert(coord, chunk);
     }
 
-    pub fn remove(&mut self, coord: IVec2) {
-        self.chunks.remove(&coord);
+    pub fn remove(&mut self, coord: IVec2) -> Option<Chunk> {
+        self.chunks.remove(&coord)
+    }
+
+    /// Карта, на которой только этот чанк и его загруженные соседи, для фонового потока.
+    pub(super) fn near(&self, coord: IVec2) -> Self {
+        let is_near = |other: &IVec2| (*other - coord).abs().max_element() <= 1;
+        let chunks = self.chunks.iter().filter(|(other, _)| is_near(other));
+        Self {
+            chunks: chunks
+                .map(|(other, chunk)| (*other, chunk.clone()))
+                .collect(),
+            start: self.start,
+            felled: HashSet::new(),
+        }
     }
 
     pub fn chunk(&self, coord: IVec2) -> Option<&Chunk> {

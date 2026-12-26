@@ -15,6 +15,7 @@ mod painted_land;
 #[cfg(test)]
 mod picture;
 mod ramon;
+mod stock;
 mod terrain;
 mod valley;
 mod view;
@@ -25,6 +26,7 @@ pub use iso::to_screen;
 pub use map::{
     CHUNK_SIZE, Cell, Chunk, Ground, ItemSpot, Object, TILE_SIZE, WorldMap, chunk_of, tile_at,
 };
+pub(crate) use ramon::along_ground;
 
 #[cfg(test)]
 pub use {generator::around_start, map::reachable};
@@ -46,6 +48,7 @@ use crate::{
     state::GameState,
 };
 use generator::Generator;
+use stock::{Ready, Stock};
 use terrain::Terrain;
 
 /// Чанки загружаются на таком расстоянии от героя: до края экрана меньше двух чанков.
@@ -75,7 +78,10 @@ impl Land {
         Self {
             wood: plants.iter().filter(can_chop).copied().collect(),
             terrain: Terrain::new(coord, |tile| area.ground(tile)),
-            valley: Valley::find(coord, area, generator),
+            // В усадьбе ручьёв нет.
+            valley: (!area.is_ramon)
+                .then(|| Valley::find(coord, area, generator))
+                .flatten(),
             tree_scale: if area.is_ramon { GRAND_SCALE } else { 1.0 },
         }
     }
@@ -142,7 +148,8 @@ pub struct ChunkRoot(pub IVec2);
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StreamChunks;
 
-/// Добавьте ресурс до GamePlugin для прогулки по усадьбе в изометрии (`cargo run -- ramon`).
+/// Усадьба в изометрии: с ней игра открывается, если не просить другую карту.
+/// Ресурс добавляют до `GamePlugin`.
 #[derive(Resource)]
 pub struct Ramon;
 
@@ -168,6 +175,7 @@ impl Plugin for WorldGenPlugin {
             .init_resource::<CurrentBiome>()
             .init_resource::<Beats>()
             .init_resource::<Lands>()
+            .init_resource::<Stock>()
             .add_message::<Chop>()
             .add_systems(OnExit(GameState::Loading), stream_chunks)
             .add_systems(
@@ -252,16 +260,27 @@ impl<'a> Area<'a> {
     }
 }
 
+/// Квадрат чанков вокруг `center`: сначала ближние.
+fn around(center: IVec2, radius: i32) -> Vec<IVec2> {
+    let mut coords: Vec<_> = (-radius..=radius)
+        .flat_map(|y| (-radius..=radius).map(move |x| center + IVec2::new(x, y)))
+        .collect();
+    coords.sort_by_key(|coord| (*coord - center).length_squared());
+    coords
+}
+
 /// Какие чанки пора загрузить: сначала ближние.
 fn missing_chunks(map: &WorldMap, center: IVec2) -> Vec<IVec2> {
-    let around = -LOAD_RADIUS..=LOAD_RADIUS;
-    let mut missing: Vec<_> = around
-        .clone()
-        .flat_map(|y| around.clone().map(move |x| center + IVec2::new(x, y)))
-        .filter(|coord| map.chunk(*coord).is_none())
-        .collect();
-    missing.sort_by_key(|coord| (*coord - center).length_squared());
-    missing
+    let mut coords = around(center, LOAD_RADIUS);
+    coords.retain(|coord| map.chunk(*coord).is_none());
+    coords
+}
+
+/// Из чего расставлен чанк, который сейчас на карте. С этим он вернётся в запас.
+#[derive(Component)]
+struct Shown {
+    life: view::ChunkLife,
+    pictures: stock::Pictures<Handle<Image>>,
 }
 
 #[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
@@ -269,7 +288,8 @@ fn stream_chunks(
     player: Option<Single<&Player>>,
     generator: Res<WorldGenerator>,
     art: Res<GameArt>,
-    roots: Query<(Entity, &ChunkRoot)>,
+    mut roots: Query<(Entity, &ChunkRoot, &mut Shown)>,
+    mut stock: ResMut<Stock>,
     mut map: ResMut<WorldMap>,
     mut lands: ResMut<Lands>,
     mut images: ResMut<Assets<Image>>,
@@ -280,33 +300,64 @@ fn stream_chunks(
         .map_or(map.start_position(), |player| player.pixel_position());
     let center = chunk_of(tile_at(position));
 
-    // В начале нужен весь экран сразу, а на ходу по чанку за кадр, чтобы не было рывков.
-    let at_once = if player.is_some() { 1 } else { usize::MAX };
-    for coord in missing_chunks(&map, center).into_iter().take(at_once) {
-        let chunk = generator.0.chunk(coord);
-        map.insert(coord, chunk);
-        let area = Area::around(coord, &map, &generator.0);
-        let mut life = view::ChunkLife::new(coord, &area, &generator.0);
-        let land = Land::new(coord, &area, &generator.0, &life.plants);
-        life.forget(|tile| map.is_felled(tile));
-        view::spawn_chunk(
+    stock.follow_style(art.style);
+    let missing = missing_chunks(&map, center);
+    // В начале нужен весь экран сразу, а на ходу чанки считаются в фоне
+    // и встают на место по одному за кадр, чтобы не было рывков.
+    let at_once = if player.is_some() {
+        stock.receive(center, &mut images);
+        1
+    } else {
+        stock.prepare_now(&missing, &generator.0, &map, &art, &mut images);
+        usize::MAX
+    };
+    let ready: Vec<_> = missing
+        .into_iter()
+        .filter(|coord| stock.has(*coord))
+        .take(at_once)
+        .collect();
+    for coord in ready {
+        let Some(Ready {
+            chunk,
+            life,
+            land,
+            pictures,
+        }) = stock.take(coord)
+        else {
+            continue;
+        };
+        let mut seen = life.clone();
+        seen.forget(|tile| map.is_felled(tile));
+        let is_ramon = generator.0.is_ramon();
+        let root = view::spawn_chunk(
             &mut commands,
-            &mut images,
             &art,
             coord,
-            &area,
-            &land.terrain,
-            life,
+            &chunk,
+            &pictures,
+            seen,
+            is_ramon,
         );
+        commands.entity(root).insert(Shown { life, pictures });
+        map.insert(coord, chunk);
         lands.0.insert(coord, land);
     }
-    for (entity, ChunkRoot(coord)) in &roots {
-        if (*coord - center).abs().max_element() > KEEP_RADIUS {
-            map.remove(*coord);
-            lands.0.remove(coord);
-            commands.entity(entity).despawn();
+    for (entity, ChunkRoot(coord), mut shown) in &mut roots {
+        if (*coord - center).abs().max_element() <= KEEP_RADIUS {
+            continue;
         }
+        if let (Some(chunk), Some(land)) = (map.remove(*coord), lands.0.remove(coord)) {
+            let ready = Ready {
+                chunk,
+                land,
+                life: std::mem::take(&mut shown.life),
+                pictures: shown.pictures.clone(),
+            };
+            stock.put(*coord, ready, center);
+        }
+        commands.entity(entity).despawn();
     }
+    stock.order(center, &generator.0, &map, &art);
 }
 
 fn notice_biome(

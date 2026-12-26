@@ -7,14 +7,6 @@ pub(super) struct Facade {
     dots: Vec<char>,
 }
 
-/// Из чего сложена стена.
-#[derive(Clone, Copy)]
-pub(super) enum Wall {
-    Brick,
-    /// Штукатурка между тёмными балками.
-    Timber,
-}
-
 /// Кирпичная кладка: кирпич 7×3 и шов в одну точку.
 pub(super) fn brick(x: i32, y: i32) -> char {
     let row = y.div_euclid(4);
@@ -32,16 +24,11 @@ pub(super) fn brick(x: i32, y: i32) -> char {
 }
 
 impl Facade {
-    pub fn new(width: i32, height: i32, wall: Wall) -> Self {
-        let color = |x, y| match wall {
-            Wall::Brick => brick(x, y),
-            Wall::Timber if x % 28 < 3 || x > width - 4 || y > height - 4 || y / 3 == 8 => 'b',
-            Wall::Timber => 's',
-        };
+    pub fn new(width: i32, height: i32) -> Self {
         let mut facade = Self {
             width,
             dots: (0..width * height)
-                .map(|place| color(place % width, place / width))
+                .map(|place| brick(place % width, place / width))
                 .collect(),
         };
         // Каменный цоколь в два ряда вразбежку.
@@ -55,14 +42,12 @@ impl Facade {
         facade.rect(0, 8, width, 1, 'l');
         facade.rect(0, 9, width, 1, 'B');
         // Освещённое ребро угла.
-        if !matches!(wall, Wall::Timber) {
-            for y in 10..height {
-                let edge = match facade.at(width - 1, y) {
-                    'Z' => '%',
-                    _ => '&',
-                };
-                facade.dot(width - 1, y, edge);
-            }
+        for y in 10..height {
+            let edge = match facade.at(width - 1, y) {
+                'Z' => '%',
+                _ => '&',
+            };
+            facade.dot(width - 1, y, edge);
         }
         facade
     }
@@ -137,17 +122,6 @@ impl Facade {
         for i in [x - 3, x + w + 1] {
             self.rect(i, y + h - 4, 2, 5, 'I');
         }
-    }
-
-    /// Окно жилого дома, в котором горит свет.
-    pub fn lit_window(&mut self, center: i32, y: i32, w: i32, h: i32) {
-        let x = center - w / 2;
-        self.rect(x - 1, y - 1, w + 2, h + 2, 'B');
-        self.rect(x, y, w, h, 'y');
-        self.rect(x, y + h - 3, w, 3, 'Y');
-        self.rect(center, y, 1, h, 'b');
-        self.rect(x, y + h / 2, w, 1, 'b');
-        self.rect(x - 2, y - 3, w + 4, 2, 'w');
     }
 
     /// Проём со стрельчатым верхом: сколько точек до края от середины на высоте `y`.

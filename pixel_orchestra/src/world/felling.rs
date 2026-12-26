@@ -95,10 +95,19 @@ pub fn tilt_speed(age: f32) -> f32 {
     2.0 * FRAC_PI_2 * age.min(FALL_SECONDS) / (FALL_SECONDS * FALL_SECONDS)
 }
 
+/// Растение, которое ещё стоит: его место, картинка и дрожь от прошлого удара.
+type Struck<'a> = (
+    Entity,
+    &'a Standing,
+    &'a Transform,
+    &'a Sprite,
+    Option<&'a Trembling>,
+);
+
 pub fn take_chops(
     mut chops: MessageReader<Chop>,
     mut commands: Commands,
-    plants: Query<(Entity, &Standing, &Transform, &Sprite, Option<&Trembling>), Without<Falling>>,
+    plants: Query<Struck, Without<Falling>>,
     shades: Query<(Entity, &Shade)>,
 ) {
     for chop in chops.read() {

@@ -173,19 +173,19 @@ fn hero_is_changed_by_the_button_and_by_the_key() {
     let skin = |app: &App| *app.world().resource::<Skin>();
     assert_eq!(skin(&app), Skin::Wizard);
     tap(&mut app, KeyCode::KeyC);
-    assert_eq!(skin(&app), Skin::Cat, "на прогулке");
+    assert_eq!(skin(&app), Skin::Minstrel, "на прогулке");
     tap(&mut app, KeyCode::Escape);
     app.world_mut()
         .resource_mut::<Pause>()
         .focus_on(Button::Skin);
     tap(&mut app, KeyCode::Enter);
-    assert_eq!(skin(&app), Skin::Minstrel, "кнопкой на паузе");
+    assert_eq!(skin(&app), Skin::Wizard, "кнопкой на паузе");
     enter(&mut app, GameState::Groovebox);
     tap(&mut app, KeyCode::KeyC);
-    assert_eq!(skin(&app), Skin::Minstrel, "в приборе это нота");
+    assert_eq!(skin(&app), Skin::Wizard, "в приборе это нота");
     enter(&mut app, GameState::Menu);
     tap(&mut app, KeyCode::KeyC);
-    assert_eq!(skin(&app), Skin::Wizard, "на поляне");
+    assert_eq!(skin(&app), Skin::Minstrel, "на поляне");
 }
 
 #[test]
@@ -208,11 +208,14 @@ fn reassigned_key_works_and_the_old_one_does_not() {
     tap(&mut app, KeyCode::KeyC);
     assert_eq!(skin(&app), Skin::Wizard);
     tap(&mut app, KeyCode::Space);
-    assert_eq!(skin(&app), Skin::Cat);
+    assert_eq!(skin(&app), Skin::Minstrel);
     // На паузе пробел нажимает выбранную кнопку, и героя он там не трогает.
     tap(&mut app, KeyCode::Escape);
     tap(&mut app, KeyCode::Space);
-    assert_eq!((state(&app), skin(&app)), (GameState::Explore, Skin::Cat));
+    assert_eq!(
+        (state(&app), skin(&app)),
+        (GameState::Explore, Skin::Minstrel)
+    );
 }
 
 #[test]

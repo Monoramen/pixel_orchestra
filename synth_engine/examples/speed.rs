@@ -3,6 +3,7 @@
 use std::hint::black_box;
 use std::time::Instant;
 
+use synth_engine::ambient::Sends;
 use synth_engine::{Engine, Event, Kit, MachineKind, ParamId, TRACKS, TimedEvent, TrackKit};
 
 const RATE: usize = 48_000;
@@ -16,6 +17,8 @@ fn main() {
     }
     let all = std::array::from_fn(|track| MachineKind::ALL[track % MachineKind::ALL.len()]);
     measure("все машины сразу", all, 1);
+    let silent = Engine::with_ambience(RATE as f32, Sends::default());
+    run("шиммер без нот", silent, &[]);
     // Аккорды на каждой дорожке упираются в предел голосов.
     measure("аккорды", [MachineKind::DualVco; TRACKS], 4);
 }
@@ -45,11 +48,15 @@ fn measure(name: &str, machines: [MachineKind; TRACKS], notes: usize) {
             },
         })
         .collect();
+    run(name, engine, &hits);
+}
+
+fn run(name: &str, mut engine: Engine, hits: &[TimedEvent]) {
     let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
 
     let start = Instant::now();
     for block in 0..RATE * SECONDS / BLOCK {
-        let events: &[TimedEvent] = if block % 16 == 0 { &hits } else { &[] };
+        let events: &[TimedEvent] = if block % 16 == 0 { hits } else { &[] };
         engine.process(events, &mut left, &mut right);
         black_box((&left, &right));
     }

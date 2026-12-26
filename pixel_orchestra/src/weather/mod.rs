@@ -73,6 +73,9 @@ impl Plugin for WeatherPlugin {
                     dress_plants
                         .after(MoveSky)
                         .run_if(in_world.or_eager(resource_exists_and_changed::<GameArt>)),
+                    dress_estate
+                        .after(MoveSky)
+                        .run_if(in_world.and_then(resource_exists::<Ramon>)),
                     sound.after(MoveSky),
                 ),
             )
@@ -150,9 +153,7 @@ fn dress_plants(
     sky: Res<Sky>,
     art: Res<GameArt>,
     mut images: ResMut<Assets<Image>>,
-    isometry: Option<Res<Ramon>>,
     mut base: Local<Option<Vec<u8>>>,
-    mut grand: Local<Option<Vec<u8>>>,
     mut drawn: Local<Dress>,
     mut style: Local<Style>,
 ) {
@@ -173,12 +174,33 @@ fn dress_plants(
         *rgba = dress.draw(base, art.style.detail());
         *drawn = dress;
     }
-    if isometry.is_some()
-        && let Some(mut image) = images.get_mut(&art.grand)
-        && let Some(rgba) = &mut image.data
-    {
-        let base = grand.get_or_insert_with(|| rgba.clone());
-        *rgba = dress.draw_grand(base);
+}
+
+/// Одевает один лист растений в снег и ветер.
+type Draw = fn(&Dress, &[u8]) -> Vec<u8>;
+
+/// Большие деревья и кусты изометрии лежат в своих картинках, от рисунка мира они не зависят.
+fn dress_estate(
+    sky: Res<Sky>,
+    art: Res<GameArt>,
+    mut images: ResMut<Assets<Image>>,
+    mut bases: Local<[Option<Vec<u8>>; 2]>,
+    mut drawn: Local<Dress>,
+) {
+    let dress = Dress::new(sky.lying(), sky.wind().length(), sky.time());
+    if *drawn == dress {
+        return;
+    }
+    let draws: [Draw; 2] = [Dress::draw_grand, Dress::draw_shrubs];
+    let sheets = [&art.grand, &art.shrubs].into_iter().zip(draws);
+    for ((handle, draw), base) in sheets.zip(bases.iter_mut()) {
+        if let Some(mut image) = images.get_mut(handle)
+            && let Some(rgba) = &mut image.data
+        {
+            let base = base.get_or_insert_with(|| rgba.clone());
+            *rgba = draw(&dress, base);
+            *drawn = dress;
+        }
     }
 }
 

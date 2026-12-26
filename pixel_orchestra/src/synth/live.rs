@@ -21,7 +21,10 @@ use bevy_seedling::{
     node::FirewheelNode,
     prelude::*,
 };
-use synth_engine::{Engine, Event, Kit, TimedEvent, ambient::Hall};
+use synth_engine::{
+    Engine, Event, Kit, TimedEvent,
+    ambient::{Hall, Sends},
+};
 
 /// Сколько последних точек волны помнит экран прибора.
 pub const SCOPE_POINTS: usize = 96;
@@ -72,6 +75,8 @@ pub struct SynthNode {
     pub kit: Kit,
     pub scope: Scope,
     pub ambient: bool,
+    /// Есть только там, где нужны дилей и шиммер.
+    pub sends: Option<Sends>,
 }
 
 impl AudioNode for SynthNode {
@@ -93,7 +98,8 @@ impl AudioNode for SynthNode {
     ) -> Result<impl AudioNodeProcessor, NodeError> {
         let rate = context.stream_info.sample_rate.get() as f32;
         Ok(SynthProcessor {
-            engine: engine(rate, &self.kit),
+            engine: engine(rate, &self.kit, self.sends),
+            sends: self.sends,
             hall: self.ambient.then(|| Hall::new(rate)),
             kit: self.kit,
             scope: self.scope.clone(),
@@ -104,14 +110,18 @@ impl AudioNode for SynthNode {
     }
 }
 
-fn engine(rate: f32, kit: &Kit) -> Engine {
-    let mut engine = Engine::new(rate);
+fn engine(rate: f32, kit: &Kit, sends: Option<Sends>) -> Engine {
+    let mut engine = match sends {
+        Some(sends) => Engine::with_ambience(rate, sends),
+        None => Engine::new(rate),
+    };
     engine.load_kit(kit);
     engine
 }
 
 struct SynthProcessor {
     engine: Engine,
+    sends: Option<Sends>,
     hall: Option<Hall>,
     /// Нынешние положения ручек: понадобятся, если сменится звуковое устройство.
     kit: Kit,
@@ -195,7 +205,7 @@ impl AudioNodeProcessor for SynthProcessor {
     /// Вызывается не в звуковом потоке, поэтому здесь можно создать движок заново.
     fn new_stream(&mut self, stream: &StreamInfo, _: &mut ProcStreamCtx) {
         let rate = stream.sample_rate.get() as f32;
-        self.engine = engine(rate, &self.kit);
+        self.engine = engine(rate, &self.kit, self.sends);
         if self.hall.is_some() {
             self.hall = Some(Hall::new(rate));
         }

@@ -9,7 +9,7 @@
 
 pub mod animals;
 pub mod axe;
-pub mod cat;
+pub mod beasts;
 pub mod cliff;
 pub mod flora;
 pub mod folk;
@@ -22,10 +22,13 @@ pub mod painted;
 pub mod palette;
 pub mod pixels;
 pub mod plants;
+pub mod shrubs;
 pub mod skin;
 pub mod sources;
 pub mod style;
 pub mod tiles;
+
+use std::sync::Arc;
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -46,13 +49,19 @@ pub struct GameArt {
     /// Пустая картинка: героя в ней рисует `player`.
     pub player: Handle<Image>,
     /// Образцы земли: из них картинки чанков собираются на процессоре.
-    pub ground: PixelSheet,
+    pub ground: Arc<PixelSheet>,
     pub tiles: Handle<Image>,
     pub plants: Handle<Image>,
     pub plants_layout: Handle<TextureAtlasLayout>,
     /// Большие деревья для изометрии, общие для двух вариантов рисунка.
     pub grand: Handle<Image>,
     pub grand_layout: Handle<TextureAtlasLayout>,
+    /// Кусты и цветы для изометрии, тоже общие.
+    pub shrubs: Handle<Image>,
+    pub shrubs_layout: Handle<TextureAtlasLayout>,
+    /// Животные для изометрии: колонка на каждую из восьми сторон.
+    pub beasts: Handle<Image>,
+    pub beasts_layout: Handle<TextureAtlasLayout>,
     /// Ряд на каждое животное.
     pub animals: Handle<Image>,
     pub animals_layout: Handle<TextureAtlasLayout>,
@@ -235,6 +244,10 @@ fn prepare_art(
     let plants_layout = grid(&plants, plants::PLANT_SIZE);
     let grand = grand::sheet();
     let grand_layout = grid(&grand, grand::GRAND_SIZE);
+    let shrubs = shrubs::sheet();
+    let shrubs_layout = grid(&shrubs, shrubs::SHRUB_SIZE);
+    let beasts = beasts::sheet();
+    let beasts_layout = grid(&beasts, beasts::BEAST_SIZE);
     let animals = animals_sheet(Style::Classic);
     let animals_layout = grid(&animals, SPRITE_SIZE);
     let sources = sources_sheet(Style::Classic);
@@ -247,11 +260,15 @@ fn prepare_art(
     commands.insert_resource(GameArt {
         style: Style::Classic,
         player: images.add(empty_hero.into_image()),
-        ground: sheet("ground", ground::sheet()),
+        ground: Arc::new(sheet("ground", ground::sheet())),
         plants: images.add(plants.into_image()),
         plants_layout: layouts.add(plants_layout),
         grand: images.add(grand.into_image()),
         grand_layout: layouts.add(grand_layout),
+        shrubs: images.add(shrubs.into_image()),
+        shrubs_layout: layouts.add(shrubs_layout),
+        beasts: images.add(beasts.into_image()),
+        beasts_layout: layouts.add(beasts_layout),
         animals: images.add(animals.into_image()),
         animals_layout: layouts.add(animals_layout),
         sources: images.add(sources.into_image()),

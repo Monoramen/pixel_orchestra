@@ -9,7 +9,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::math::{Vec2, Vec3};
 
 use super::{
-    cloth::{Air, Cape, Hat, Wearer, right_of},
+    cloth::{Air, Cape, Wearer, right_of},
     movement::FULL_SPEED,
     swing::{Grip, Swing},
 };
@@ -127,7 +127,6 @@ pub struct Rig {
     lean_velocity: Vec2,
     clock: f32,
     cape: Cape,
-    hat: Hat,
     /// Какие ступни встали на землю за последний кадр: левая, правая.
     landed: [bool; 2],
     /// Высота над землёй.
@@ -156,7 +155,6 @@ impl Rig {
             lean_velocity: Vec2::ZERO,
             clock: 0.0,
             cape: Cape::new(&wearer),
-            hat: Hat::new(&wearer),
             landed: [false; 2],
             height: 0.0,
             climb: 0.0,
@@ -227,13 +225,12 @@ impl Rig {
             wind: (motion.wind * on_ground).extend(0.0),
         };
         self.cape.step(&wearer, air, seconds);
-        self.hat.step(&wearer, air, seconds);
     }
 
     fn bones(&self) -> Bones {
         let grip = self.swing.grip();
         let ahead = self.heading();
-        // Со спины наклон поднимает голову на картинке: сильный вынес бы колпак за край.
+        // Со спины наклон поднимает голову на картинке: сильный вынес бы голову за край.
         let lean = grip.lean * (1.0 - 0.6 * ahead.y.max(0.0));
         Bones::new(
             self.heading,
@@ -321,12 +318,10 @@ impl Rig {
             chest: bones.chest,
             head: bones.head,
             forward,
-            shoulders: bones.shoulders,
             look: bones.look,
             legs,
             toes,
             arms,
-            hat: self.hat.places(),
             cape: self.cape.places(),
             eyes_closed: self.clock % BLINK_EVERY > BLINK_EVERY - BLINK_SECONDS,
             clock: self.clock,
@@ -364,7 +359,7 @@ impl Rig {
         self.cape.hem()
     }
 
-    /// Волшебник дирижирует: руки подняты и качаются в такт. `beat` — номер удара с дробью.
+    /// Герой дирижирует: руки подняты и качаются в такт. `beat` — номер удара с дробью.
     pub fn conducting(&self, beat: f32) -> Figure {
         let mut figure = self.figure(Vec2::ZERO);
         for arm in &mut figure.arms {
@@ -422,8 +417,6 @@ impl Bones {
             hips: self.hips,
             chest: self.chest,
             shoulders: self.shoulders,
-            look: self.look,
-            hat: self.head + Vec3::Z * 2.0,
         }
     }
 }
@@ -476,7 +469,7 @@ fn with_axe(
 }
 
 /// Сдвигает точку так, чтобы на экране она попала ровно на пиксель:
-/// лицо и шляпа не мерцают при ходьбе.
+/// лицо не мерцает при ходьбе.
 fn on_pixel(place: Vec3) -> Vec3 {
     let up = place.y * TILT + place.z;
     Vec3::new(place.x.round(), place.y, place.z + up.round() - up)

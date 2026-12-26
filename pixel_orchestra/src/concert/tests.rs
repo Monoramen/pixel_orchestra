@@ -1,6 +1,6 @@
 use std::{fs, path::Path};
 
-use synth_engine::{Engine, Event, TimedEvent};
+use synth_engine::{Engine, Event, TimedEvent, ambient::Sends};
 
 use super::*;
 use crate::{
@@ -44,7 +44,15 @@ fn play(bars: usize, bpm: u32) -> Vec<(f64, Event)> {
     events
 }
 
-pub(crate) fn render(events: &[(f64, Event)], seconds: f64) -> [Vec<f32>; 2] {
+fn render(events: &[(f64, Event)], seconds: f64) -> [Vec<f32>; 2] {
+    render_with_sends(events, seconds, None)
+}
+
+pub(crate) fn render_with_sends(
+    events: &[(f64, Event)],
+    seconds: f64,
+    sends: Option<Sends>,
+) -> [Vec<f32>; 2] {
     let events: Vec<_> = events
         .iter()
         .map(|(seconds, event)| TimedEvent {
@@ -52,7 +60,10 @@ pub(crate) fn render(events: &[(f64, Event)], seconds: f64) -> [Vec<f32>; 2] {
             event: *event,
         })
         .collect();
-    let mut engine = Engine::new(RATE as f32);
+    let mut engine = match sends {
+        Some(sends) => Engine::with_ambience(RATE as f32, sends),
+        None => Engine::new(RATE as f32),
+    };
     engine.load_kit(&start_kit());
     let length = (seconds * RATE) as usize;
     let (mut left, mut right) = (vec![0.0; length], vec![0.0; length]);

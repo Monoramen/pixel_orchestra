@@ -56,6 +56,24 @@ pub struct Dyes([Tones; Cloth::COUNT]);
 impl Dyes {
     pub const MINSTREL: Self = Self::mixed(HAIRS[0], SKINS[0], CLOAKS[0], SCARVES[0], PANTS[0]);
 
+    /// Лицо и глаза у волшебницы те же, что у музыканта. Штанов нет: их краской нарисованы листья
+    /// на посохе, а краской шарфа — чёрный колпак.
+    pub const WIZARD: Self = {
+        const PLUM: Rgb = 0x7a2a58;
+        const ROSE: Rgb = 0xd45c98;
+        Self([
+            [PLUM, ROSE, 0xf58cb8, 0xffbcd4],
+            SKINS[0],
+            [PLUM, 0xa83a72, ROSE, 0xf58cb8],
+            [DUSK, 0x282134, 0x3b3249, 0x64587a],
+            [PLUM, 0xe8a0bc, 0xfcd2dc, 0xfff2f0],
+            [BARK, 0x4f7f2c, 0x86bb3e, 0xc6e27a],
+            [BARK, 0x86561f, 0xac7c30, 0xd3a650],
+            [BARK, 0xa8741f, 0xecbc3e, 0xfff094],
+            INK,
+        ])
+    };
+
     pub const fn mixed(hair: Tones, skin: Tones, cloak: Tones, scarf: Tones, pants: Tones) -> Self {
         Self([hair, skin, cloak, scarf, SHIRT, pants, LEATHER, WOOD, INK])
     }

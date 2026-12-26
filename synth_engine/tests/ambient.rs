@@ -1,7 +1,7 @@
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use synth_engine::{
     Engine, Event, TimedEvent,
-    ambient::{self, Hall, Preset},
+    ambient::{self, Hall, Preset, Sends},
 };
 
 #[global_allocator]
@@ -67,4 +67,57 @@ fn hall_diffuses_and_decays_across_blocks() {
             assert!(peak(&samples[7 * rate..]) < 1e-5);
         }
     }
+}
+
+#[test]
+fn ambience_touches_only_chosen_tracks_and_ignores_block_size() {
+    let rate = 48_000;
+    let render = |sends: Option<Sends>, block: usize| {
+        let mut engine = match sends {
+            Some(sends) => Engine::with_ambience(rate as f32, sends),
+            None => Engine::new(rate as f32),
+        };
+        engine.load_kit(&ambient::kit());
+        engine.process(
+            &[TimedEvent {
+                offset: 0,
+                event: Event::NoteOn {
+                    track: 0,
+                    key: 60,
+                    velocity: 0.8,
+                },
+            }],
+            &mut [],
+            &mut [],
+        );
+        let mut l = vec![0.0; 2 * rate];
+        let mut r = l.clone();
+        assert_no_alloc(|| {
+            for (a, b) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
+                engine.process(&[], a, b);
+            }
+        });
+        (l, r)
+    };
+    let dry = render(None, 512);
+    assert!(peak(&dry.0) > 0.001);
+    let elsewhere = Sends {
+        reverb: &[1],
+        delay: &[2],
+    };
+    assert_eq!(render(Some(elsewhere), 512), dry);
+    let reverb = Sends {
+        reverb: &[0],
+        delay: &[],
+    };
+    let delay = Sends {
+        reverb: &[],
+        delay: &[0],
+    };
+    for sends in [reverb, delay] {
+        let wet = render(Some(sends), 512);
+        assert_ne!(wet, dry);
+        assert_eq!(render(Some(sends), 77), wet);
+    }
+    assert_ne!(render(Some(reverb), 512), render(Some(delay), 512));
 }

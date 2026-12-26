@@ -179,6 +179,9 @@ impl Engine {
 | `allpass.rs`, `fdn.rs`, `early_reflections.rs`, `reverb.rs` | `fx/reverb.rs` |
 | `editor/knob.rs`, `editor/theme.rs` | `synth_plugin`, на этапе 9 |
 
+Реверберация, режим `Smooth` и дилей (только пинг-понг) уже перенесены в `src/ambient/haze/`. Звучат они на карте Рамони.
+Гранулярный режим (`grain.rs`, `grain_pool.rs`) не перенесён.
+
 `envelope.rs` не подходит: это окно зерна, а не огибающая ноты.
 
 ## Подключение к игре

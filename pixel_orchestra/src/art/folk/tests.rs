@@ -2,7 +2,10 @@
 
 use std::collections::HashSet;
 
-use super::*;
+use super::{
+    canvas::{Cloth, Dye},
+    *,
+};
 use crate::{weather::Daylight, world::Biome};
 
 fn shots() -> impl Iterator<Item = Shot> {
@@ -57,17 +60,84 @@ fn scenes() -> Vec<Scene> {
 }
 
 #[test]
-fn minstrel_uses_a_small_palette() {
-    assert!((20..=28).contains(&Look::MINSTREL.dyes.count()));
-    for shot in shots() {
-        let sheet = picture(&Look::MINSTREL, shot, Scene::default(), Style::Classic);
-        assert!(colors(&sheet).len() <= 28, "{shot:?}");
+fn heroes_use_a_small_palette() {
+    for look in [Look::MINSTREL, Look::WIZARD] {
+        assert!((20..=28).contains(&look.dyes.count()));
+        for shot in shots() {
+            let sheet = picture(&look, shot, Scene::default(), Style::Classic);
+            assert!(colors(&sheet).len() <= 28, "{shot:?}");
+        }
+    }
+}
+
+#[test]
+fn every_direction_has_its_own_view() {
+    for (index, view) in View::ALL.into_iter().enumerate() {
+        let turn = std::f32::consts::FRAC_PI_4 * (index as f32 - 2.0);
+        for shift in [-0.3, 0.0, 0.3] {
+            assert_eq!(View::of(Vec2::from_angle(turn + shift)), view);
+        }
+    }
+    for look in [Look::MINSTREL, Look::WIZARD] {
+        let seen: HashSet<_> = View::ALL
+            .map(|view| {
+                picture(&look, still(view), Scene::default(), Style::Classic)
+                    .rgba
+                    .clone()
+            })
+            .into();
+        assert_eq!(seen.len(), View::ALL.len());
+    }
+}
+
+#[test]
+fn turning_left_mirrors_turning_right() {
+    let pairs = [
+        (View::FrontRight, View::FrontLeft),
+        (View::Right, View::Left),
+        (View::BackRight, View::BackLeft),
+    ];
+    for look in [Look::MINSTREL, Look::WIZARD] {
+        for (right, left) in pairs {
+            assert_eq!(
+                layer(&look, still(right)).mirrored(),
+                *layer(&look, still(left))
+            );
+        }
+    }
+}
+
+#[test]
+fn eyes_are_seen_only_from_the_front() {
+    // Нижний край радужки: такого цвета больше нет ни на чём.
+    let eyes = |look: &Look, view: View| {
+        let layer = layer(look, still(view));
+        let iris = Dye::new(Cloth::Ink, 1);
+        Layer::places()
+            .filter(|at| layer.get(*at) == Some(iris))
+            .count()
+    };
+    for look in [Look::MINSTREL, Look::WIZARD] {
+        for (view, count) in [
+            (View::Front, 2),
+            (View::FrontRight, 2),
+            (View::Right, 1),
+            (View::BackRight, 0),
+            (View::Back, 0),
+        ] {
+            assert_eq!(eyes(&look, view), count, "{view:?}");
+        }
     }
 }
 
 #[test]
 fn every_part_fits_the_picture() {
-    let looks = [Look::MINSTREL, Look::minstrel(3), Look::minstrel(9)];
+    let looks = [
+        Look::WIZARD,
+        Look::MINSTREL,
+        Look::minstrel(3),
+        Look::minstrel(9),
+    ];
     for look in looks {
         for shot in shots() {
             for breeze in [-2, 0, 2] {
@@ -84,11 +154,14 @@ fn every_part_fits_the_picture() {
 
 #[test]
 fn frames_of_one_clip_keep_the_proportions() {
-    for view in View::ALL {
+    let looks = [Look::MINSTREL, Look::WIZARD];
+    for (look, view) in looks
+        .into_iter()
+        .flat_map(|look| View::ALL.map(|view| (look, view)))
+    {
         for clip in [Clip::Idle, Clip::Walk, Clip::Run, Clip::Listen] {
-            let sizes = (0..clip.frames()).map(|frame| {
-                filled(&layer(&Look::MINSTREL, still(view).doing(clip, frame))) as f32
-            });
+            let sizes = (0..clip.frames())
+                .map(|frame| filled(&layer(&look, still(view).doing(clip, frame))) as f32);
             let sizes: Vec<_> = sizes.collect();
             let (low, high) = sizes.iter().fold((f32::MAX, 0.0_f32), |(low, high), size| {
                 (low.min(*size), high.max(*size))
@@ -238,7 +311,7 @@ impl Board {
 #[test]
 #[ignore = "пишет файлы"]
 fn save_minstrel_pictures() {
-    let mut base = Board::new(4, 1);
+    let mut base = Board::new(View::ALL.len(), 1);
     for (column, view) in View::ALL.into_iter().enumerate() {
         let sheet = picture(
             &Look::MINSTREL,
@@ -274,15 +347,22 @@ fn save_minstrel_pictures() {
     }
     board.save("light", 4);
 
-    let mut board = Board::new(16, 6);
+    let views = [
+        View::Front,
+        View::FrontRight,
+        View::Right,
+        View::BackRight,
+        View::Back,
+    ];
+    let mut board = Board::new(16, 2 * views.len());
     for seed in 0..16 {
         for (half, look) in [Look::minstrel(seed), Look::villager(seed)]
             .into_iter()
             .enumerate()
         {
-            for (row, view) in View::ALL.into_iter().take(3).enumerate() {
+            for (row, view) in views.into_iter().enumerate() {
                 let sheet = picture(&look, still(view), Scene::default(), Style::Classic);
-                board.put(seed as usize, half * 3 + row, &sheet);
+                board.put(seed as usize, half * views.len() + row, &sheet);
             }
         }
     }

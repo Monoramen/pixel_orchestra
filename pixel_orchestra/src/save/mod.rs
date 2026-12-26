@@ -117,7 +117,7 @@ fn write(
         return;
     }
     let now = Settings::new(*skin, *style, *loudness, *full_screen, &bindings);
-    // В первом кадре менять было некому: слова `cat` и `painted` при запуске файл не трогают.
+    // В первом кадре менять было некому: слова `minstrel` и `painted` при запуске файл не трогают.
     let before = saved.settings.replace(now.clone());
     if before.is_some_and(|before| before != now)
         && let Err(error) = file::write(&saved.path, &now)
@@ -145,7 +145,7 @@ mod tests {
         let folder = file::tests::folder("restart");
         let mut app = game(&folder);
         assert!(!folder.join(FILE).exists(), "ничего ещё не меняли");
-        *app.world_mut().resource_mut::<Skin>() = Skin::Cat;
+        *app.world_mut().resource_mut::<Skin>() = Skin::Minstrel;
         app.world_mut().resource_mut::<Loudness>().set(1);
         app.world_mut().resource_mut::<FullScreen>().0 = false;
         let mut bindings = app.world_mut().resource_mut::<Bindings>();
@@ -153,7 +153,7 @@ mod tests {
         app.update();
 
         let app = game(&folder);
-        assert_eq!(*app.world().resource::<Skin>(), Skin::Cat);
+        assert_eq!(*app.world().resource::<Skin>(), Skin::Minstrel);
         assert_eq!(app.world().resource::<Loudness>().level(), 1);
         assert!(!app.world().resource::<FullScreen>().0);
         let bindings = app.world().resource::<Bindings>();
@@ -164,12 +164,22 @@ mod tests {
     fn missing_fields_stay_usual() {
         let folder = file::tests::folder("fields");
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join(FILE), "(skin: Cat, loudness: 99)").unwrap();
+        std::fs::write(folder.join(FILE), "(skin: Minstrel, loudness: 99)").unwrap();
         let app = game(&folder);
-        assert_eq!(*app.world().resource::<Skin>(), Skin::Cat);
+        assert_eq!(*app.world().resource::<Skin>(), Skin::Minstrel);
         let loudness = app.world().resource::<Loudness>();
         assert_eq!(loudness.level(), Loudness::COUNT - 1);
         assert!(app.world().resource::<FullScreen>().0);
         assert_eq!(*app.world().resource::<Bindings>(), Bindings::default());
+    }
+
+    #[test]
+    fn old_settings_with_the_cat_are_still_read() {
+        let folder = file::tests::folder("cat");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(FILE), "(skin: Cat, loudness: 1)").unwrap();
+        let app = game(&folder);
+        assert_eq!(*app.world().resource::<Skin>(), Skin::Wizard);
+        assert_eq!(app.world().resource::<Loudness>().level(), 1);
     }
 }

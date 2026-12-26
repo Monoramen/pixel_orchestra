@@ -3,7 +3,7 @@
 
 use bevy::math::{IVec2, IVec3};
 
-use super::facade::{Facade, Wall, brick};
+use super::facade::{Facade, brick};
 use crate::art::palette::TRANSPARENT;
 use crate::world::{
     iso::{Face, GABLED, HIPPED, Model, RIDGED, Side, leaves, shaded},
@@ -20,18 +20,21 @@ pub(super) enum Building {
     GateArch,
     Wing,
     Fountain,
-    Cottage(Roofing),
-    /// Стриженая изгородь.
-    Hedge,
     /// Кованая решётка между кирпичными столбами.
     Fence,
+    /// Кирпичный дом служб: сколько этажей и какая крыша. Конёк идёт вдоль длинной стороны.
+    Service(i32, Roofing),
+    WaterTower,
+    /// Каменные перила над обрывом.
+    Balustrade,
+    /// Перила лестницы, спускаются вдоль длинной стороны.
+    Rail,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Roofing {
     Metal,
     RedTiles,
-    BlueTiles,
 }
 
 /// Высота свода ворот: герой проходит, не пригибаясь.
@@ -49,9 +52,11 @@ impl Building {
             Self::GateArch => gate_arch(size.x, size.y),
             Self::Wing => wing(),
             Self::Fountain => fountain(size.x),
-            Self::Cottage(kind) => cottage(kind),
-            Self::Hedge => hedge(size),
             Self::Fence => fence(size),
+            Self::Service(floors, kind) => service(size, floors, kind),
+            Self::WaterTower => water_tower(size.x),
+            Self::Balustrade => balustrade(size),
+            Self::Rail => rail(size),
         }
     }
 
@@ -60,9 +65,10 @@ impl Building {
         match self {
             Self::Palace => 52.0,
             Self::ClockTower | Self::GateTower | Self::Wing => 40.0,
-            Self::Cottage(_) => 30.0,
-            Self::GateArch => 0.0,
-            Self::Fountain | Self::Hedge | Self::Fence => 8.0,
+            Self::Service(floors, _) => 18.0 + 14.0 * floors as f32,
+            Self::WaterTower => 60.0,
+            Self::GateArch | Self::Fountain | Self::Rail => 0.0,
+            Self::Fence | Self::Balustrade => 8.0,
         }
     }
 }
@@ -107,8 +113,6 @@ fn roofing(kind: Roofing, height: i32) -> impl Fn(Face, IVec3) -> char + 'static
             (Roofing::Metal, Side::East) => ['x', 'd', 'K'],
             (Roofing::RedTiles, Side::South | Side::West) => ['&', '%', 'Z'],
             (Roofing::RedTiles, _) => ['%', 'Z', 'B'],
-            (Roofing::BlueTiles, Side::South | Side::West) => ['N', 'M', 'L'],
-            (Roofing::BlueTiles, _) => ['M', 'L', 'J'],
         };
         if place.z >= height - 1 {
             return tones[0];
@@ -221,7 +225,7 @@ impl Model {
 }
 
 fn wall(width: i32, height: i32) -> Facade {
-    Facade::new(width, height, Wall::Brick)
+    Facade::new(width, height)
 }
 
 fn palace() -> Model {
@@ -681,62 +685,14 @@ fn fountain(side: i32) -> Model {
     model
 }
 
-/// Домик с двускатной крышей, крыльцом и светом в окнах.
-fn cottage(kind: Roofing) -> Model {
-    let mut model = Model::default();
-    let (w, d, h) = (96, 78, 50);
-    let mut south = Facade::new(w, h, Wall::Timber);
-    south.lit_window(20, 20, 16, 18);
-    south.lit_window(76, 20, 16, 18);
-    south.rect(37, 0, 23, 46, 'B');
-    for x in (39..58).step_by(5) {
-        south.rect(x, 2, 4, 42, 'b');
-        south.rect(x, 2, 1, 42, 't');
-    }
-    south.rect(54, 20, 2, 3, 'y');
-    let mut east = Facade::new(d, h, Wall::Timber);
-    east.lit_window(23, 20, 14, 18);
-    east.lit_window(55, 20, 14, 18);
-    model.walls(at(0, 10, 0), at(w, d, h), south, east);
-    let (deep, rise) = (d + 20, 48);
-    let tiles = roofing(kind, rise);
-    // На щипце доски, круглое окошко и светлая кромка под скатами.
-    let gable = move |face, place: IVec3| {
-        if face != Face::East {
-            return tiles(face, place);
-        }
-        let from = place.y - deep / 2;
-        let under = rise - from.abs() * 2 * rise / deep - place.z;
-        match from.pow(2) + (place.z - 21).pow(2) {
-            _ if under < 5 => 'F',
-            _ if under < 6 => 'B',
-            0..=36 if from == 0 || place.z == 21 => 'b',
-            0..=36 => 'Y',
-            37..=64 => 'B',
-            _ if place.y % 7 == 0 => 'B',
-            _ => 'b',
-        }
-    };
-    model.roof(at(-4, 0, h - 2), at(w + 8, deep, rise), RIDGED, gable);
-    model.chimney(at(18, 58, h + 22), 36);
-    // Крыльцо на двух столбах.
-    for step in 0..2 {
-        model.block(
-            at(32 + step * 2, -4 + step * 5, 0),
-            at(32 - step * 4, 10, 3 + step * 3),
-            plain('a', 'i', 'x'),
-        );
-    }
-    for (x, y, side) in [(4, -4, 18), (18, -2, 14), (68, -3, 16), (82, -4, 18)] {
-        model.bush(x, y, side);
-    }
-    model
-}
-
 /// Ограда усадьбы: каменный цоколь, кирпичные столбы и решётка с пиками. Тянется вдоль
-/// длинной стороны `size`.
+/// длинной стороны `size`, на концах столбов нет. Квадратный кусок — угловой столб.
 fn fence(size: IVec2) -> Model {
     let mut model = Model::default();
+    if size.x == size.y {
+        post(&mut model, IVec3::ZERO, size.x);
+        return model;
+    }
     let is_wide = size.x > size.y;
     let (long, thick) = (size.max_element(), size.min_element());
     // Место вдоль ограды, поперёк и вверх.
@@ -755,44 +711,264 @@ fn fence(size: IVec2) -> Model {
             _ => 'x',
         },
     );
+    let gaps = (long / 72).max(1);
+    let middle = move |index: i32| long * index / gaps;
     let bars = move |_: Face, dot: IVec3| {
         let along = if is_wide { dot.x } else { dot.y };
+        // Вплотную к столбам пик нет.
+        let is_free = (0..=gaps).all(|index| (along - middle(index)).abs() > thick / 2 + 2);
         match along % 6 {
-            2 if dot.z >= 24 => 'y',
-            2 => 'K',
+            2 if is_free && dot.z >= 24 => 'y',
+            2 if is_free => 'K',
             // Наконечник пики чуть шире прута.
-            1 | 3 if dot.z == 24 => 'Y',
+            1 | 3 if is_free && dot.z == 24 => 'Y',
             _ if matches!(dot.z, 3 | 20) => 'K',
             _ => TRANSPARENT,
         }
     };
     model.block(turn(0, thick / 2, 9), turn(long, 1, 27), bars);
-    let gaps = (long / 72).max(1);
-    for index in 0..=gaps {
-        let post = turn((long - thick) * index / gaps, 0, 0);
-        model.block(post, at(thick, thick, 40), |face, dot| match face {
-            Face::East => shaded(brick(dot.y, dot.z)),
-            _ => brick(dot.x, dot.z),
-        });
-        model.block(post + at(0, 0, 40), at(thick, thick, 3), trim);
-        model.ball(post + at(2, 2, 42), at(8, 8, 8), |face, _| match face {
-            Face::Round(out) if out.x > 0.2 => 'F',
-            _ => 'w',
-        });
+    for index in 1..gaps {
+        post(&mut model, turn(middle(index) - thick / 2, 0, 0), thick);
     }
     model
 }
 
-/// Ровная изгородь с редкими цветами.
-fn hedge(size: IVec2) -> Model {
-    let mut model = Model::default();
-    model.block(at(0, 0, 0), size.extend(17), |face, place| {
-        let bloom = hash(0, 73, IVec2::new(place.x + place.y * 3, place.z)).is_multiple_of(60);
-        match face {
-            Face::East => leaves(face, place),
-            Face::South if bloom => 'p',
-            _ => leaves(face, place),
-        }
+/// Кирпичный столб ограды с белой шапкой и шаром.
+fn post(model: &mut Model, place: IVec3, side: i32) {
+    model.block(place, at(side, side, 40), |face, dot| match face {
+        Face::East => shaded(brick(dot.y, dot.z)),
+        _ => brick(dot.x, dot.z),
     });
+    model.block(place + at(0, 0, 40), at(side, side, 3), trim);
+    let ball = place + at(2, 2, 42);
+    model.ball(ball, IVec3::splat(side - 4), |face, _| match face {
+        Face::Round(out) if out.x > 0.2 => 'F',
+        _ => 'w',
+    });
+}
+
+/// Длинный кирпичный дом. Окна идут по обеим видимым сторонам, дверь — посередине длинной.
+fn service(size: IVec2, floors: i32, kind: Roofing) -> Model {
+    const FLOOR: i32 = 46;
+    let mut model = Model::default();
+    let (w, d) = (size.x - 8, size.y - 8);
+    let h = 8 + FLOOR * floors;
+    let is_wide = w > d;
+    let facade = |width: i32, has_door: bool| {
+        let mut facade = wall(width, h);
+        let count = (width / 40).max(1) | i32::from(has_door);
+        for floor in 0..floors {
+            let up = 16 + FLOOR * floor;
+            if floor > 0 {
+                facade.band(up - 10);
+            }
+            for index in 0..count {
+                let middle = width * (2 * index + 1) / (2 * count);
+                if has_door && floor == 0 && index == count / 2 {
+                    facade.door(middle, 2, 20, 42);
+                } else {
+                    facade.window(middle, up, 16, 25);
+                }
+            }
+        }
+        facade
+    };
+    model.walls(
+        at(4, 4, 0),
+        at(w, d, h),
+        facade(w, is_wide),
+        facade(d, !is_wide),
+    );
+    model.cornice(at(4, 4, h), w, d);
+    let rise = size.min_element() * 2 / 5;
+    let sides = if is_wide { RIDGED } else { GABLED };
+    model.roof(
+        at(0, 0, h + 4),
+        size.extend(rise),
+        sides,
+        roofing(kind, rise),
+    );
+    let (long, across) = (size.max_element(), size.min_element());
+    for part in [1, 3] {
+        let along = long * part / 4 - 6;
+        let place = match is_wide {
+            true => at(along, across / 2 + 8, h + rise / 2),
+            false => at(across / 2 - 20, along, h + rise / 2),
+        };
+        model.chimney(place, rise / 2 + 18);
+    }
+    let step = match is_wide {
+        true => (at(w / 2 - 12, -2, 0), at(32, 7, 3)),
+        false => (at(size.x - 5, d / 2 - 12, 0), at(7, 32, 3)),
+    };
+    model.block(step.0, step.1, plain('a', 'm', 'x'));
+    model
+}
+
+/// Тон круглой стены: к правому краю темнее.
+fn rounded(face: Face, color: char) -> char {
+    match face {
+        Face::Round(out) if out.x > 0.75 => shaded(shaded(color)),
+        Face::Round(out) if out.x > 0.15 => shaded(color),
+        _ => color,
+    }
+}
+
+/// Круглая крыша из колец, которые кверху уже. `radius` даёт радиус кольца по его номеру.
+fn rings(
+    model: &mut Model,
+    middle: IVec3,
+    count: i32,
+    radius: impl Fn(i32) -> i32,
+    tones: [char; 4],
+) {
+    for index in 0..count {
+        let radius = radius(index);
+        let corner = middle + at(-radius, -radius, index * 2);
+        model.drum(corner, at(radius * 2, radius * 2, 2), move |face, dot| {
+            // Верх кольца — тоже скат: свет на нём зависит от стороны, а не от грани.
+            let from = dot.truncate() - radius;
+            let away = (from.x - from.y / 3) as f32 / radius.max(1) as f32;
+            let speck = hash(0, 84, from.div_euclid(IVec2::splat(3))) % 100;
+            let tone = (away + 1.0) * 1.9 + speck as f32 / 250.0 - 0.2;
+            let tone = (tone.max(0.0) as usize).min(tones.len() - 1);
+            match face {
+                Face::Top => tones[tone],
+                _ => tones[(tone + 1).min(tones.len() - 1)],
+            }
+        });
+    }
+}
+
+/// Кирпичная водонапорная башня: ствол с узкими окнами, широкий бак и шатёр.
+fn water_tower(side: i32) -> Model {
+    let mut model = Model::default();
+    let (inset, h, tank) = (10, 128, 46);
+    let stem = side - 2 * inset;
+    let mut skin = wall(stem * 2, h);
+    for (x, y) in [(20, 24), (52, 62), (20, 86)] {
+        skin.lancet(x, y, 10, 26);
+    }
+    skin.band(56);
+    model.drum(at(inset, inset, 0), at(stem, stem, h), move |face, dot| {
+        rounded(face, skin.at((dot.x + dot.y - stem / 2).max(0), dot.z))
+    });
+    model.drum(
+        at(inset - 5, inset - 5, h),
+        at(stem + 10, stem + 10, 6),
+        |face, dot| {
+            let along = dot.x + dot.y;
+            rounded(face, if along % 8 < 4 { 'B' } else { 'I' })
+        },
+    );
+    model.drum(at(0, 0, h + 6), at(side, side, tank), move |face, dot| {
+        let along = dot.x + dot.y;
+        let color = match dot.z {
+            ..3 => 'I',
+            _ if dot.z >= tank - 4 => 'I',
+            12..32 if (along % 30 - 15).abs() < 5 => 'J',
+            10..34 if (along % 30 - 15).abs() < 7 => 'I',
+            _ => brick(along, dot.z),
+        };
+        rounded(face, color)
+    });
+    let middle = at(side / 2, side / 2, h + 6 + tank);
+    let steps = side / 4;
+    rings(
+        &mut model,
+        middle,
+        steps,
+        move |index| (side / 2 + 5) * (steps - index) / steps,
+        ['i', 'm', 'x', 'd'],
+    );
+    let top = middle + at(0, 0, steps * 2);
+    model.block(top - at(1, 1, 4), at(2, 2, 22), plain('d', 'q', 'K'));
+    model.ball(top + at(-3, -3, 2), at(6, 6, 6), plain('y', 'y', 'Y'));
+    model
+}
+
+/// Белая тумба с шаром: стоит на углах балюстрады и на концах перил.
+fn pedestal(model: &mut Model, place: IVec3, side: i32) {
+    model.trim(place, at(side, side, 20));
+    model.trim(place + at(-1, -1, 20), at(side + 2, side + 2, 3));
+    let ball = place + at(1, 1, 22);
+    model.ball(ball, IVec3::splat(side - 2), |face, _| match face {
+        Face::Round(out) if out.x > 0.2 => 'F',
+        _ => 'w',
+    });
+}
+
+/// Перила над обрывом: точёные столбики между тумбами.
+fn balustrade(size: IVec2) -> Model {
+    let mut model = Model::default();
+    let is_wide = size.x > size.y;
+    let (long, thick) = (size.max_element(), size.min_element());
+    let turn = |along: i32, across: i32, up: i32| match is_wide {
+        true => at(along, across, up),
+        false => at(across, along, up),
+    };
+    model.trim(turn(0, 2, 0), turn(long, thick - 4, 4));
+    let bars = move |_: Face, dot: IVec3| {
+        let along = if is_wide { dot.x } else { dot.y };
+        // Столбик шире посередине.
+        match (along % 6, dot.z) {
+            (1 | 2, _) | (3, 3..=6) if is_wide => 'I',
+            (1 | 2, _) | (3, 3..=6) => 'F',
+            _ => TRANSPARENT,
+        }
+    };
+    model.block(turn(0, thick / 2, 4), turn(long, 1, 11), bars);
+    model.trim(turn(0, 2, 15), turn(long, thick - 4, 3));
+    let gaps = (long / 72).max(1);
+    for index in 0..=gaps {
+        let along = (long - thick) * index / gaps;
+        pedestal(&mut model, turn(along, 0, 0), thick);
+    }
+    model
+}
+
+/// Перила лестницы: каждая ступенька перил на две ступени лестницы. Под ними та же лестница,
+/// поэтому ниже неё ничего не рисуется.
+fn rail(size: IVec2) -> Model {
+    const RUN: i32 = 16;
+    const UP: i32 = 14;
+    let mut model = Model::default();
+    let is_wide = size.x > size.y;
+    let (long, thick) = (size.max_element(), size.min_element());
+    let foot = -long / 2;
+    for index in 0..long / RUN {
+        let (from, top) = (index * RUN, UP - index * RUN / 2);
+        let low = if is_wide { foot } else { top - UP - RUN / 2 };
+        let place = if is_wide {
+            at(from, 0, low)
+        } else {
+            at(0, from, low)
+        };
+        let block = if is_wide {
+            at(RUN, thick, top - low)
+        } else {
+            at(thick, RUN, top - low)
+        };
+        model.block(place, block, move |face, dot| {
+            let up = dot.z + low;
+            let is_cap = up >= top - 4;
+            match face {
+                Face::Top => 'w',
+                _ if !is_wide && up < -(from + dot.y) / 2 => TRANSPARENT,
+                Face::South if is_cap => 'I',
+                _ if is_cap => 'F',
+                Face::South => brick(from + dot.x, dot.z),
+                _ if is_wide => shaded(brick(dot.y, dot.z)),
+                _ => shaded(brick(from + dot.y, up - foot)),
+            }
+        });
+    }
+    // Тумба внизу стоит на нижней площадке.
+    let end = if is_wide {
+        at(long - thick, 0, foot)
+    } else {
+        at(0, long - thick, foot + thick / 2)
+    };
+    pedestal(&mut model, end, thick);
     model
 }

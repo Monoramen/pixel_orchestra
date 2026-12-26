@@ -11,6 +11,7 @@ use crate::{
         in_bands, palette,
         pixels::{SPRITE_SIZE, dither},
         plants::{PLANT_COLUMNS, PLANT_SIZE, Plant},
+        shrubs::{SHRUB_COLUMNS, SHRUB_SIZE, Shrub},
         tiles::{self, TileSprite},
     },
     camera::VIEW_SIZE,
@@ -197,20 +198,34 @@ impl Dress {
     /// Лист растений в снегу и на ветру. `base` — лист, каким он нарисован,
     /// `detail` — во сколько раз он плотнее мира.
     pub fn draw(&self, base: &[u8], detail: usize) -> Vec<u8> {
-        self.draw_frames(base, PLANT_SIZE * detail, PLANT_COLUMNS, detail)
+        self.draw_frames(base, PLANT_SIZE * detail, PLANT_COLUMNS, detail, |_| false)
     }
 
     /// То же для листа больших деревьев: снега на них вдвое больше, и гнутся они сильнее.
     pub fn draw_grand(&self, base: &[u8]) -> Vec<u8> {
-        self.draw_frames(base, GRAND_SIZE, GRAND_COLUMNS, 2)
+        self.draw_frames(base, GRAND_SIZE, GRAND_COLUMNS, 2, |index| {
+            index == grand::shadow_column()
+        })
     }
 
-    fn draw_frames(&self, base: &[u8], side: usize, columns: usize, detail: usize) -> Vec<u8> {
+    /// То же для кустов и цветов изометрии.
+    pub fn draw_shrubs(&self, base: &[u8]) -> Vec<u8> {
+        self.draw_frames(base, SHRUB_SIZE, SHRUB_COLUMNS, 1, Shrub::is_shadow)
+    }
+
+    /// `is_shadow` отвечает, тень ли в этой колонке: её ни снег, ни ветер не трогают.
+    fn draw_frames(
+        &self,
+        base: &[u8],
+        side: usize,
+        columns: usize,
+        detail: usize,
+        is_shadow: impl Fn(usize) -> bool,
+    ) -> Vec<u8> {
         let width = side * columns;
         let mut sheet = vec![0; base.len()];
         for index in 0..columns {
-            // В листе больших деревьев последней стоит тень.
-            let is_shadow = columns == GRAND_COLUMNS && index == grand::shadow_column();
+            let is_shadow = is_shadow(index);
             let lean = if is_shadow { 0 } else { self.leans[index] };
             for y in 0..side {
                 // Корни стоят на месте, верхушка уходит дальше всего.
@@ -366,6 +381,20 @@ mod tests {
         };
         assert!((0..grand::shadow_column()).all(|column| changed(column) > 100));
         assert_eq!(changed(grand::shadow_column()), 0);
+    }
+
+    #[test]
+    fn shrubs_get_snow_and_wind_but_their_shadows_do_not() {
+        let base = crate::art::shrubs::sheet().rgba;
+        assert!(Dress::default().draw_shrubs(&base) == base);
+        let sheet = Dress::new(1.0, 1.0, 0.0).draw_shrubs(&base);
+        for index in 0..SHRUB_COLUMNS {
+            let dots = base.chunks_exact(4).zip(sheet.chunks_exact(4)).enumerate();
+            let changed = dots.filter(|(place, (old, new))| {
+                place % (SHRUB_SIZE * SHRUB_COLUMNS) / SHRUB_SIZE == index && old != new
+            });
+            assert_eq!(changed.count() == 0, Shrub::is_shadow(index), "{index}");
+        }
     }
 
     #[test]

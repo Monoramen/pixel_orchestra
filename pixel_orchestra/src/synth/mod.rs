@@ -88,6 +88,7 @@ fn spawn_synth(
     mut commands: Commands,
     scope: Res<Scope>,
     song: Option<Res<crate::song::Song>>,
+    ramon: Option<Res<crate::song::ramon::Arrangement>>,
     mut sounds: ResMut<Sounds>,
 ) {
     let (kit, scope) = (start_kit(), scope.clone());
@@ -98,6 +99,7 @@ fn spawn_synth(
             kit,
             scope,
             ambient,
+            sends: ramon.map(|_| crate::song::ramon::SENDS),
         })
         .connect(MainBus);
 }

@@ -1,28 +1,75 @@
-//! Поза музыканта на каждый кадр каждого движения. Чистые таблицы и функции: один и тот же кадр
+//! Поза персонажа на каждый кадр каждого движения. Чистые таблицы и функции: один и тот же кадр
 //! всегда даёт одну и ту же позу, поэтому пропорции и пятна цвета не дрожат.
 
 use std::f32::consts::TAU;
 
 use bevy::math::{IVec2, Vec2};
 
-/// С какой стороны видно музыканта.
+/// Куда персонаж повёрнут на экране.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum View {
     Front,
-    Back,
-    Left,
+    FrontRight,
     Right,
+    BackRight,
+    Back,
+    BackLeft,
+    Left,
+    FrontLeft,
+}
+
+/// Нарисованная сторона. Повороты влево — отражения поворотов вправо.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Angle {
+    Front,
+    /// Вполоборота лицом к зрителю.
+    HalfFront,
+    Side,
+    /// Вполоборота спиной к зрителю.
+    HalfBack,
+    Back,
 }
 
 impl View {
-    pub const ALL: [Self; 4] = [Self::Front, Self::Right, Self::Back, Self::Left];
+    /// По кругу против часовой стрелки, если смотреть сверху.
+    pub const ALL: [Self; 8] = [
+        Self::Front,
+        Self::FrontRight,
+        Self::Right,
+        Self::BackRight,
+        Self::Back,
+        Self::BackLeft,
+        Self::Left,
+        Self::FrontLeft,
+    ];
 
+    /// Ближайшая из восьми сторон. Ось Y — от зрителя.
+    pub fn of(forward: Vec2) -> Self {
+        let from_front = forward.to_angle() / (TAU / 8.0) + 2.0;
+        Self::ALL[from_front.round().rem_euclid(8.0) as usize % 8]
+    }
+
+    pub fn angle(self) -> Angle {
+        match self {
+            Self::Front => Angle::Front,
+            Self::FrontRight | Self::FrontLeft => Angle::HalfFront,
+            Self::Right | Self::Left => Angle::Side,
+            Self::BackRight | Self::BackLeft => Angle::HalfBack,
+            Self::Back => Angle::Back,
+        }
+    }
+
+    pub fn is_mirrored(self) -> bool {
+        matches!(self, Self::BackLeft | Self::Left | Self::FrontLeft)
+    }
+
+    /// Идёт вдоль экрана, хотя бы наискось: шаг и наклон видны сбоку.
     pub fn is_side(self) -> bool {
-        matches!(self, Self::Left | Self::Right)
+        !matches!(self, Self::Front | Self::Back)
     }
 }
 
-/// Что музыкант делает.
+/// Что персонаж делает.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Clip {
     Idle,
@@ -34,6 +81,8 @@ pub enum Clip {
     Listen,
     Celebrate,
     Jump,
+    /// Дирижирует, стоя лицом к зрителю. Круг — два удара.
+    Conduct,
     /// Номер кадра — наклон вперёд, считая от единицы: удар ведёт общая поза героя.
     Chop,
 }
@@ -44,7 +93,7 @@ pub const DRAW_FRAMES: usize = 4;
 pub const STRUM_FRAMES: usize = 8;
 
 impl Clip {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Idle,
         Self::Walk,
         Self::Run,
@@ -53,13 +102,14 @@ impl Clip {
         Self::Listen,
         Self::Celebrate,
         Self::Jump,
+        Self::Conduct,
         Self::Chop,
     ];
 
     pub fn frames(self) -> usize {
         match self {
             Self::Idle | Self::Interact | Self::Listen => 6,
-            Self::Walk | Self::Run | Self::Celebrate => 8,
+            Self::Walk | Self::Run | Self::Celebrate | Self::Conduct => 8,
             Self::Play => DRAW_FRAMES + STRUM_FRAMES,
             Self::Jump => 3,
             Self::Chop => 5,
@@ -87,7 +137,7 @@ pub enum Carry {
     },
 }
 
-/// Поза в точках кадра. Вид слева — отражение вида справа.
+/// Поза в точках кадра. Повороты влево — отражения поворотов вправо.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
     /// Насколько таз и грудь ниже обычного и насколько грудь подалась вперёд.
@@ -96,7 +146,7 @@ pub struct Pose {
     /// Голова относительно груди.
     pub head: IVec2,
     pub face: Face,
-    /// Сначала дальняя рука, потом ближняя; спереди — левая и правая на экране.
+    /// Сначала дальняя рука, потом ближняя; спереди и сзади — левая и правая на экране.
     /// Кисть относительно плеча и куда смотрит локоть.
     pub hands: [Vec2; 2],
     /// Руки заняты топором: их кладут на готовое тело отдельно.
@@ -122,6 +172,12 @@ impl Pose {
         } else {
             REST
         };
+        // Вполоборота ступни и так разведены: ближняя ниже дальней.
+        let stand = if view.angle() == Angle::Side {
+            1.4
+        } else {
+            0.0
+        };
         Self {
             hips: 0,
             chest: IVec2::ZERO,
@@ -134,11 +190,7 @@ impl Pose {
             } else {
                 [1.0, -1.0]
             },
-            feet: if view.is_side() {
-                [Vec2::new(1.4, 0.0), Vec2::new(-1.4, 0.0)]
-            } else {
-                [Vec2::ZERO; 2]
-            },
+            feet: [Vec2::new(stand, 0.0), Vec2::new(-stand, 0.0)],
             sway: 0.0,
             lift: 0,
             stream: 0.0,
@@ -162,6 +214,7 @@ impl Pose {
             Clip::Listen => pose.listen(frame, view),
             Clip::Celebrate => pose.celebrate(frame, view),
             Clip::Jump => pose.jump(frame, view),
+            Clip::Conduct => pose.conduct(part),
             Clip::Chop => pose.chop(frame, view),
         }
         pose
@@ -169,7 +222,11 @@ impl Pose {
 
     /// Ветер вдоль экрана уносит подол и шарф. Сбоку он дует в спину или в лицо.
     pub fn blow(&mut self, breeze: f32, view: View) {
-        let along = if view == View::Right { -breeze } else { breeze };
+        let along = if view.is_side() && !view.is_mirrored() {
+            -breeze
+        } else {
+            breeze
+        };
         self.sway += along * if view.is_side() { 0.9 } else { 1.2 };
         self.stream = (self.stream + 0.16 * breeze.abs()).min(1.0);
     }
@@ -321,10 +378,12 @@ impl Pose {
         let far = [0.0, 0.5, 1.0, 1.0, 0.7, 0.2][frame];
         self.hips = [0, 1, 1, 1, 1, 0][frame];
         self.head.y = [0, 0, 1, 1, 0, 0][frame];
-        let goal = match view {
-            View::Front => Vec2::new(-1.0, 5.0),
-            View::Back => Vec2::new(0.0, -4.0),
-            _ => Vec2::new(8.0, 1.5),
+        let goal = match view.angle() {
+            Angle::Front => Vec2::new(-1.0, 5.0),
+            Angle::HalfFront => Vec2::new(7.0, 5.0),
+            Angle::Side => Vec2::new(8.0, 1.5),
+            Angle::HalfBack => Vec2::new(5.5, -3.0),
+            Angle::Back => Vec2::new(0.0, -4.0),
         };
         self.hands[1] = self.hands[1].lerp(goal, far);
         if view.is_side() {
@@ -352,18 +411,19 @@ impl Pose {
         let up = [0, -1, -2, -2, -1, 0, 0, 0][frame];
         self.hips = up + [2, 0, 0, 0, 0, 2, 1, 0][frame];
         let high = [0.2, 0.8, 1.0, 1.0, 0.9, 0.7, 1.0, 0.8][frame];
-        let goals = if view.is_side() {
-            [Vec2::new(4.5, -7.0), Vec2::new(2.0, -8.0)]
-        } else {
-            [Vec2::new(-4.5, -7.0), Vec2::new(4.5, -7.0)]
+        // Вполоборота лицом дальняя рука справа на экране, а спиной — слева.
+        let goals = match view.angle() {
+            Angle::Side => [Vec2::new(4.5, -7.0), Vec2::new(2.0, -8.0)],
+            Angle::HalfFront => [Vec2::new(4.5, -7.0), Vec2::new(-4.5, -7.0)],
+            _ => [Vec2::new(-4.5, -7.0), Vec2::new(4.5, -7.0)],
         };
         for (hand, goal) in self.hands.iter_mut().zip(goals) {
             *hand = hand.lerp(goal, high);
         }
-        self.elbows = if view.is_side() {
-            [1.0; 2]
-        } else {
-            [-1.0, 1.0]
+        self.elbows = match view.angle() {
+            Angle::Side => [1.0; 2],
+            Angle::HalfFront => [1.0, -1.0],
+            _ => [-1.0, 1.0],
         };
         // Сам прыжок невысок: голове нужен запас до края кадра, поэтому поджаты ноги.
         let off = -up as f32 * 1.8;
@@ -374,6 +434,15 @@ impl Pose {
         self.face = Face::Glad;
         self.lift = [0, 0, 1, 2, 2, 1, 0, 0][frame];
         self.stream = [0.0, 0.0, 0.2, 0.5, 0.5, 0.2, 0.0, 0.0][frame];
+    }
+
+    /// Руки разведены и качаются навстречу друг другу.
+    fn conduct(&mut self, part: f32) {
+        let swing = (TAU * part).sin() * 2.2;
+        self.hands = [Vec2::new(-6.0, -1.5 - swing), Vec2::new(6.0, -1.5 + swing)];
+        self.elbows = [-1.0, 1.0];
+        self.chest.y = i32::from(part >= 0.5);
+        self.sway = swing * 0.3;
     }
 
     fn jump(&mut self, frame: usize, view: View) {

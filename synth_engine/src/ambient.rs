@@ -2,7 +2,17 @@
 //! Для длинного послезвучия пропустите оба канала через [`Hall::process`] после синтеза.
 
 mod hall;
+mod haze;
 pub use hall::Hall;
+pub(crate) use haze::{Haze, PingPong};
+
+/// Какие дорожки идут через шиммер-реверберацию. Остальные остаются сухими.
+#[derive(Clone, Copy, Default)]
+pub struct Sends {
+    pub reverb: &'static [u8],
+    /// Эти дорожки сначала получают повторы в темп, потом вместе с ними идут в реверберацию.
+    pub delay: &'static [u8],
+}
 
 use crate::{
     Destination, Kit, MIDI_TRACKS, MachineKind, MidiMode, MidiSettings, ParamId, ParamId::*,

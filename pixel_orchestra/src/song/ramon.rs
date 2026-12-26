@@ -4,7 +4,11 @@ mod score;
 use super::*;
 use crate::{sequencer::LOOP_STEPS, synth::CONCERT};
 use Track::*;
-use synth_engine::{BASE_KEY, ParamId::*, ambient::Preset};
+use synth_engine::{
+    BASE_KEY,
+    ParamId::*,
+    ambient::{Preset, Sends},
+};
 
 // Каналы 6–10 оставляем меню, шагам и погоде. На 11-м играет synth1.
 const TOM: usize = CONCERT as usize + 1;
@@ -12,6 +16,11 @@ const CYMBAL: usize = TOM + 1;
 const PIANO: usize = CYMBAL + 1;
 const BELL: usize = PIANO + 1;
 const _: () = assert!(BELL < synth_engine::TRACKS);
+/// Арпеджио играет `Lead`: его ноты повторяет дилей.
+pub(crate) const SENDS: Sends = Sends {
+    reverb: &[Pad as u8, CONCERT, PIANO as u8, BELL as u8],
+    delay: &[Lead as u8],
+};
 
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<Song>()
@@ -22,20 +31,19 @@ pub(crate) fn install(app: &mut App) {
                 seq.play(clock.now().0);
             },
         );
-    let synth = TrackKit::new(MachineKind::DualVco)
-        .with(Knob1, 2.0)
-        .with(Knob2, 0.0)
+    let synth = Preset::Dusk
+        .track()
         .with(Knob4, 13.0)
         .with(Knob6, 0.38)
-        .with(AmpAttack, 0.065)
-        .with(AmpRelease, 0.62)
-        .with(Cutoff, 2400.0)
-        .with(Level, -12.0);
+        .with(AmpAttack, 0.48)
+        .with(AmpRelease, 2.25)
+        .with(Cutoff, 1150.0)
+        .with(Level, -14.5);
     app.world_mut().resource_mut::<Song>().invite(synth);
 }
 
 #[derive(Resource)]
-pub(super) struct Arrangement {
+pub(crate) struct Arrangement {
     kits: [TrackKit; TRACKS],
     extra: [(usize, TrackKit); 4],
     free: [bool; TRACKS],
@@ -53,20 +61,20 @@ impl Default for Arrangement {
                     .with(Knob1, 68.0)
                     .with(Knob2, 0.19)
                     .with(Knob3, 13.0)
-                    .with(Knob5, 0.22)
-                    .with(Level, -5.5),
+                    .with(Knob5, 0.09)
+                    .with(Level, -10.5),
                 Snare => kit
                     .with(Knob1, 245.0)
                     .with(Knob2, 0.14)
                     .with(Knob3, 0.18)
-                    .with(Knob4, 2600.0)
+                    .with(Knob4, 1450.0)
                     .with(Knob6, 4.0)
-                    .with(Level, -7.5),
+                    .with(Level, -14.0),
                 Hat => TrackKit::new(MachineKind::Hat)
                     .with(Knob1, 320.0)
                     .with(Knob2, 0.055)
-                    .with(Knob3, 9300.0)
-                    .with(Level, -12.5)
+                    .with(Knob3, 6300.0)
+                    .with(Level, -20.0)
                     .with(Pan, 0.14),
                 Bass => kit
                     .with(Knob1, 3.0)
@@ -76,24 +84,24 @@ impl Default for Arrangement {
                     .with(Knob7, 0.12)
                     .with(Cutoff, 240.0)
                     .with(FilterDepth, 1.0)
-                    .with(AmpAttack, 0.008)
-                    .with(AmpRelease, 0.39)
-                    .with(Level, -5.5),
+                    .with(AmpAttack, 0.055)
+                    .with(AmpRelease, 0.86)
+                    .with(Level, -8.5),
                 Lead => Preset::Felt
                     .track()
-                    .with(Knob2, 0.29)
-                    .with(AmpAttack, 0.004)
-                    .with(AmpRelease, 0.45)
-                    .with(Cutoff, 3700.0)
-                    .with(Level, -5.0)
+                    .with(Knob2, 0.14)
+                    .with(AmpAttack, 0.025)
+                    .with(AmpRelease, 1.1)
+                    .with(Cutoff, 2200.0)
+                    .with(Level, -9.0)
                     .with(Pan, -0.12),
                 Pad => Preset::Strings
                     .track()
                     .with(Knob4, 17.0)
-                    .with(AmpAttack, 0.65)
-                    .with(AmpRelease, 2.1)
-                    .with(Cutoff, 2300.0)
-                    .with(Level, -10.0),
+                    .with(AmpAttack, 0.92)
+                    .with(AmpRelease, 3.4)
+                    .with(Cutoff, 1450.0)
+                    .with(Level, -13.0),
             }
         });
         let extra = [
@@ -105,7 +113,7 @@ impl Default for Arrangement {
                     .with(Knob3, 4.0)
                     .with(Knob5, 0.11)
                     .with(Pan, -0.24)
-                    .with(Level, -10.0),
+                    .with(Level, -15.0),
             ),
             (
                 CYMBAL,
@@ -114,14 +122,14 @@ impl Default for Arrangement {
                     .with(Knob2, 0.52)
                     .with(Knob3, 6100.0)
                     .with(Pan, 0.27)
-                    .with(Level, -16.0),
+                    .with(Level, -22.0),
             ),
             (
                 PIANO,
                 crate::concert::piano()
-                    .with(AmpRelease, 0.58)
+                    .with(AmpRelease, 1.45)
                     .with(Cutoff, 2800.0)
-                    .with(Level, -12.0),
+                    .with(Level, -14.0),
             ),
             (
                 BELL,
@@ -129,7 +137,7 @@ impl Default for Arrangement {
                     .track()
                     .with(Knob2, 1.7)
                     .with(Pan, -0.3)
-                    .with(Level, -14.0),
+                    .with(Level, -18.0),
             ),
         ];
         Self {
@@ -316,7 +324,7 @@ mod tests {
     #[ignore = "пишет WAV"]
     fn save_ramon() {
         let (events, end) = perform();
-        let audio = crate::concert::tests::render(&events, end + 3.0);
+        let audio = crate::concert::tests::render_with_sends(&events, end + 8.0, Some(SENDS));
         println!(
             "{end:.2} s, {:.1} LUFS, peak {}",
             loudness(&audio),

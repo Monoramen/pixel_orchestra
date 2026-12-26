@@ -30,15 +30,15 @@ const FLASH_SECONDS: f64 = 0.12;
 /// Непрозрачность значка на кнопке, которой сейчас нечего делать.
 const FADED: f32 = 0.35;
 
-/// Колпачок волшебника: музыка идёт по сетке, как герой по тропе.
-const CAP: [&str; 7] = [
-    "......k....",
-    ".....krk...",
-    "....krrk...",
-    "...krrrk...",
+/// Золотая корона: музыка идёт по сетке, как герой по тропе.
+const CROWN: [&str; 7] = [
+    "..k.....k..",
+    ".kwk...kwk.",
+    ".kwwk.kwwk.",
+    "..kwykywk..",
     "..kyyyyyk..",
-    ".krrrrrrrk.",
-    "..kkkkkkk..",
+    "..kYYYYYk..",
+    "...kkkkk...",
 ];
 
 /// Стрелка кармана вправо, влево она отражена.
@@ -177,7 +177,7 @@ fn draw(stage: &Stage, scene: &Scene) -> Canvas {
     }
     draw_pocket(&mut canvas, stage, scene);
     if let Some(step) = scene.step {
-        canvas.sprite(cap(step).min, &CAP);
+        canvas.sprite(cap(step).min, &CROWN);
     }
     if scene.focus.visible && !matches!(scene.focus.target, Target::Button(_)) {
         let area = scene.focus.target.rect();
