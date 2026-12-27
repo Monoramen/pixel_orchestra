@@ -226,7 +226,9 @@ mod tests {
     fn hero_walks_on_what_is_drawn() {
         // Пол из `floor` и ступени из `body` описаны в файле отдельно: они не должны разойтись.
         for (floor, (building, at, level)) in FLOORS.iter().zip(BUILT) {
-            let (sheet, highs, low) = building.model(building.size()).draw_deep();
+            let Drawn {
+                sheet, highs, low, ..
+            } = building.model(building.size()).draw_deep();
             let corner = to_screen(at.as_vec2()).as_ivec2() + IVec2::Y * level + low;
             // Высота рисунка сверяется с полом под ним же: соседняя ступень бывает ближе к зрителю.
             let is_level = |pixel: IVec2| {
