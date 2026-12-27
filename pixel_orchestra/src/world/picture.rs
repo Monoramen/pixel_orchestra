@@ -632,6 +632,8 @@ fn save_ramon_pictures() {
         ("palace", 136, 700),
         ("terrace", 136, 1080),
         ("grotto", 136, 1250),
+        ("terrace-west", -40, 885),
+        ("stair-east", 256, 1215),
         ("long-stairs", 136, 1480),
         ("slope-road", 520, 1230),
         ("services", -400, 470),

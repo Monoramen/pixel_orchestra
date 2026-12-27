@@ -14,6 +14,7 @@ mod park;
 mod plan;
 mod relief;
 mod stairs;
+mod steps;
 
 use std::{collections::HashMap, sync::LazyLock};
 
@@ -53,6 +54,9 @@ const ARCH_HALF: i32 = 31;
 /// Фасад дворца: дом на карте глубже нарисованного, середины у них общие.
 const PALACE_FRONT: i32 = 680;
 const FENCE_THICK: i32 = 12;
+/// Ширина прохода на верхнюю террасу с запада, вдоль стены дворца. Дальше земля уходит вниз,
+/// и край террасы становится выше ступени.
+const WEST_PASS: f32 = 44.0;
 /// Середины двух партеров на лужайке. Они ромбами, вытянуты вдоль главной аллеи: `BED_WAYS` —
 /// направления их сторон.
 const BEDS: [Vec2; 2] = [Vec2::new(-206.0, -505.0), Vec2::new(442.0, -446.0)];
@@ -194,7 +198,9 @@ fn sites() -> Vec<Site> {
     // Верхняя терраса: сзади широкая лестница на нижнюю.
     let behind = (PALACE_FRONT + Palace.size().y) as f32 + 4.0;
     let (low, high) = UPPER;
-    stone(low.x, behind, thick, high.y - behind);
+    // Справа проход между дворцом и перилами, слева дворец шире террасы, и перила начинаются дальше.
+    let west = behind + WEST_PASS;
+    stone(low.x, west, thick, high.y - west);
     stone(high.x - thick, behind, thick, high.y - behind);
     stone(LOWER.1.x, high.y - thick, high.x - LOWER.1.x, thick);
     // Северный край нижней занят гротом, перила над ним — его часть.
@@ -723,7 +729,7 @@ pub(super) fn ground(coord: IVec2) -> PixelSheet {
 /// Занято ли место постройкой. Запас в полклетки держит ноги героя у самой стены, но не в ней.
 fn occupied(plan: Vec2) -> bool {
     let mut sites = SITES_NEAR.at(plan).iter();
-    sites.any(|site| site.stops(plan, TILE_SIZE * 0.5)) || stairs::is_taken(plan)
+    sites.any(|site| site.stops(plan, TILE_SIZE * 0.5)) || stairs::is_taken(plan, 5)
 }
 
 /// Дорога, лестница, обрыв или постройка: здесь ничего не растёт.
@@ -752,10 +758,21 @@ fn cell(tile: IVec2) -> Cell {
     if let Some((object, _)) = PLANTED.get(&tile) {
         return solid(*object);
     }
+    if let Some(dots) = steps::dots(tile) {
+        let blocked: u32 = dots.iter().map(|row| row.count_ones()).sum();
+        return match blocked * 2 > (TILE_SIZE * TILE_SIZE) as u32 {
+            true => solid(Object::Wall),
+            false => Cell::empty(ground_of(plan)),
+        };
+    }
     // За обведённой областью сплошной лес: дальше карты нет.
     if occupied(plan) || relief::is_edge(middle) || from_middle(plan) > 1.0 {
         return solid(Object::Wall);
     }
+    Cell::empty(ground_of(plan))
+}
+
+fn ground_of(plan: Vec2) -> Ground {
     // Под мощением — гравий, но только там, где он не выглянет из-под ровного края.
     let half = TILE_SIZE;
     let covers = [
@@ -766,13 +783,13 @@ fn cell(tile: IVec2) -> Cell {
         (0.0, -half),
     ]
     .map(|(x, y)| cover_at(plan + Vec2::new(x, y)));
-    Cell::empty(match covers[0] {
+    match covers[0] {
         _ if covers.into_iter().all(is_paved) => Ground::Gravel,
         Cover::Lot => Ground::Path,
         // На лужайке и в парке траву стригут, в лесу она высокая.
         Cover::Wild if plan.y > 900.0 && PLAN.grove(plan) >= 5 => Ground::TallGrass,
         _ => Ground::Grass,
-    })
+    }
 }
 
 /// Посадки по тайлам: что загораживает путь и какое растение видно.
@@ -950,7 +967,9 @@ pub(super) fn flowers(coord: IVec2) -> Vec<(Vec2, Shrub)> {
 }
 
 pub(super) fn chunk(coord: IVec2) -> Chunk {
-    Chunk::from_fn(|local| cell(coord * CHUNK_SIZE + local))
+    let mut chunk = Chunk::from_fn(|local| cell(coord * CHUNK_SIZE + local));
+    chunk.dots = steps::in_chunk(coord);
+    chunk
 }
 
 /// Вырезает из картинки, которая занимает в мире `whole`, часть внутри `part`.
@@ -1135,6 +1154,83 @@ mod tests {
         }
         for (_, chunk) in map.chunks() {
             assert!(chunk.sources().next().is_none() && chunk.hidden.is_empty());
+        }
+    }
+
+    /// Ведёт героя стрелками: куда на плане и сколько секунд. Возвращает, где он оказался.
+    fn walk_by_arrows(from: Vec2, ways: &[(Vec2, f32)]) -> Vec2 {
+        use crate::player::along_paths;
+        let (map, _) = &*ESTATE;
+        let mut player = Player::new(relief::on_screen(from) + Vec2::Y * 6.0);
+        for (way, seconds) in ways {
+            for _ in 0..(60.0 * seconds) as i32 {
+                let wanted = along_ground(player.ground(), along_paths(way.normalize()));
+                player.walk(map, wanted, 1.0 / 60.0);
+            }
+        }
+        relief::seen(player.ground()).plan
+    }
+
+    #[test]
+    fn both_round_stairs_lead_from_the_terrace_to_the_long_one_and_back() {
+        let mut stuck = Vec::new();
+        let mut check = |name, from: Vec2, ways: &[(Vec2, f32)], is_there: fn(Vec2) -> bool| {
+            let end = walk_by_arrows(from, ways);
+            if !is_there(end) {
+                stuck.push(format!("{name}, {from}: {end}"));
+            }
+        };
+        for x in [2.0, 11.0, 20.0] {
+            let ways = [(Vec2::Y, 6.0), (Vec2::ONE, 1.0), (Vec2::Y, 6.0)];
+            check("запад вниз", Vec2::new(x, 1150.0), &ways, |end| {
+                end.y > 1640.0
+            });
+        }
+        for x in [255.0, 262.0, 270.0] {
+            let ways = [(Vec2::Y, 4.0), (Vec2::NEG_X, 1.4), (Vec2::Y, 8.0)];
+            check("восток вниз", Vec2::new(x, 1150.0), &ways, |end| {
+                end.y > 1640.0
+            });
+        }
+        for x in [120.0, 136.0, 152.0] {
+            let from = Vec2::new(x, 1600.0);
+            let ways = [(Vec2::NEG_Y, 5.0), (Vec2::NEG_X, 7.0)];
+            check("запад вверх", from, &ways, |end| {
+                end.y < 1185.0 && end.x < 30.0
+            });
+            let ways = [(Vec2::NEG_Y, 4.0), (Vec2::X, 3.0), (Vec2::NEG_Y, 4.0)];
+            check("восток вверх", from, &ways, |end| {
+                end.y < 1185.0 && end.x > 200.0
+            });
+        }
+        assert!(stuck.is_empty(), "{stuck:#?}");
+    }
+
+    #[test]
+    fn terrace_is_open_from_both_sides_of_the_palace() {
+        for x in [-166.0, -156.0] {
+            let end = walk_by_arrows(Vec2::new(x, 600.0), &[(Vec2::Y, 4.0), (Vec2::X, 4.0)]);
+            assert!(UPPER.0.x < end.x && end.y < UPPER.1.y, "слева, {x}: {end}");
+        }
+        let end = walk_by_arrows(Vec2::new(320.0, 780.0), &[(Vec2::Y, 3.0)]);
+        assert!(end.y > 900.0 && end.x < UPPER.1.x, "справа: {end}");
+    }
+
+    #[test]
+    fn rails_hold_everywhere_except_the_ends_of_the_stairs() {
+        // Кто сошёл бы с марша сквозь перила, оказался бы на склоне сбоку от лестницы.
+        for (from, way) in [
+            (Vec2::new(11.0, 1200.0), Vec2::NEG_X),
+            (Vec2::new(262.0, 1200.0), Vec2::X),
+            (Vec2::new(136.0, 1400.0), Vec2::NEG_X),
+            (Vec2::new(136.0, 1400.0), Vec2::X),
+            (Vec2::new(136.0, 1550.0), Vec2::new(-1.0, 1.0)),
+            (Vec2::new(136.0, 1550.0), Vec2::new(1.0, -1.0)),
+        ] {
+            let end = walk_by_arrows(from, &[(way, 5.0)]);
+            let is_inside =
+                stairs::floor(end).is_some() || relief::surface(end) == Surface::Terrace;
+            assert!(is_inside, "{from}, {way}: {end}");
         }
     }
 

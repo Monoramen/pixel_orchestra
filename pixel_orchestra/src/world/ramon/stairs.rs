@@ -28,8 +28,6 @@ const BUILT: [(Building, IVec2, i32); 2] = [
 
 /// Насколько ступень или кромка бывает выше пола: по ней ещё ходят.
 const LEDGE: f32 = 5.0;
-/// Запас у перил. Он меньше, чем у зданий: марши узкие.
-const GAP: i32 = 5;
 /// Высота кусков, на которые режутся перила: внутри куска глубина одна.
 const BAND: f32 = 8.0;
 
@@ -38,6 +36,7 @@ const BAND: f32 = 8.0;
 pub struct Area {
     pub low: Vec2,
     pub high: Vec2,
+    pub bottom: f32,
     pub top: f32,
 }
 
@@ -61,6 +60,7 @@ static FLOORS: LazyLock<Vec<Floor>> = LazyLock::new(|| {
         let area = Area {
             low: at.as_vec2(),
             high: (at + size).as_vec2(),
+            bottom: level as f32,
             top,
         };
         Floor {
@@ -192,17 +192,18 @@ pub fn ground(pixel: IVec2) -> Option<[u8; 4]> {
     PICTURES.ground.get(&pixel).copied()
 }
 
-/// Стоят ли здесь перила, тумба или чаша.
-pub fn is_taken(plan: Vec2) -> bool {
-    let is_near = areas().any(|area| {
-        let gap = GAP as f32 * 2.0;
-        plan.cmpgt(area.low - gap).all() && plan.cmplt(area.high + gap).all()
-    });
+/// Есть ли ближе `gap` точек лестница или площадка вместе с перилами.
+pub fn is_near(plan: Vec2, gap: f32) -> bool {
+    areas().any(|area| plan.cmpgt(area.low - gap).all() && plan.cmplt(area.high + gap).all())
+}
+
+/// Стоят ли ближе `gap` точек перила, тумба или чаша.
+pub fn is_taken(plan: Vec2, gap: i32) -> bool {
     let place = plan.floor().as_ivec2();
-    let side = 2 * GAP + 1;
-    is_near
+    let side = 2 * gap + 1;
+    is_near(plan, gap as f32 * 2.0)
         && (0..side * side)
-            .map(|index| place + IVec2::new(index % side, index / side) - GAP)
+            .map(|index| place + IVec2::new(index % side, index / side) - gap)
             .any(|dot| PICTURES.taken.contains(&dot))
 }
 
@@ -253,7 +254,7 @@ mod tests {
                     continue;
                 }
                 open += 1;
-                if is_taken(plan) {
+                if is_taken(plan, 5) {
                     continue;
                 }
                 free += 1;
