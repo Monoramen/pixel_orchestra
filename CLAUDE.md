@@ -72,6 +72,7 @@
 | `src/world/ramon/park.rs` | обстановка парка: ворота, фонари, скамьи, урны, изгороди, стриженые липы; без ECS |
 | `tools/ramon_plan.py` | собирает этот план из OpenStreetMap, тайлов высот и снимка |
 | `src/world/ramon/dress.rs` | снег на постройках, листва стриженых лип и изгороди по времени года; перерисовка по нескольку картинок за кадр |
+| `src/world/ramon/puddles.rs` | `Puddles`: где в чанке собирается вода и какая земля мощёная; без ECS |
 | `src/world/ramon/litter.rs` | `Patch`: места опавших листьев под каждым деревом, известные заранее; без ECS |
 | `src/world/ramon/footing.rs` | `Footing`: основание постройки, повёрнутое на любой угол: близко ли, пересекаются ли, глубина; без ECS |
 | `src/world/ramon/relief.rs` | высоты усадьбы: склон, террасы, лестницы, цоколи (`Solid`); `seen` — какую землю видно в точке экрана, `along_ground` — ход по склону; без ECS |
@@ -99,6 +100,7 @@
 | `src/nature/mod.rs` | `Nature`: что происходит от шагов и от кнопки действия, клады, звуки земли; ECS в конце файла, проверки в `tests.rs` |
 | `src/nature/leaves.rs`, `marks.rs`, `waves.rs` | листья и кучи; следы, брызги, круги; прибой; всё без ECS |
 | `src/nature/leaf_fall.rs` | листопад: листья срываются с крон, опавшие разлетаются от шагов; без ECS |
+| `src/nature/puddles.rs` | лужи и мокрые дорожки: где сейчас вода и как она выглядит; без ECS |
 | `src/nature/chop.rs` | рубка: число ударов, что летит от удара и с падающей кроны, размер пня; без ECS |
 | `src/nature/branches.rs` | обломанные ветки: два конца на жёстком стержне, отскоки, стволы, вода; без ECS |
 | `src/nature/brooks.rs`, `shape.rs` | вода прибывает и уходит; форма русла и ямок |
@@ -214,6 +216,7 @@
     cargo test save_flora_and_animals -- --ignored   # все растения и животные крупно, там же
     cargo test save_weather_pictures -- --ignored # каждая погода в target/weather/
     cargo test save_season_pictures -- --ignored  # усадьба, деревья и кусты по временам года в target/seasons/
+    cargo test save_puddle_pictures -- --ignored  # усадьба в дождь и после него в target/puddles/
     cargo test save_menu_pictures -- --ignored    # кадры меню в target/menu/
     cargo test save_pause_pictures -- --ignored   # кадры паузы в target/pause/
     cargo test save_settings_pictures -- --ignored # кадры настроек в target/settings/
@@ -368,6 +371,8 @@
   но погоду, выбранную при запуске, время года не меняет.
 - Листы `grand` и `shrubs` перерисовываются в фоне (`Greenery` в `weather/mod.rs`), когда сменился `Foliage`. Летний лист (`sheet`) остаётся прежним.
   Удача у листа одна на всё: кто раньше пожелтел, раньше и падает. Новое дерево рисовать через `Crown`, вечнозелёное — через `Crown::evergreen`.
+- Лужи лежат в `Land::puddles` и бывают только в усадьбе: точка хранит, с какой влаги (`Sky::wet`) в ней появляется вода. Клеткой `Ground::Water` лужа
+  не бывает: спрашивать `Nature::is_puddle`. Под снегом луж нет.
 - Опавшая листва лежит в `Land::litter` и считается в фоне вместе с чанком, а сколько её видно, решают `Foliage` и снег. Летящие листья
   её не меняют: долетевший через 5 секунд исчезает. Поэтому листва не пропадает, когда чанк выгружен.
 - Листья листопада выше `CROWN` рисует слой осадков (`nature::paint_high`), поверх крон: в слое земли их закрыли бы деревья.

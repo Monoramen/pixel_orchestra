@@ -135,6 +135,7 @@ fn move_sky(time: Res<Time>, biome: Res<CurrentBiome>, mut sky: ResMut<Sky>) {
 fn touch_world(sky: Res<Sky>, mut nature: ResMut<Nature>, mut player: Single<&mut Player>) {
     nature.set_weather(sky.wind(), sky.lying());
     nature.set_foliage(sky.foliage());
+    nature.set_wet(sky.wet());
     player.set_wind(sky.wind());
 }
 

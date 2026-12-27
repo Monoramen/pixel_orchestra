@@ -12,6 +12,7 @@ mod footing;
 pub mod litter;
 mod park;
 mod plan;
+pub mod puddles;
 mod relief;
 mod stairs;
 
