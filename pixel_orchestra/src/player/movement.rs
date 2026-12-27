@@ -78,6 +78,7 @@ pub fn along_paths(wanted: Vec2) -> Vec2 {
 }
 
 /// Двигает по осям отдельно, поэтому вдоль стены герой скользит, а не застревает.
+/// Косые перила лестниц сложены из точек: их уступы он обходит, сдвигаясь вбок.
 /// Шаги не длиннее пикселя: сквозь тайл проскочить нельзя.
 pub fn move_with_collisions(map: &WorldMap, mut position: Vec2, delta: Vec2) -> Vec2 {
     let steps = delta.abs().max_element().ceil();
@@ -87,10 +88,17 @@ pub fn move_with_collisions(map: &WorldMap, mut position: Vec2, delta: Vec2) -> 
     let step = delta / steps;
     for _ in 0..steps as u32 {
         for axis_step in [Vec2::new(step.x, 0.0), Vec2::new(0.0, step.y)] {
-            let next = position + axis_step;
-            if can_stand(map, next) {
-                position = next;
-            }
+            let aside = Vec2::new(axis_step.y, axis_step.x)
+                .abs()
+                .normalize_or_zero();
+            // Сдвиг не должен уводить назад: в углу герой дрожал бы.
+            let free = [0.0, 0.5, -0.5, 1.0, -1.0]
+                .into_iter()
+                .map(|far| axis_step + aside * far)
+                .filter(|shift| shift.dot(step) > 0.0)
+                .map(|shift| position + shift)
+                .find(|place| can_stand(map, *place));
+            position = free.unwrap_or(position);
         }
     }
     position
@@ -106,7 +114,8 @@ fn can_stand(map: &WorldMap, position: Vec2) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{TILE_SIZE, drawn_map::parse};
+    use crate::world::{TILE_SIZE, drawn_map::parse, tile_at};
+    use bevy::math::IVec2;
 
     #[test]
     fn one_arrow_follows_the_paths_and_two_go_straight() {
@@ -173,6 +182,47 @@ mod tests {
         let end = move_with_collisions(&map, start, Vec2::new(20.0, 20.0));
         assert!((end.x - start.x - 20.0).abs() < 0.001);
         assert!(can_stand(&map, end));
+    }
+
+    /// Тайл, в котором ряд `y` загорожен начиная со столбца `from(y)`.
+    fn map_with_dots(rows: &[&str], tile: IVec2, from: impl Fn(i32) -> i32) -> WorldMap {
+        let mut map = map(rows);
+        let mut chunk = map.chunk(IVec2::ZERO).unwrap().clone();
+        let row = |y| (from(y as i32).clamp(0, 16)..16).fold(0, |row: u16, x| row | 1 << x);
+        chunk.dots.insert(tile, std::array::from_fn(row));
+        map.insert(IVec2::ZERO, chunk);
+        map
+    }
+
+    #[test]
+    fn dots_stop_the_hero_inside_a_tile() {
+        let probe = map(&["@..."]);
+        let start = probe.start_position();
+        let next = tile_at(start) + IVec2::X;
+        let map = map_with_dots(&["@..."], next, |_| 9);
+        let end = move_with_collisions(&map, start, Vec2::new(60.0, 0.0));
+        let wall = next.x as f32 * TILE_SIZE + 9.0;
+        assert!((wall - end.x - FEET.max.x).abs() < 1.0, "{end}");
+    }
+
+    #[test]
+    fn slides_up_along_slanted_rails_and_does_not_tremble() {
+        let rows = ["....", "....", "@...", "...."];
+        let start = map(&rows).start_position();
+        let next = tile_at(start) + IVec2::X;
+        // Перила уходят вправо и вверх, а герой идёт строго вправо.
+        let map = map_with_dots(&rows, next, |y| y + 2);
+        let mut place = start;
+        let mut last = place.y;
+        for _ in 0..60 {
+            place = move_with_collisions(&map, place, Vec2::new(0.7, 0.0));
+            assert!(place.y >= last, "{place}");
+            last = place.y;
+        }
+        assert!(
+            place.y > start.y + 5.0 && place.x > start.x + 10.0,
+            "{place}"
+        );
     }
 
     #[test]

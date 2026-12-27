@@ -103,10 +103,15 @@ pub fn chunk_of(tile: IVec2) -> IVec2 {
     tile.div_euclid(IVec2::splat(CHUNK_SIZE))
 }
 
+/// Что внутри тайла загорожено, по точкам: ряды снизу вверх, в ряду бит — это столбец.
+pub type Dots = [u16; TILE_SIZE as usize];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chunk {
     /// Ряды снизу вверх.
     cells: [Cell; CHUNK_CELLS],
+    /// Тайлы, где преграда мельче клетки: перила лестниц. Ходьба смотрит сюда, а не на `cells`.
+    pub dots: HashMap<IVec2, Dots>,
     /// Все источники, кроме фонаря.
     pub items: Vec<ItemSpot>,
     /// Фонарь — тоже источник. Пройти мимо него можно.
@@ -122,6 +127,7 @@ impl Chunk {
     pub fn from_fn(mut cell: impl FnMut(IVec2) -> Cell) -> Self {
         Self {
             cells: std::array::from_fn(|index| cell(local_tile(index))),
+            dots: HashMap::new(),
             items: Vec::new(),
             lantern: None,
             piles: Vec::new(),
@@ -277,8 +283,22 @@ impl WorldMap {
     pub fn is_rect_blocked(&self, rect: Rect) -> bool {
         let min = (rect.min / TILE_SIZE).floor().as_ivec2();
         let max = (rect.max / TILE_SIZE).ceil().as_ivec2();
-        (min.y..max.y)
-            .any(|y| (min.x..max.x).any(|x| self.cell(IVec2::new(x, y)).is_none_or(Cell::is_solid)))
+        (min.y..max.y).any(|y| (min.x..max.x).any(|x| self.is_tile_in_way(IVec2::new(x, y), rect)))
+    }
+
+    fn is_tile_in_way(&self, tile: IVec2, rect: Rect) -> bool {
+        let coord = chunk_of(tile);
+        let Some(chunk) = self.chunk(coord) else {
+            return true;
+        };
+        let Some(dots) = chunk.dots.get(&(tile - coord * CHUNK_SIZE)) else {
+            return self.cell(tile).is_none_or(Cell::is_solid);
+        };
+        let side = TILE_SIZE as i32;
+        let low = (rect.min.floor().as_ivec2() - tile * side).max(IVec2::ZERO);
+        let high = (rect.max.ceil().as_ivec2() - tile * side).min(IVec2::splat(side));
+        let columns = (low.x..high.x).fold(0, |columns, x| columns | 1 << x);
+        (low.y..high.y).any(|y| dots[y as usize] & columns != 0)
     }
 }
 

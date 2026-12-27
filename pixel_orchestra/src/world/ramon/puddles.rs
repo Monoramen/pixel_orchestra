@@ -62,7 +62,7 @@ impl Puddles {
 }
 
 /// Насколько мокрой должна стать земля, чтобы вода собралась в этой точке плана.
-fn need(plan: Vec2) -> f32 {
+pub fn need(plan: Vec2) -> f32 {
     let bonus = match (relief::surface(plan), PLAN.cover(plan)) {
         (Surface::Terrace, _) => -0.06,
         (Surface::Slope, Cover::Lot) => 0.08,

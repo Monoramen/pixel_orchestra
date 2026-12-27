@@ -9,11 +9,12 @@ use std::{
     ops::RangeInclusive,
 };
 
-use bevy::math::IVec2;
+use bevy::math::{IVec2, Vec2};
 
 use super::{
-    Area, CHUNK_SIZE, Ground, Object,
+    Area, CHUNK_SIZE, Ground, Object, TILE_SIZE,
     noise::{chance, hash, smooth},
+    ramon, tile_at,
 };
 use crate::art::{animals::AnimalKind, plants::Plant};
 
@@ -25,6 +26,14 @@ const TOLERANCE: f32 = 0.15;
 const TILE_TOLERANCE: f32 = 1.0;
 /// Животному подходит место не хуже этого.
 const GOOD_HOME: f32 = 0.6;
+/// Пчела и бабочка облетают столько цветов не дальше стольких пикселей от дома.
+const BLOOMS: usize = 9;
+const NEAR_BLOOM: f32 = 90.0;
+/// Столько цветов в чанке — уже клумба: пчёлы там почти всегда, а на лесных ромашках редко.
+const FLOWER_BED: usize = 20;
+const AT_BED: f32 = 0.9;
+/// На дерево ближе этого белка успеет забраться.
+const NEAR_TREE: f32 = 110.0;
 
 /// Назначения случайных чисел. Числа до 70 заняты генератором, показом и ручьями.
 mod salt {
@@ -38,10 +47,38 @@ mod salt {
     pub const ANIMAL: u32 = 80;
 }
 
+/// Что за место. Живность не выходит на улицы и дорожки, а звери держатся среди деревьев.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Zone {
+    /// Улица, дорожка, двор, терраса или лестница.
+    Street,
+    /// Стриженая трава. Есть только в усадьбе, как и парк.
+    Lawn,
+    Park,
+    /// Лес, лесополоса, а в мире без усадьбы — всё, кроме дорог.
+    Wild,
+}
+
+impl Zone {
+    /// Место в мире без усадьбы.
+    pub fn of(ground: Ground) -> Self {
+        match ground {
+            Ground::Path | Ground::Gravel | Ground::Ford => Self::Street,
+            _ => Self::Wild,
+        }
+    }
+}
+
+/// Точка на земле, где стоит тот, кто живёт на этом тайле.
+pub fn doorstep(tile: IVec2) -> Vec2 {
+    tile.as_vec2() * TILE_SIZE + Vec2::new(TILE_SIZE / 2.0, 4.0)
+}
+
 /// Условия одной клетки. Все доли от 0 до 1, расстояния в клетках.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Habitat {
     ground: Ground,
+    zone: Zone,
     moisture: f32,
     warmth: f32,
     /// Какую часть неба закрывают деревья вокруг.
@@ -62,8 +99,19 @@ impl Habitat {
         let to_water = nearest(tile, area, |ground| ground == Ground::Water);
         let spots = |salt, scale| smooth(seed, salt, tile, scale);
         let damp = 1.0 - to_water / FAR as f32;
+        let zone = if area.is_ramon {
+            // Дорожка уже тайла, поэтому смотрим и по бокам, где стоят лапы.
+            let sides = [-6.0, 0.0, 6.0].map(|x| ramon::haunts::zone(doorstep(tile) + Vec2::X * x));
+            match sides.contains(&Zone::Street) {
+                true => Zone::Street,
+                false => sides[1],
+            }
+        } else {
+            Zone::of(ground)
+        };
         Self {
             ground,
+            zone,
             moisture: (0.85 * spots(salt::MOISTURE, 14.0) + 0.3 * damp + 0.15 * canopy).min(1.0),
             warmth: spots(salt::WARMTH, 40.0),
             canopy,
@@ -120,6 +168,7 @@ fn nearest(tile: IVec2, area: &Area, suits: impl Fn(Ground) -> bool) -> f32 {
 
 /// Условия, в которых виду хорошо. Неважное условие остаётся без границ.
 struct Niche {
+    zones: &'static [Zone],
     soil: &'static [Ground],
     moisture: RangeInclusive<f32>,
     warmth: RangeInclusive<f32>,
@@ -133,19 +182,20 @@ struct Niche {
 const TURF: &[Ground] = &[Ground::Grass, Ground::TallGrass, Ground::Flowers];
 /// Ракушек здесь нет: в них прячутся маракасы.
 const SAND: &[Ground] = &[Ground::Sand];
-/// Вся суша, кроме ракушек, скал и бродов.
-const EVERYWHERE: &[Ground] = &[
+const WATERSIDE: &[Ground] = &[
+    Ground::Water,
     Ground::Grass,
     Ground::TallGrass,
     Ground::Flowers,
-    Ground::Path,
-    Ground::Gravel,
-    Ground::Sand,
 ];
+const ALL_ZONES: &[Zone] = &[Zone::Street, Zone::Lawn, Zone::Park, Zone::Wild];
+const OFF_ROAD: &[Zone] = &[Zone::Lawn, Zone::Park, Zone::Wild];
+const GROVES: &[Zone] = &[Zone::Park, Zone::Wild];
 const ANYTHING: RangeInclusive<f32> = 0.0..=1.0;
 const ANYWHERE: RangeInclusive<f32> = 0.0..=FAR as f32;
 
 const ANY: Niche = Niche {
+    zones: ALL_ZONES,
     soil: TURF,
     moisture: ANYTHING,
     warmth: ANYTHING,
@@ -159,7 +209,7 @@ const ANY: Niche = Niche {
 impl Niche {
     /// Насколько место подходит виду, от 0 до 1.
     fn suits(&self, place: &Habitat) -> f32 {
-        if !self.soil.contains(&place.ground) {
+        if !self.soil.contains(&place.ground) || !self.zones.contains(&place.zone) {
             return 0.0;
         }
         let fit = |range: &RangeInclusive<f32>, value: f32, tolerance: f32| {
@@ -369,9 +419,10 @@ struct AnimalSpecies {
 const ANIMALS: [AnimalSpecies; 20] = [
     AnimalSpecies {
         kind: AnimalKind::Squirrel,
-        share: 0.6,
+        share: 0.2,
         group: 1,
         niche: Niche {
+            zones: GROVES,
             canopy: 0.3..=1.0,
             ..ANY
         },
@@ -381,70 +432,75 @@ const ANIMALS: [AnimalSpecies; 20] = [
         share: 0.08,
         group: 1,
         niche: Niche {
+            zones: GROVES,
             canopy: 0.4..=1.0,
             ..ANY
         },
     },
+    // Лесополоса и опушка: деревья рядом, но не чаща. В парке зайцев нет.
     AnimalSpecies {
         kind: AnimalKind::Hare,
-        share: 0.45,
+        share: 0.2,
         group: 1,
         niche: Niche {
-            canopy: 0.0..=0.15,
+            zones: &[Zone::Wild],
+            canopy: 0.2..=0.8,
             to_path: 2.0..=FAR as f32,
             ..ANY
         },
     },
+    // В усадьбе стрекозы живут у луж, их места находит `ramon::haunts::pools`.
     AnimalSpecies {
         kind: AnimalKind::Dragonfly,
-        share: 0.45,
-        group: 2,
+        share: 0.12,
+        group: 1,
         niche: Niche {
-            soil: &[
-                Ground::Water,
-                Ground::Grass,
-                Ground::TallGrass,
-                Ground::Flowers,
-            ],
+            zones: OFF_ROAD,
+            soil: WATERSIDE,
             moisture: 0.55..=1.0,
             canopy: 0.0..=0.3,
-            to_shore: 0.0..=2.0,
+            to_shore: 0.0..=1.0,
+            to_water: 0.0..=1.0,
             ..ANY
         },
     },
     AnimalSpecies {
         kind: AnimalKind::Firefly,
-        share: 0.6,
+        share: 0.2,
         group: 3,
         niche: Niche {
+            zones: GROVES,
             moisture: 0.45..=1.0,
             canopy: 0.3..=1.0,
             ..ANY
         },
     },
+    // Почти все выползают только после дождя, смотри `Life::is_out`.
     AnimalSpecies {
         kind: AnimalKind::Snail,
-        share: 0.45,
-        group: 1,
+        share: 0.3,
+        group: 3,
         niche: Niche {
-            moisture: 0.6..=1.0,
+            zones: OFF_ROAD,
+            moisture: 0.5..=1.0,
             ..ANY
         },
     },
     AnimalSpecies {
         kind: AnimalKind::Butterfly,
-        share: 0.25,
+        share: 0.1,
         group: 2,
         niche: Niche {
-            soil: EVERYWHERE,
+            zones: OFF_ROAD,
             ..ANY
         },
     },
     AnimalSpecies {
         kind: AnimalKind::Duck,
-        share: 0.7,
+        share: 0.4,
         group: 2,
         niche: Niche {
+            zones: OFF_ROAD,
             soil: &[Ground::Water],
             to_shore: 2.0..=FAR as f32,
             to_path: 2.0..=FAR as f32,
@@ -453,15 +509,20 @@ const ANIMALS: [AnimalSpecies; 20] = [
     },
     AnimalSpecies {
         kind: AnimalKind::Woodpecker,
-        share: 0.4,
+        share: 0.2,
         group: 1,
-        niche: ANY,
+        niche: Niche {
+            zones: GROVES,
+            ..ANY
+        },
     },
+    // В усадьбе у лис постоянные норы, их находит `ramon::haunts::dens`.
     AnimalSpecies {
         kind: AnimalKind::Fox,
         share: 0.05,
         group: 1,
         niche: Niche {
+            zones: GROVES,
             canopy: 0.4..=1.0,
             to_path: 2.0..=FAR as f32,
             ..ANY
@@ -469,27 +530,30 @@ const ANIMALS: [AnimalSpecies; 20] = [
     },
     AnimalSpecies {
         kind: AnimalKind::Owl,
-        share: 0.35,
+        share: 0.15,
         group: 1,
         niche: Niche {
+            zones: GROVES,
             canopy: 0.3..=1.0,
             ..ANY
         },
     },
     AnimalSpecies {
         kind: AnimalKind::Robin,
-        share: 0.55,
+        share: 0.2,
         group: 1,
         niche: Niche {
-            canopy: 0.05..=0.5,
+            zones: GROVES,
+            canopy: 0.25..=1.0,
             ..ANY
         },
     },
     AnimalSpecies {
         kind: AnimalKind::Ladybird,
-        share: 0.6,
-        group: 2,
+        share: 0.2,
+        group: 1,
         niche: Niche {
+            zones: OFF_ROAD,
             soil: &[Ground::Flowers, Ground::TallGrass],
             canopy: 0.0..=0.4,
             ..ANY
@@ -497,9 +561,10 @@ const ANIMALS: [AnimalSpecies; 20] = [
     },
     AnimalSpecies {
         kind: AnimalKind::Plover,
-        share: 0.9,
-        group: 3,
+        share: 0.5,
+        group: 2,
         niche: Niche {
+            zones: OFF_ROAD,
             soil: SAND,
             to_water: 1.0..=2.0,
             ..ANY
@@ -507,9 +572,10 @@ const ANIMALS: [AnimalSpecies; 20] = [
     },
     AnimalSpecies {
         kind: AnimalKind::Gull,
-        share: 0.75,
+        share: 0.4,
         group: 2,
         niche: Niche {
+            zones: OFF_ROAD,
             soil: SAND,
             to_water: 1.0..=4.0,
             ..ANY
@@ -517,58 +583,101 @@ const ANIMALS: [AnimalSpecies; 20] = [
     },
     AnimalSpecies {
         kind: AnimalKind::Bee,
-        share: 0.5,
+        share: 0.12,
         group: 3,
         niche: Niche {
-            soil: EVERYWHERE,
+            zones: OFF_ROAD,
             ..ANY
         },
     },
     AnimalSpecies {
         kind: AnimalKind::Fly,
-        share: 0.25,
-        group: 3,
+        share: 0.05,
+        group: 2,
         niche: Niche {
-            soil: EVERYWHERE,
+            zones: OFF_ROAD,
             ..ANY
         },
     },
+    // В усадьбе голуби живут на крышах, их места находит `ramon::haunts::roosts`.
     AnimalSpecies {
         kind: AnimalKind::Pigeon,
-        share: 0.25,
-        group: 4,
+        share: 0.35,
+        group: 5,
         niche: Niche {
-            soil: EVERYWHERE,
+            zones: OFF_ROAD,
+            canopy: 0.0..=0.3,
             ..ANY
         },
     },
     AnimalSpecies {
         kind: AnimalKind::Crow,
-        share: 0.2,
+        share: 0.07,
         group: 2,
         niche: Niche {
-            soil: EVERYWHERE,
+            zones: OFF_ROAD,
             ..ANY
         },
     },
     AnimalSpecies {
         kind: AnimalKind::Magpie,
-        share: 0.2,
+        share: 0.07,
         group: 2,
         niche: Niche {
-            soil: EVERYWHERE,
+            zones: OFF_ROAD,
             ..ANY
         },
     },
 ];
 
-/// Кто и на каком тайле живёт.
+/// Где этому животному можно ходить по земле.
+pub fn zones(kind: AnimalKind) -> &'static [Zone] {
+    let species = ANIMALS.iter().find(|species| species.kind == kind);
+    species.map_or(ALL_ZONES, |species| species.niche.zones)
+}
+
+/// Соцветие, на которое можно сесть: место под ним на земле и высота.
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bloom {
+    pub place: Vec2,
+    pub high: f32,
+}
+
+/// Место голубя на крыше: точка на земле под ним, высота крыши и лужайка, куда летает стайка.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Roost {
+    pub place: Vec2,
+    pub top: f32,
+    pub lawn: Option<Vec2>,
+    /// Одно число на стайку: по нему она срывается с крыши вместе.
+    pub flock: u32,
+}
+
+/// Кто и на каком тайле живёт.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Dweller {
     pub kind: AnimalKind,
     pub tile: IVec2,
-    /// Дерево, на верхушке которого он сидит.
-    pub tree: Option<Plant>,
+    /// Дерево, на верхушке которого сидит птица или на котором спасается белка.
+    pub tree: Option<(IVec2, Plant)>,
+    /// Цветы, которые облетают пчела и бабочка.
+    pub blooms: Vec<Bloom>,
+    pub roost: Option<Roost>,
+    /// Насколько мокрой должна быть земля, чтобы стрекозе было у чего летать.
+    pub thirst: f32,
+}
+
+impl Dweller {
+    pub fn new(kind: AnimalKind, tile: IVec2) -> Self {
+        Self {
+            kind,
+            tile,
+            tree: None,
+            blooms: Vec::new(),
+            roost: None,
+            thirst: 0.0,
+        }
+    }
 }
 
 /// Особые места чанка: их находит показ, потому что знает, как всё выглядит.
@@ -579,7 +688,30 @@ pub struct Spots {
     /// Высокие деревья, на верхушках которых сидят вороны и сороки.
     pub tops: Vec<(IVec2, Plant)>,
     /// Цветы, к которым летят пчёлы.
-    pub blooms: HashSet<IVec2>,
+    pub blooms: Vec<Bloom>,
+    /// Лисьи норы, места на крышах и лужи с влагой, при которой они появляются. Только в усадьбе.
+    pub dens: Vec<IVec2>,
+    pub roosts: Vec<Roost>,
+    pub pools: Vec<(IVec2, f32)>,
+}
+
+impl Spots {
+    /// Дерево рядом с этим тайлом, на которое заберётся белка.
+    fn tree_near(&self, tile: IVec2) -> Option<(IVec2, Plant)> {
+        let far = |tree: &(IVec2, Plant)| doorstep(tree.0).distance(doorstep(tile));
+        let tree = self.tops.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+        tree.copied().filter(|tree| far(tree) < NEAR_TREE)
+    }
+
+    /// Ближайшие цветы. Одинокий цветок облетать незачем.
+    fn blooms_near(&self, tile: IVec2) -> Vec<Bloom> {
+        let far = |bloom: &Bloom| bloom.place.distance(doorstep(tile));
+        let mut near = self.blooms.clone();
+        near.retain(|bloom| far(bloom) < NEAR_BLOOM);
+        near.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        near.truncate(BLOOMS);
+        if near.len() < 2 { Vec::new() } else { near }
+    }
 }
 
 /// Условия всех клеток чанка.
@@ -633,40 +765,31 @@ impl Ecology {
 
     /// Кто живёт в чанке.
     pub fn animals(&self, area: &Area, spots: &Spots) -> Vec<Dweller> {
-        let tree_at = |tile: IVec2| {
-            let mut tops = spots.tops.iter();
-            tops.find_map(|(top, plant)| (*top == tile).then_some(*plant))
-        };
+        let tree_at = |tile: IVec2| spots.tops.iter().find(|(top, _)| *top == tile).copied();
         let mut animals: Vec<Dweller> = Vec::new();
         for species in &ANIMALS {
-            let salt = salt::ANIMAL + 3 * species.kind as u32;
-            if chance(self.seed, salt, self.coord) >= species.share {
+            let kind = species.kind;
+            let salt = salt::ANIMAL + 3 * kind as u32;
+            let share = match kind {
+                // Норы уже наперечёт, случай здесь ни при чём.
+                AnimalKind::Fox if area.is_ramon => 1.0,
+                AnimalKind::Bee if spots.blooms.len() >= FLOWER_BED => AT_BED,
+                _ => species.share,
+            };
+            if chance(self.seed, salt, self.coord) >= share {
                 continue;
             }
-            // На одном дереве — один житель.
-            let is_empty = |tile: IVec2| animals.iter().all(|other| other.tile != tile);
-            let homes: Vec<_> = self
-                .places
-                .iter()
-                .filter(|(tile, place)| {
-                    let is_open = area.cell(*tile).object.is_none() && !area.has_item(*tile);
-                    let has_room = match species.kind {
-                        AnimalKind::Woodpecker | AnimalKind::Owl => {
-                            spots.trunks.contains(tile) && is_empty(*tile)
-                        }
-                        AnimalKind::Crow | AnimalKind::Magpie => {
-                            tree_at(*tile).is_some() && is_empty(*tile)
-                        }
-                        AnimalKind::Bee => {
-                            is_open
-                                && (place.ground == Ground::Flowers || spots.blooms.contains(tile))
-                        }
-                        _ => is_open,
-                    };
-                    has_room && species.niche.suits(place) >= GOOD_HOME
-                })
-                .map(|(tile, _)| *tile)
-                .collect();
+            let homes = match kind {
+                AnimalKind::Fox if area.is_ramon => spots.dens.clone(),
+                AnimalKind::Dragonfly if area.is_ramon => {
+                    spots.pools.iter().map(|(tile, _)| *tile).collect()
+                }
+                AnimalKind::Pigeon if area.is_ramon => {
+                    let roosts = spots.roosts.iter();
+                    roosts.map(|roost| tile_at(roost.place)).collect()
+                }
+                _ => self.homes(species, area, spots, &animals),
+            };
             if homes.is_empty() {
                 continue;
             }
@@ -675,16 +798,80 @@ impl Ecology {
             // Остальные селятся рядом с первым.
             let mut near = homes;
             near.sort_by_key(|tile| (*tile - first).length_squared());
-            let taken = near.into_iter().step_by(2).take(count as usize);
-            let kind = species.kind;
-            let sits_on_top = matches!(kind, AnimalKind::Crow | AnimalKind::Magpie);
-            animals.extend(taken.map(|tile| Dweller {
-                kind,
-                tile,
-                tree: tree_at(tile).filter(|_| sits_on_top),
+            // На крыше сидят рядком, остальные — через клетку.
+            let gap = if kind == AnimalKind::Pigeon { 1 } else { 2 };
+            let taken = near.into_iter().step_by(gap).take(count as usize);
+            let flock = hash(self.seed, salt + 2, self.coord);
+            let roost_at = |tile: IVec2| {
+                let mut roosts = spots.roosts.iter();
+                roosts.find(|roost| tile_at(roost.place) == tile)
+            };
+            let lawn = match kind {
+                AnimalKind::Pigeon => {
+                    roost_at(first).and_then(|roost| ramon::haunts::lawn_near(roost.place))
+                }
+                _ => None,
+            };
+            animals.extend(taken.map(|tile| {
+                let mut dweller = Dweller::new(kind, tile);
+                match kind {
+                    AnimalKind::Crow | AnimalKind::Magpie => dweller.tree = tree_at(tile),
+                    AnimalKind::Squirrel => dweller.tree = spots.tree_near(tile),
+                    AnimalKind::Bee | AnimalKind::Butterfly => {
+                        dweller.blooms = spots.blooms_near(tile);
+                    }
+                    AnimalKind::Pigeon => {
+                        dweller.roost = roost_at(tile).map(|roost| Roost {
+                            lawn,
+                            flock,
+                            ..*roost
+                        });
+                    }
+                    AnimalKind::Dragonfly => {
+                        let pool = spots.pools.iter().find(|(pool, _)| *pool == tile);
+                        dweller.thirst = pool.map_or(0.0, |(_, need)| *need);
+                    }
+                    _ => {}
+                }
+                dweller
             }));
         }
         animals
+    }
+
+    /// Тайлы, на которых виду хорошо и есть место.
+    fn homes(
+        &self,
+        species: &AnimalSpecies,
+        area: &Area,
+        spots: &Spots,
+        others: &[Dweller],
+    ) -> Vec<IVec2> {
+        let blooms: HashSet<_> = spots
+            .blooms
+            .iter()
+            .map(|bloom| tile_at(bloom.place))
+            .collect();
+        // На одном дереве — один житель.
+        let is_empty = |tile: IVec2| others.iter().all(|other| other.tile != tile);
+        let has_room = |tile: IVec2| {
+            let is_open = area.cell(tile).object.is_none() && !area.has_item(tile);
+            match species.kind {
+                AnimalKind::Woodpecker | AnimalKind::Owl => {
+                    spots.trunks.contains(&tile) && is_empty(tile)
+                }
+                AnimalKind::Crow | AnimalKind::Magpie => {
+                    spots.tops.iter().any(|(top, _)| *top == tile) && is_empty(tile)
+                }
+                AnimalKind::Bee => is_open && blooms.contains(&tile),
+                _ => is_open,
+            }
+        };
+        let suits = |(tile, place): &&(IVec2, Habitat)| {
+            species.niche.suits(place) >= GOOD_HOME && has_room(*tile)
+        };
+        let homes = self.places.iter().filter(suits);
+        homes.map(|(tile, _)| *tile).collect()
     }
 }
 
@@ -813,6 +1000,7 @@ mod tests {
     fn ferns_and_foxes_like_shade_and_butterflies_live_everywhere() {
         let glade = Habitat {
             ground: Ground::Flowers,
+            zone: Zone::Wild,
             moisture: 0.3,
             warmth: 0.6,
             canopy: 0.0,
@@ -855,12 +1043,21 @@ mod tests {
                 let coord = middle + IVec2::new(x, y);
                 let area = Area::around(coord, &map, &generator);
                 for life in view::ChunkLife::new(coord, &area, &generator).animals {
+                    use AnimalKind::*;
                     kinds.push(life.kind);
-                    let is_bird = matches!(life.kind, AnimalKind::Crow | AnimalKind::Magpie);
-                    assert_eq!(life.tree.is_some(), is_bird, "{life:?}");
-                    if matches!(life.kind, AnimalKind::Fox | AnimalKind::Hedgehog) {
-                        assert!(canopy(life.tile, &area) > 0.3, "{life:?}");
-                    }
+                    let sits = matches!(life.kind, Crow | Magpie);
+                    assert!(!sits || life.tree.is_some(), "{life:?}");
+                    assert_eq!(life.roost.is_some(), life.kind == Pigeon, "{life:?}");
+                    let zone = ramon::haunts::zone(doorstep(life.tile));
+                    let has_trees = canopy(life.tile, &area) > 0.1;
+                    let is_right = match life.kind {
+                        Fox | Hedgehog | Squirrel | Robin => GROVES.contains(&zone) && has_trees,
+                        Hare => zone == Zone::Wild && has_trees,
+                        // Голуби на крышах, вороны на деревьях.
+                        Pigeon | Crow | Magpie => true,
+                        _ => zone != Zone::Street,
+                    };
+                    assert!(is_right, "{zone:?}: {life:?}");
                 }
             }
             kinds
@@ -894,6 +1091,10 @@ mod tests {
         ] {
             assert!(count(kind) > 0, "{kind:?}");
         }
-        assert!(count(AnimalKind::Fox) * 20 < chunks);
+        assert_eq!(count(AnimalKind::Fox), 6);
+        // Встретить кого-то — событие: меньше одного жителя на чанк, а стрекоз и мух совсем мало.
+        assert!(met.values().sum::<usize>() < chunks);
+        assert!(count(AnimalKind::Dragonfly) * 20 < chunks);
+        assert!(count(AnimalKind::Fly) * 10 < chunks);
     }
 }

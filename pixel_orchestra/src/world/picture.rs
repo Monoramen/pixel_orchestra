@@ -295,8 +295,13 @@ fn draw_glade(
         life.forget(|tile| map.is_felled(tile));
         for dweller in life.animals {
             let kind = dweller.kind;
-            let animal = wildlife::settle(&dweller, generator.is_ramon());
-            if !animal.is_out(sky.lying(), sky.foliage().flowers()) {
+            let mut animal = wildlife::settle(&dweller, generator.is_ramon());
+            if animal.has_flowers() {
+                // Пчёлы успевают долететь до цветов.
+                let far = Vec2::splat(1e6);
+                (0..300).for_each(|_| animal.advance(1.0 / 60.0, far, 0.0, |_| true));
+            }
+            if !animal.is_out(&wildlife::outdoors(sky)) {
                 continue;
             }
             let middle = wildlife::middle(&animal).truncate();
@@ -633,6 +638,8 @@ fn save_ramon_pictures() {
         ("palace", 136, 700),
         ("terrace", 136, 1080),
         ("grotto", 136, 1250),
+        ("terrace-west", -40, 885),
+        ("stair-east", 256, 1215),
         ("long-stairs", 136, 1480),
         ("slope-road", 520, 1230),
         ("services", -400, 470),
@@ -925,6 +932,45 @@ fn save_wildlife() {
         .find(|life| life.kind == AnimalKind::Magpie)
         .unwrap();
     let on_top = bird.tile.as_vec2() * TILE_SIZE + Vec2::Y * 60.0;
+    // Кто поселился недалеко от ворот: голуби на крыше, лиса у норы, стрекоза у лужи.
+    let home = |kind: AnimalKind| {
+        let near = (0..29 * 29).map(|index| start + IVec2::new(index % 29, index / 29) - 14);
+        let mut lives = near.flat_map(|coord| {
+            view::ChunkLife::new(coord, &Area::around(coord, &map, &estate), &estate).animals
+        });
+        let life = lives.find(|life| {
+            // Пчёл лучше видно на клумбе, а не под деревьями.
+            life.kind == kind && (kind != AnimalKind::Bee || life.blooms.len() > 8)
+        });
+        let life = life.unwrap();
+        let up = life.roost.map_or(0.0, |roost| roost.top);
+        life.tile.as_vec2() * TILE_SIZE + Vec2::Y * up
+    };
+    let after_rain = {
+        let mut sky = Sky::settled(Weather::Rain);
+        sky.clear_up(12.0);
+        sky
+    };
+    std::thread::scope(|scope| {
+        for (name, kind) in [
+            ("roof", AnimalKind::Pigeon),
+            ("den", AnimalKind::Fox),
+            ("bees", AnimalKind::Bee),
+            ("puddle", AnimalKind::Dragonfly),
+            ("snails", AnimalKind::Snail),
+        ] {
+            let (home, after_rain, folder) = (&home, &after_rain, &folder);
+            scope.spawn(move || {
+                let sky = match kind {
+                    AnimalKind::Dragonfly | AnimalKind::Snail => after_rain.clone(),
+                    _ => Sky::settled(Weather::Sun),
+                };
+                let middle = home(kind) - Vec2::Y * 24.0;
+                draw_world(&sky, Style::Classic, estate, middle, stand)
+                    .save(&folder.join(format!("home_{name}.ppm")));
+            });
+        }
+    });
     let lawn = super::ramon::on_screen(Vec2::new(136.0, -430.0));
     let forest = Generator::new(42);
     let start = WorldMap::new(forest.start()).start_position();

@@ -262,7 +262,7 @@ pub fn seen(screen: Vec2) -> Seen {
     }
 }
 
-/// Не земля, а стена или край обрыва: туда не ступить.
+/// Не земля, а стена или край обрыва: туда не ступить. У лестниц это решает `steps`.
 pub fn is_edge(middle: Vec2) -> bool {
     const REACH: f32 = 7.0;
     let places = [
@@ -275,12 +275,8 @@ pub fn is_edge(middle: Vec2) -> bool {
     let seen = places.map(|shift| seen(middle + shift));
     let heights = || seen.iter().map(|seen| seen.height);
     let drop = heights().fold(f32::MIN, f32::max) - heights().fold(f32::MAX, f32::min);
-    // Спуск от зрителя на экране сжат: рядом видны далёкие ступени, но обрыва там нет.
-    let is_stair = seen.iter().all(|seen| {
-        stairs::floor(seen.plan).is_some_and(|floor| (floor - seen.height).abs() < 2.0)
-    });
     // Кромка в пару точек герою не помеха.
-    (drop > CLIFF && !is_stair)
+    drop > CLIFF
         || seen
             .iter()
             .any(|seen| seen.wall.is_some_and(|wall| wall.up + wall.down > 6.0))

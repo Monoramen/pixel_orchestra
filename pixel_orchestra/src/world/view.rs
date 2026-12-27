@@ -11,14 +11,14 @@ use bevy_ecs_tilemap::prelude::*;
 
 use super::{
     Area, CHUNK_SIZE, Cell, Chunk, ChunkRoot, Ground, Lands, Object, TILE_SIZE, WorldMap, depth,
-    ecology::{Dweller, Ecology, Spots},
+    ecology::{Bloom, Dweller, Ecology, Spots, doorstep},
     felling::{Shade, Standing},
     generator::Generator,
     noise::{chance, hash, smooth},
-    painted_land,
+    painted_land, ramon,
     stock::Pictures,
     terrain::Terrain,
-    tile_at, wildlife,
+    wildlife,
 };
 use crate::{
     art::{
@@ -97,6 +97,10 @@ impl ChunkLife {
     pub fn forget(&mut self, is_felled: impl Fn(IVec2) -> bool) {
         self.plants.retain(|(tile, _)| !is_felled(*tile));
         self.animals.retain(|life| !is_felled(life.tile));
+        // Белке больше некуда забраться, но сама она никуда не делась.
+        for life in &mut self.animals {
+            life.tree = life.tree.filter(|(tile, _)| !is_felled(*tile));
+        }
     }
 }
 
@@ -154,11 +158,24 @@ pub(super) fn spots(coord: IVec2, area: &Area, plants: &[(IVec2, Plant)]) -> Spo
     // Ель закрыта ветвями до земли, а у больших деревьев дупла и сучья выше, чем сидят птицы.
     let is_open = |plant| !area.is_ramon && !matches!(plant, Plant::Spruce | Plant::SpruceSecond);
     let blooms = if area.is_ramon {
-        let flowers = super::ramon::flowers(coord).into_iter();
+        ramon::haunts::blooms(coord)
+    } else {
+        let cells = area.chunk_at(coord * CHUNK_SIZE).cells();
+        let flowers = cells.filter(|(_, cell)| *cell == Cell::empty(Ground::Flowers));
         flowers
-            .filter(|(_, shrub)| !shrub.is_mushroom())
-            .map(|(place, _)| tile_at(place))
+            .map(|(local, _)| Bloom {
+                place: doorstep(coord * CHUNK_SIZE + local),
+                high: 3.0,
+            })
             .collect()
+    };
+    let (dens, roosts, pools) = if area.is_ramon {
+        use ramon::haunts;
+        (
+            haunts::dens(coord),
+            haunts::roosts(coord),
+            haunts::pools(coord),
+        )
     } else {
         Default::default()
     };
@@ -170,6 +187,9 @@ pub(super) fn spots(coord: IVec2, area: &Area, plants: &[(IVec2, Plant)]) -> Spo
             .collect(),
         tops: tall.copied().collect(),
         blooms,
+        dens,
+        roosts,
+        pools,
     }
 }
 

@@ -2,15 +2,16 @@
 
 mod motion;
 
-pub(super) use motion::Life;
+use motion::Trunk;
+pub(super) use motion::{Life, Outdoors};
 
 use bevy::prelude::*;
 
 use super::{
     Chop, Ground, Ramon, TILE_SIZE, WorldMap, depth,
-    ecology::Dweller,
+    ecology::{self, Dweller, Zone, doorstep},
     noise::hash,
-    tile_at,
+    ramon, tile_at,
     view::{SHADOW_OPACITY, SHADOWS_Z, fade, plant_bottom},
 };
 use crate::{
@@ -49,7 +50,7 @@ struct Animal {
     /// Тень объёмного животного: в прыжке и в полёте она остаётся на земле.
     shadow: Option<Entity>,
     /// Дерево, на верхушке которого оно сидит.
-    tree: Option<Plant>,
+    perch: Option<Plant>,
 }
 
 #[derive(Component)]
@@ -74,27 +75,55 @@ impl Plugin for WildlifePlugin {
 
 /// Животное, которое живёт на этом тайле. Место одно и то же при каждой загрузке чанка.
 pub(super) fn settle(dweller: &Dweller, is_isometric: bool) -> Life {
-    let Dweller { kind, tile, tree } = *dweller;
-    if let Some(tree) = tree {
+    let Dweller { kind, tile, .. } = *dweller;
+    let number = hash(0, 78, tile);
+    if let Some(roost) = dweller.roost {
+        let mut life = Life::new(kind, roost.place, number);
+        life.settle_on(roost);
+        return life;
+    }
+    let trunk = dweller.tree.map(|(tile, plant)| {
         let top = if is_isometric {
-            grand::top(tree)
+            grand::top(plant)
         } else {
-            plants::top(tree)
+            plants::top(plant)
         };
-        let mut life = Life::new(kind, plant_bottom(tile, tree), hash(0, 78, tile));
-        life.top = top.expect("птицы сидят только на высоких деревьях") - CLAWS;
+        Trunk {
+            tile,
+            place: plant_bottom(tile, plant),
+            top: top.expect("на дереве сидят и прячутся, только если оно высокое"),
+        }
+    });
+    if let Some(trunk) = trunk
+        && matches!(kind, AnimalKind::Crow | AnimalKind::Magpie)
+    {
+        let mut life = Life::new(kind, trunk.place, number);
+        life.top = trunk.top - CLAWS;
         return life;
     }
     let corner = tile.as_vec2() * TILE_SIZE;
-    let home = corner
-        + match kind {
-            // Слева от ствола, на половине его высоты.
-            AnimalKind::Woodpecker => Vec2::new(2.0, 4.0),
-            // На суку прямо перед стволом.
-            AnimalKind::Owl => Vec2::new(TILE_SIZE / 2.0, 6.0),
-            _ => Vec2::new(TILE_SIZE / 2.0, 4.0),
-        };
-    Life::new(kind, home, hash(0, 78, tile))
+    let home = match kind {
+        // Слева от ствола, на половине его высоты.
+        AnimalKind::Woodpecker => corner + Vec2::new(2.0, 4.0),
+        // На суку прямо перед стволом.
+        AnimalKind::Owl => corner + Vec2::new(TILE_SIZE / 2.0, 6.0),
+        _ => doorstep(tile),
+    };
+    let mut life = Life::new(kind, home, number);
+    life.trunk = trunk;
+    life.feed_on(dweller.blooms.clone());
+    life.thirst = dweller.thirst;
+    life
+}
+
+/// Что сейчас вокруг животных.
+pub(super) fn outdoors(sky: &Sky) -> Outdoors {
+    Outdoors {
+        snow: sky.lying(),
+        flowers: sky.foliage().flowers(),
+        wet: sky.wet(),
+        rain: sky.air().rain,
+    }
 }
 
 /// Кадры объёмного животного и его тени в листе `GameArt::beasts`.
@@ -131,7 +160,9 @@ pub(super) fn spawn(
 ) {
     for dweller in animals {
         let life = settle(&dweller, is_isometric);
-        let Dweller { kind, tree, .. } = dweller;
+        let kind = life.kind;
+        let perch = dweller.tree.filter(|_| life.sits_on_top());
+        let perch = perch.map(|(_, plant)| plant);
         if let Some([index, shadow]) = beast_frames(&life).filter(|_| is_isometric) {
             let shadow = Sprite {
                 color: Color::WHITE.with_alpha(SHADOW_OPACITY),
@@ -144,7 +175,11 @@ pub(super) fn spawn(
                 ChildOf(root),
                 beast_sprite(art, index),
                 Transform::from_translation(middle(&life)),
-                Animal { life, shadow, tree },
+                Animal {
+                    life,
+                    shadow,
+                    perch,
+                },
             ));
             continue;
         }
@@ -163,7 +198,7 @@ pub(super) fn spawn(
             Animal {
                 life,
                 shadow: None,
-                tree,
+                perch,
             },
         ));
     }
@@ -186,15 +221,24 @@ pub(super) fn floor(life: &Life) -> f32 {
     match life.kind {
         AnimalKind::Woodpecker | AnimalKind::Owl => ground - 8.0,
         AnimalKind::Crow | AnimalKind::Magpie => ground - 2.0,
+        _ if life.climbs() => ground - 2.0,
         _ => ground,
     }
 }
 
-/// Может ли животное стоять в этой точке: утка — только на воде, остальные — только на суше.
-fn is_free(map: &WorldMap, life: &Life, place: Vec2) -> bool {
+/// Может ли животное стоять в этой точке: утка — только на воде, остальные — только на суше
+/// и не на улице, а звери ещё и только среди деревьев.
+fn is_free(map: &WorldMap, is_ramon: bool, kind: AnimalKind, place: Vec2) -> bool {
     let paws = Rect::from_corners(place + PAWS.min, place + PAWS.max);
-    match life.kind {
-        _ if life.flies() => true,
+    let zone = |side: f32| {
+        let place = place + Vec2::X * side;
+        if is_ramon {
+            return ramon::haunts::zone(place);
+        }
+        let cell = map.cell(tile_at(place));
+        cell.map_or(Zone::Street, |cell| Zone::of(cell.ground))
+    };
+    match kind {
         AnimalKind::Duck => [
             paws.min,
             paws.max,
@@ -206,20 +250,22 @@ fn is_free(map: &WorldMap, life: &Life, place: Vec2) -> bool {
             let cell = map.cell(tile_at(corner));
             cell.is_some_and(|cell| cell.ground == Ground::Water)
         }),
-        _ => !map.is_rect_blocked(paws),
+        _ => {
+            let zones = ecology::zones(kind);
+            let sides = [PAWS.min.x, 0.0, PAWS.max.x];
+            !map.is_rect_blocked(paws) && sides.iter().all(|side| zones.contains(&zone(*side)))
+        }
     }
 }
 
-/// Дерево срубили: дятел и сова улетают.
+/// Дерево срубили: птицы улетают, белка спрыгивает.
 fn leave(mut chops: MessageReader<Chop>, mut animals: Query<&mut Animal>) {
     for chop in chops.read() {
         let Chop::Fell { tile, .. } = chop else {
             continue;
         };
         for mut animal in &mut animals {
-            if animal.life.sits_on(*tile) {
-                animal.life.leave();
-            }
+            animal.life.lose_tree(*tile);
         }
     }
 }
@@ -238,30 +284,26 @@ fn live(
     let seconds = time.delta_secs().min(MAX_FRAME_SECONDS);
     let hero = player.pixel_position();
     let dress = Dress::new(sky.lying(), sky.wind().length(), sky.time());
+    let outdoors = outdoors(&sky);
+    let is_ramon = ramon.is_some();
     for (entity, mut animal, mut transform, mut sprite) in &mut animals {
-        let life = &animal.life;
-        // Правила места зависят только от вида, а не от того, где животное сейчас.
-        let rules = life.clone();
-        animal
-            .life
-            .advance(seconds, hero, |place| is_free(&map, &rules, place));
+        let (kind, flies) = (animal.life.kind, animal.life.flies());
+        animal.life.advance(seconds, hero, outdoors.rain, |place| {
+            flies || is_free(&map, is_ramon, kind, place)
+        });
         let life = &animal.life;
         if life.is_gone() {
             commands.entity(entity).despawn();
             continue;
         }
         let mut place = middle(life);
-        if let Some(tree) = animal.tree.filter(|_| !life.is_leaving()) {
+        if let Some(tree) = animal.perch.filter(|_| !life.is_leaving()) {
             // Верхушку качает ветер, и птицу вместе с ней.
-            place.x += dress.sway(tree, life.top, ramon.is_some());
+            place.x += dress.sway(tree, life.top, is_ramon);
         }
         transform.set_if_neq(Transform::from_translation(place));
-        // Кто не зимует, тот прячется, пока лежит снег.
-        let is_out = if life.is_out(sky.lying(), sky.foliage().flowers()) {
-            1.0
-        } else {
-            0.0
-        };
+        // Кто не зимует, тот прячется, пока лежит снег, а кто боится дождя — пока он идёт.
+        let is_out = if life.is_out(&outdoors) { 1.0 } else { 0.0 };
         fade(&mut sprite, is_out, seconds);
         let shadow = animal
             .shadow
@@ -294,11 +336,13 @@ fn show_frame(sprite: &mut Mut<Sprite>, index: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{weather::Weather, world::drawn_map::parse};
+    use crate::{
+        weather::Weather,
+        world::{Area, chunk_of, drawn_map::parse, generator::Generator, view},
+    };
 
     fn on_ground(kind: AnimalKind, tile: IVec2) -> Dweller {
-        let tree = None;
-        Dweller { kind, tile, tree }
+        Dweller::new(kind, tile)
     }
 
     /// Снег лёг: ёж спрятался, лиса осталась.
@@ -339,9 +383,8 @@ mod tests {
     #[test]
     fn duck_stays_on_water_and_hare_on_land() {
         let map = parse(&["~~~", "@.T"]);
-        let (duck, hare) = [AnimalKind::Duck, AnimalKind::Hare]
-            .map(|kind| settle(&on_ground(kind, IVec2::ZERO), false))
-            .into();
+        let (duck, hare) = (AnimalKind::Duck, AnimalKind::Hare);
+        let is_free = |map: &WorldMap, kind: &AnimalKind, place| is_free(map, false, *kind, place);
         let (water, land, tree) = (
             Vec2::new(24.0, 20.0),
             Vec2::new(24.0, 4.0),
@@ -412,5 +455,55 @@ mod tests {
             highest = highest.max(place.translation.y - shadow.y);
         }
         assert!(highest > 3.0, "{highest}");
+    }
+
+    /// Герой гоняет живность усадьбы, но ни на улицу, ни на лужайку никто из зверей не выходит.
+    #[test]
+    fn beasts_of_the_estate_never_step_on_a_street() {
+        let generator = Generator::ramon(1);
+        let mut map = WorldMap::new(generator.start());
+        // Лисы живут только у нор, поэтому смотрим вокруг первой из них и у ворот.
+        let den = (0..900)
+            .map(|index| chunk_of(generator.start()) + IVec2::new(index % 30, index / 30) - 15)
+            .find(|coord| !ramon::haunts::dens(*coord).is_empty())
+            .unwrap();
+        let mut lives = Vec::new();
+        for middle in [den, chunk_of(generator.start())] {
+            let coords: Vec<_> = super::super::around(middle, 3);
+            for coord in &coords {
+                map.insert(*coord, generator.chunk(*coord));
+            }
+            for coord in super::super::around(middle, 2) {
+                let area = Area::around(coord, &map, &generator);
+                let life = view::ChunkLife::new(coord, &area, &generator);
+                lives.extend(life.animals.iter().map(|dweller| settle(dweller, true)));
+            }
+        }
+        lives.retain(|life| !life.flies() && !life.sits_on_top());
+        assert!(lives.iter().any(|life| life.kind == AnimalKind::Fox));
+        assert!(lives.len() > 5, "{}", lives.len());
+        for mut life in lives {
+            let kind = life.kind;
+            let mut hero = life.place + Vec2::new(60.0, 20.0);
+            for frame in 0..60 * 30 {
+                // Треть времени герой далеко, остальное — догоняет.
+                if frame % 900 < 300 {
+                    hero = life.place + Vec2::splat(400.0);
+                } else {
+                    let way = life.place - hero;
+                    hero = hero.lerp(life.place, if way.length() > 200.0 { 0.5 } else { 0.0 });
+                    hero += way.normalize_or_zero() * 1.4;
+                }
+                life.advance(1.0 / 60.0, hero, 0.0, |place| {
+                    is_free(&map, true, kind, place)
+                });
+                let is_up = life.height() > 6.0;
+                if frame % 15 == 0 && !is_up && !life.climbs() {
+                    let zone = ramon::haunts::zone(life.place);
+                    // У самого ствола белка стоит на занятом тайле, но и он не на улице.
+                    assert!(ecology::zones(kind).contains(&zone), "{kind:?}: {zone:?}");
+                }
+            }
+        }
     }
 }
