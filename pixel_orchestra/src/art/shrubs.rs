@@ -4,7 +4,8 @@
 use bevy::math::{IVec2, Vec2};
 
 use super::{
-    foliage::{Crown, Foliage, Shed, speck},
+    flora::{BROWN_CAP, RED_CAP, mushrooms},
+    foliage::{Crown, Foliage, Leaves, Shed, speck},
     grand::OAK,
     pixels::{PixelSheet, Symbols, build_sheet},
     plants::{Frame, LIGHT, Plant, step},
@@ -13,7 +14,7 @@ use crate::world::noise::chance;
 
 /// Сторона кадра в пикселях. Куст стоит на нижнем крае посередине.
 pub const SHRUB_SIZE: usize = 48;
-pub const SHRUB_COLUMNS: usize = 10;
+pub const SHRUB_COLUMNS: usize = 12;
 
 /// Место кадра в листе. Порядок совпадает с порядком в `sheet`, тени в конце.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +30,9 @@ pub enum Shrub {
     GoldFlowers,
     /// Ромашки на газоне.
     Daisies,
+    /// Грибы под деревьями.
+    Toadstools,
+    BrownMushrooms,
     WideShadow,
     SmallShadow,
 }
@@ -62,6 +66,15 @@ impl Shrub {
         }
     }
 
+    /// Мелочь ниже травинок: тени от неё не видно.
+    pub fn is_low(self) -> bool {
+        matches!(self, Self::Daisies) || self.is_mushroom()
+    }
+
+    pub fn is_mushroom(self) -> bool {
+        matches!(self, Self::Toadstools | Self::BrownMushrooms)
+    }
+
     pub fn shadow(self) -> Self {
         match self {
             Self::Round | Self::Broad | Self::Ember | Self::Snowball => Self::WideShadow,
@@ -69,8 +82,9 @@ impl Shrub {
         }
     }
 
-    pub fn is_shadow(index: usize) -> bool {
-        index >= Self::WideShadow.index()
+    /// Грибы и тени ни ветер, ни снег не трогают.
+    pub fn is_still(index: usize) -> bool {
+        index >= Self::Toadstools.index()
     }
 }
 
@@ -100,6 +114,13 @@ pub fn sheet_in(foliage: Foliage) -> PixelSheet {
         autumn,
         leaves: foliage.leaves(LATE),
     };
+    let leaves = foliage.leaves(0.0);
+    let family = |cap, spotted| match ((1.0 - leaves.rotten) * 3.0).ceil() as usize {
+        0 => Frame::sized(SHRUB_SIZE).0,
+        count => mushrooms(cap, spotted, count),
+    };
+    // Клумба увядает целиком, и тень уходит вместе с ней.
+    let small = Vec2::new(8.0, 3.0) * (1.0 - leaves.fallen);
     let frames: [Symbols; SHRUB_COLUMNS] = [
         bush(31, Vec2::new(13.0, 11.0), None, &crown(&YELLOW)),
         bush(32, Vec2::new(16.0, 11.5), None, &crown(&RUST)),
@@ -115,12 +136,14 @@ pub fn sheet_in(foliage: Foliage) -> PixelSheet {
             Some(['l', 'w', 'w']),
             &crown(&CRIMSON),
         ),
-        flowers(41, ['a', 'w', 'Y']),
-        flowers(42, ['P', 'p', 's']),
-        flowers(43, ['&', 'Y', 's']),
-        daisies(44),
+        flowers(41, ['a', 'w', 'Y'], leaves),
+        flowers(42, ['P', 'p', 's'], leaves),
+        flowers(43, ['&', 'Y', 's'], leaves),
+        daisies(44, leaves),
+        family(RED_CAP, true),
+        family(BROWN_CAP, false),
         shadow(Vec2::new(17.0, 6.0), 6.0),
-        shadow(Vec2::new(8.0, 3.0), 3.0),
+        shadow(small, 3.0),
     ];
     build_sheet(&frames, SHRUB_COLUMNS)
 }
@@ -214,7 +237,13 @@ impl Frame {
 }
 
 /// Пышный кустик цветов: листья розеткой, над ними соцветия.
-fn flowers(seed: u32, bloom: [char; 3]) -> Symbols {
+/// Сначала пропадают соцветия, потом желтеют и исчезают листья.
+fn flowers(seed: u32, bloom: [char; 3], leaves: Leaves) -> Symbols {
+    let crown = Crown {
+        summer: &OAK,
+        autumn: &YELLOW,
+        leaves,
+    };
     let mut frame = Frame::sized(SHRUB_SIZE);
     let base = Vec2::new(MIDDLE, FLOOR - 4.0);
     let random = |salt, index| chance(seed, salt, IVec2::new(index, 1));
@@ -229,7 +258,7 @@ fn flowers(seed: u32, bloom: [char; 3]) -> Symbols {
             at,
             3.2 + luck * 0.8,
             1.7 + luck - x as f32 / 9.0,
-            &Crown::evergreen(&OAK),
+            &crown,
         );
     }
     for (index, (x, up)) in [
@@ -245,6 +274,9 @@ fn flowers(seed: u32, bloom: [char; 3]) -> Symbols {
     .into_iter()
     .enumerate()
     {
+        if !leaves.blooms(random(119, index as i32)) {
+            continue;
+        }
         let at = base.as_ivec2() + IVec2::new(x, -up);
         frame.blossom(at + IVec2::Y, ['T', 'T', 'T'], true);
         frame.blossom(at, bloom, true);
@@ -256,15 +288,19 @@ fn flowers(seed: u32, bloom: [char; 3]) -> Symbols {
             frame.put(at.x - 1, at.y + 1, bloom[0]);
         }
     }
-    frame.outlined('z')
+    let none = || Frame::sized(SHRUB_SIZE);
+    frame.finished(seed, none(), &none(), &crown)
 }
 
 /// Несколько ромашек в траве: низкие, без контура, чтобы газон не рябил.
-fn daisies(seed: u32) -> Symbols {
+fn daisies(seed: u32, leaves: Leaves) -> Symbols {
     let mut frame = Frame::sized(SHRUB_SIZE);
     let base = IVec2::new(MIDDLE as i32, FLOOR as i32);
     for index in 0..16 {
         let random = |salt| chance(seed, salt, IVec2::new(index, 2));
+        if !leaves.holds(random(120)) {
+            continue;
+        }
         let x = (random(90) * 17.0) as i32 - 8;
         let y = (random(91) * 7.0) as i32 - 5;
         let high = 2 + (random(92) * 3.0) as i32;
@@ -280,7 +316,9 @@ fn daisies(seed: u32) -> Symbols {
         (-2, 2, false),
         (7, 7, false),
     ] {
-        frame.blossom(base + IVec2::new(x, -up), ['a', 'w', 'y'], is_open);
+        if leaves.blooms(chance(seed, 119, IVec2::new(x, up))) {
+            frame.blossom(base + IVec2::new(x, -up), ['a', 'w', 'y'], is_open);
+        }
     }
     frame.0
 }
@@ -288,7 +326,9 @@ fn daisies(seed: u32) -> Symbols {
 fn shadow(size: Vec2, right: f32) -> Symbols {
     let mut frame = Frame::sized(SHRUB_SIZE);
     let center = Vec2::new(MIDDLE + right, FLOOR - size.y * 0.55);
-    frame.ellipse(center, size, |_| 'z');
+    if size.min_element() > 0.3 {
+        frame.ellipse(center, size, |_| 'z');
+    }
     frame.0
 }
 

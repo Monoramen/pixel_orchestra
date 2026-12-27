@@ -1,5 +1,5 @@
 //! Как постройки меняются с погодой и временем года: снег на всём, что смотрит вверх,
-//! а стриженые липы и изгородь желтеют и облетают. Без ECS, кроме системы в конце.
+//! стриженые липы и изгородь желтеют и облетают, а круглая клумба отцветает. Без ECS, кроме системы в конце.
 
 use std::sync::LazyLock;
 
@@ -67,17 +67,29 @@ pub(super) struct Leaves {
     dots: Vec<Leaf>,
     /// Что видно там, где листьев нет.
     under: Vec<[u8; 4]>,
-    /// Изгородь остаётся плотной и голой.
-    is_hedge: bool,
+    kind: Kind,
+    /// Куда ложится снег, когда листьев нет. Есть только у клумбы.
+    ups: Vec<Up>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Linden,
+    /// Остаётся плотной и голой.
+    Hedge,
+    /// Сначала теряет цветы, потом листья, и видна земля. Ступень света у цветка — `BLOOM`.
+    Bed,
+}
+
+const BLOOM: u8 = 9;
+
 impl Leaves {
-    /// Листва есть только у стриженых лип и у изгороди.
+    /// Листва есть только у стриженых лип, у изгороди и у клумбы.
     pub fn new(building: Building, drawn: &Drawn) -> Option<Self> {
         let is_hedge = match building {
             Building::Hedge => true,
             Building::ClippedLinden => false,
-            _ => return None,
+            _ => return Self::bed(building, drawn),
         };
         let color = |symbol| palette::rgba(symbol).expect("цвет есть в палитре");
         let sheet = drawn.sheet.rgba.chunks_exact(4);
@@ -121,8 +133,65 @@ impl Leaves {
         Some(Self {
             dots,
             under,
-            is_hedge,
+            kind: if is_hedge { Kind::Hedge } else { Kind::Linden },
+            ups: Vec::new(),
         })
+    }
+
+    /// Цветы и их листья — это всё, чем клумба отличается от пустой чаши.
+    fn bed(building: Building, drawn: &Drawn) -> Option<Self> {
+        let empty = building.without_flowers()?.draw_deep();
+        let (width, height) = (drawn.sheet.width as i32, drawn.sheet.height as i32);
+        let (wide, high) = (empty.sheet.width as i32, empty.sheet.height as i32);
+        let shift = drawn.low - empty.low;
+        let below = |index: usize| {
+            let index = index as i32;
+            let up = height - 1 - index / width;
+            let at = IVec2::new(index % width, up) + shift;
+            let is_inside = at.cmpge(IVec2::ZERO).all() && at.x < wide && at.y < high;
+            is_inside.then(|| ((high - 1 - at.y) * wide + at.x) as usize)
+        };
+        let count = drawn.colors.len();
+        let under: Vec<[u8; 4]> = (0..count)
+            .map(|index| {
+                below(index).map_or([0; 4], |place| {
+                    let dot = &empty.sheet.rgba[place * 4..place * 4 + 4];
+                    [dot[0], dot[1], dot[2], dot[3]]
+                })
+            })
+            .collect();
+        let sheet = drawn.sheet.rgba.chunks_exact(4);
+        let dots = sheet
+            .zip(&under)
+            .zip(&drawn.colors)
+            .map(|((shown, under), symbol)| {
+                let is_leaf = "fgGz".contains(*symbol);
+                (shown != under).then_some(Some(if is_leaf { 0 } else { BLOOM }))
+            })
+            .collect();
+        Some(Self {
+            dots,
+            under,
+            kind: Kind::Bed,
+            ups: (0..count)
+                .map(|index| below(index).map_or(Up::No, |place| empty.ups[place]))
+                .collect(),
+        })
+    }
+
+    /// Цвет точки клумбы: отцветшие головки зеленеют, потом всё желтеет и пропадает.
+    fn bed_color(&self, index: usize, at: IVec2, foliage: Foliage, old: [u8; 4]) -> [u8; 4] {
+        let now = foliage.leaves(0.0);
+        let luck = speck(4, at);
+        let is_bloom = self.dots[index] == Some(Some(BLOOM));
+        let symbol = match () {
+            () if !now.holds(luck) => return self.under[index],
+            () if luck < now.turned && is_bloom => '}',
+            () if luck < now.turned => ']',
+            () if is_bloom && !now.blooms(luck) => 'g',
+            () => return old,
+        };
+        palette::rgba(symbol).unwrap_or(old)
     }
 
     /// Цвет точки листвы в этот день.
@@ -134,9 +203,13 @@ impl Leaves {
         let Some(leaf) = self.dots[index] else {
             return old;
         };
+        if self.kind == Kind::Bed {
+            return self.bed_color(index, at, foliage, old);
+        }
+        let is_hedge = self.kind == Kind::Hedge;
         let now = foliage.leaves(LINDEN_LATE);
         let luck = speck(3, at);
-        let fallen = if self.is_hedge {
+        let fallen = if is_hedge {
             now.fallen * HEDGE_KEEPS
         } else {
             now.fallen
@@ -149,7 +222,7 @@ impl Leaves {
             Some(tone) if is_turned => RAMPS[1][usize::from(tone)],
             Some(tone) if now.fresh > 0.4 => RAMPS[0][usize::from(tone + 1).min(5)],
             // Вокруг редких листьев контура нет.
-            None if !self.is_hedge && luck < fallen * 2.0 => self.under[index],
+            None if !is_hedge && luck < fallen * 2.0 => self.under[index],
             _ => old,
         }
     }
@@ -196,7 +269,10 @@ impl Picture {
         };
         let is_bare = |x: usize, y: usize| {
             let index = y * self.sheet.width + x;
-            let leaves = self.leaves.as_ref().filter(|leaves| !leaves.is_hedge);
+            let leaves = self
+                .leaves
+                .as_ref()
+                .filter(|leaves| leaves.kind == Kind::Linden);
             leaves.is_some_and(|leaves| leaves.dots[index].is_some() || leaves.under[index][3] > 0)
                 && look.foliage.leaves(LINDEN_LATE).fallen > 0.5
         };
@@ -211,7 +287,7 @@ impl Picture {
                     let lucky = chance(0, 131, at) < lying * 0.8;
                     (is_top && lucky).then(|| weather::drift(at).1)
                 } else {
-                    self.snow_at(x, y, at, lying)
+                    self.snow_at(x, y, at, look)
                 };
                 color = covered.unwrap_or(color);
             }
@@ -220,8 +296,14 @@ impl Picture {
         sheet
     }
 
-    fn snow_at(&self, x: usize, y: usize, at: IVec2, lying: f32) -> Option<[u8; 4]> {
-        let up = |x: usize, y: usize| self.ups[y * self.sheet.width + x];
+    fn snow_at(&self, x: usize, y: usize, at: IVec2, look: Look) -> Option<[u8; 4]> {
+        let lying = f32::from(look.snow) / SNOW_STEPS;
+        let bed = self
+            .leaves
+            .as_ref()
+            .filter(|leaves| leaves.kind == Kind::Bed && look.foliage.leaves(0.0).fallen > 0.5);
+        let ups = bed.map_or(&self.ups, |bed| &bed.ups);
+        let up = |x: usize, y: usize| ups[y * self.sheet.width + x];
         let (deep, color) = snow(up(x, y), at)?;
         if deep >= lying {
             return None;
@@ -297,6 +379,18 @@ mod tests {
         assert_eq!(count(Building::Hedge, 2.5), count(Building::Hedge, 0.5));
         let hedge = |moment| whole(Building::Hedge, moment, 0.0).rgba;
         assert!(hedge(2.5) != hedge(0.5));
+    }
+
+    #[test]
+    fn round_bed_fades_by_autumn_and_is_bare_in_winter() {
+        let bright = |moment| {
+            let sheet = whole(Building::Fountain, moment, 0.0);
+            let red = palette::rgba('r').unwrap();
+            sheet.rgba.chunks(4).filter(|dot| **dot == red).count()
+        };
+        assert!(bright(0.5) > 0);
+        assert_eq!((bright(1.05), bright(2.5)), (0, 0));
+        assert_eq!(bright(3.98), bright(0.5));
     }
 
     #[test]

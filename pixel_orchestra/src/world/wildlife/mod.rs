@@ -257,7 +257,11 @@ fn live(
         }
         transform.set_if_neq(Transform::from_translation(place));
         // Кто не зимует, тот прячется, пока лежит снег.
-        let is_out = if life.is_out(sky.lying()) { 1.0 } else { 0.0 };
+        let is_out = if life.is_out(sky.lying(), sky.foliage().flowers()) {
+            1.0
+        } else {
+            0.0
+        };
         fade(&mut sprite, is_out, seconds);
         let shadow = animal
             .shadow

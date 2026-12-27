@@ -35,6 +35,23 @@ impl Body {
     }
 }
 
+impl Body {
+    /// Та же постройка без цветов или `None`, если их в ней нет.
+    pub fn without_flowers(&'static self) -> Option<Model> {
+        let Self::Parts(parts) = self else {
+            return None;
+        };
+        let is_flower = |part: &Part| matches!(part, Part::Flowers { .. });
+        parts.iter().any(is_flower).then(|| {
+            let mut model = Model::default();
+            for part in parts.iter().filter(|part| !is_flower(part)) {
+                part.build(&mut model, Turn::South);
+            }
+            model
+        })
+    }
+}
+
 fn assembled(parts: &'static [Part], turn: Turn) -> Model {
     let mut model = Model::default();
     for part in parts {

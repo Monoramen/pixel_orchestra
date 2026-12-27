@@ -295,7 +295,7 @@ fn draw_glade(
         for dweller in life.animals {
             let kind = dweller.kind;
             let animal = wildlife::settle(&dweller, generator.is_ramon());
-            if !animal.is_out(sky.lying()) {
+            if !animal.is_out(sky.lying(), sky.foliage().flowers()) {
                 continue;
             }
             let middle = wildlife::middle(&animal).truncate();
@@ -326,7 +326,7 @@ fn draw_glade(
             lights.extend(super::ramon::lamps(coord).map(|place| Glow::LAMP.shine(place)));
             for (bottom, shrub) in super::ramon::flowers(coord) {
                 let corner = shrub_corner(bottom);
-                if shrub != Shrub::Daisies {
+                if !shrub.is_low() {
                     flat_shadows.push((&shrubs, SHRUB_SIZE, shrub.shadow().index(), corner));
                 }
                 let floor = bottom.y + view::SHRUB_DEPTH;
@@ -691,8 +691,10 @@ fn save_ramon_pictures() {
 fn save_season_pictures() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/seasons");
     std::fs::create_dir_all(&folder).unwrap();
+    let ring = super::ramon::ring();
     let days = [
         ("1-summer", 0.5, Weather::Sun),
+        ("1-wilting", 0.86, Weather::Sun),
         ("2-turning", 1.3, Weather::Sun),
         ("3-falling", 1.65, Weather::Sun),
         ("3-windy", 1.65, Weather::Wind),
@@ -712,6 +714,7 @@ fn save_season_pictures() {
                     ("alley", 136, -640),
                     ("palace", 136, 700),
                     ("gate", 136, 30),
+                    ("ring", ring.x, ring.y),
                 ] {
                     let middle = super::ramon::on_screen(Vec2::new(x as f32, y as f32));
                     draw_world(&sky, Style::Classic, Generator::ramon(42), middle, stand)

@@ -14,8 +14,8 @@ use crate::world::noise::chance;
 
 /// Сколько разных картинок листвы приходится на одно время года.
 const STEPS: f32 = 32.0;
-/// Всё лето и почти вся зима выглядят одинаково: в это время листы перерисовывать незачем.
-const TURNING: f32 = 0.9;
+/// Начало лета и почти вся зима выглядят одинаково: в это время листы перерисовывать незачем.
+const TURNING: f32 = 0.7;
 const BARE: f32 = 2.2;
 const BUDDING: f32 = 2.9;
 const YEAR: f32 = 4.0;
@@ -36,6 +36,11 @@ impl Foliage {
         Self((moment * STEPS).round() as u16 % (YEAR * STEPS) as u16)
     }
 
+    /// Какая доля цветов раскрыта: к осени они отцветают, к лету распускаются снова.
+    pub fn flowers(self) -> f32 {
+        1.0 - self.leaves(0.0).wilted
+    }
+
     /// Листва растения, которое желтеет позже других на `late` долю времени года.
     pub fn leaves(self, late: f32) -> Leaves {
         let moment = f32::from(self.0) / STEPS;
@@ -49,6 +54,8 @@ impl Foliage {
                 litter: fallen,
                 fresh: 0.0,
                 berries: turned,
+                wilted: part(TURNING, 1.0),
+                rotten: part(1.45, 1.95),
             }
         } else {
             Leaves {
@@ -57,6 +64,8 @@ impl Foliage {
                 litter: 1.0 - part(BUDDING, 3.5),
                 fresh: 1.0 - part(3.5, YEAR),
                 berries: 1.0 - part(BUDDING, 3.1),
+                wilted: 1.0 - part(3.4, 3.95),
+                rotten: 1.0 - part(3.6, 3.95),
             }
         }
     }
@@ -89,6 +98,10 @@ pub struct Leaves {
     pub fresh: f32,
     /// Сколько ягод созрело. На голых ветвях они висят до весны.
     pub berries: f32,
+    /// Какая доля цветов отцвела. Растения отцветают все вместе, что бы ни стало с листьями.
+    pub wilted: f32,
+    /// Какой доли грибов уже нет: последние пропадают перед морозами.
+    pub rotten: f32,
 }
 
 impl Leaves {
@@ -102,9 +115,9 @@ impl Leaves {
         self.turned > 0.0 && self.fallen > 0.0 && self.fallen < 1.0
     }
 
-    /// Цветы на ветвях бывают только летом.
+    /// Раскрыт ли цветок.
     pub fn blooms(self, luck: f32) -> bool {
-        self.fallen == 0.0 && luck >= (self.turned * 3.0).max(self.fresh)
+        luck >= self.wilted
     }
 }
 
@@ -265,6 +278,15 @@ mod tests {
         assert_eq!(share(2.5), 0, "зимой ветви голые");
         assert!(share(3.2) > 0 && share(3.7) == 100, "весной распускаются");
         assert_eq!(Foliage::at(2.3), Foliage::at(2.8), "зимой лист не меняется");
+    }
+
+    #[test]
+    fn flowers_are_gone_by_autumn_and_mushrooms_by_winter() {
+        let flowers = |moment| Foliage::at(moment).flowers();
+        assert_eq!([0.5, 1.0, 2.5, 3.2].map(flowers), [1.0, 0.0, 0.0, 0.0]);
+        assert!(flowers(0.85) < 1.0 && flowers(3.7) > 0.0);
+        let rotten = |moment| Foliage::at(moment).leaves(0.0).rotten;
+        assert_eq!([0.5, 1.3, 2.0, 2.5].map(rotten), [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]

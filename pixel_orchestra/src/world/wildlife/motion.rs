@@ -169,9 +169,12 @@ impl Life {
     }
 
     /// Показывается ли животное, если снега лежит `snow`. Зимой остаются только лисы,
-    /// а остальные прячутся не все сразу.
-    pub fn is_out(&self, snow: f32) -> bool {
+    /// а остальные прячутся не все сразу. Пчёлы пропадают вместе с цветами: их раскрыто `flowers`.
+    pub fn is_out(&self, snow: f32, flowers: f32) -> bool {
         let patience = chance(self.number, 76, IVec2::new(-1, 0));
+        if self.kind == AnimalKind::Bee && flowers <= patience * 0.9 {
+            return false;
+        }
         self.kind == AnimalKind::Fox || snow < 0.05 + 0.3 * patience
     }
 
@@ -423,8 +426,9 @@ mod tests {
         for kind in ALL {
             for number in 0..20 {
                 let life = Life::new(kind, Vec2::ZERO, number);
-                assert!(life.is_out(0.0), "{kind:?}");
-                assert_eq!(life.is_out(1.0), kind == AnimalKind::Fox, "{kind:?}");
+                assert!(life.is_out(0.0, 1.0), "{kind:?}");
+                assert_eq!(life.is_out(0.0, 0.0), kind != AnimalKind::Bee, "{kind:?}");
+                assert_eq!(life.is_out(1.0, 1.0), kind == AnimalKind::Fox, "{kind:?}");
             }
         }
     }

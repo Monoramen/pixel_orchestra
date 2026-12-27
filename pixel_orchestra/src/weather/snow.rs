@@ -258,14 +258,7 @@ impl Dress {
     /// То же для кустов и цветов изометрии.
     pub fn draw_shrubs(&self, base: &[u8]) -> Vec<u8> {
         let is_bare = |index| shrubs::is_bare(index, self.foliage);
-        self.draw_frames(
-            base,
-            SHRUB_SIZE,
-            SHRUB_COLUMNS,
-            1,
-            Shrub::is_shadow,
-            is_bare,
-        )
+        self.draw_frames(base, SHRUB_SIZE, SHRUB_COLUMNS, 1, Shrub::is_still, is_bare)
     }
 
     /// `is_shadow` отвечает, тень ли в этой колонке: её ни снег, ни ветер не трогают.
@@ -458,7 +451,7 @@ mod tests {
             let changed = dots.filter(|(place, (old, new))| {
                 place % (SHRUB_SIZE * SHRUB_COLUMNS) / SHRUB_SIZE == index && old != new
             });
-            assert_eq!(changed.count() == 0, Shrub::is_shadow(index), "{index}");
+            assert_eq!(changed.count() == 0, Shrub::is_still(index), "{index}");
         }
     }
 
