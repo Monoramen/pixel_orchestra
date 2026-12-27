@@ -4,7 +4,10 @@ use bevy::math::{IVec2, Vec2, Vec3};
 
 use super::{Foley, LOUD, Nature, Place, branches::Snap, leaves::Shower};
 use crate::{
-    art::plants::{Plant, Wood},
+    art::{
+        foliage::{Foliage, shed},
+        plants::{Plant, Wood},
+    },
     world::{Chop, FALL_SECONDS, chunk_of, plant_bottom, tilt, tilt_speed},
 };
 
@@ -53,6 +56,25 @@ fn leaf_colors(plant: Plant) -> &'static [char] {
     }
 }
 
+/// Какие листья сейчас на растении и какая их доля ещё держится.
+fn leaves_now(plant: Plant, foliage: Foliage) -> (&'static [char], f32) {
+    let Some(shed) = shed(plant) else {
+        return (leaf_colors(plant), 1.0);
+    };
+    let leaves = foliage.leaves(shed.late);
+    let colors = if leaves.turned > 0.5 {
+        &shed.colors[1..]
+    } else {
+        leaf_colors(plant)
+    };
+    (colors, 1.0 - leaves.fallen)
+}
+
+/// Кончик обломанной ветки: на голой листьев нет, только кора.
+fn tips(colors: &'static [char], held: f32) -> &'static [char] {
+    if held > 0.3 { colors } else { &['b'] }
+}
+
 /// Половина ширины и высоты спила. От куста остаются только прутики.
 pub fn stump(wood: Wood) -> Option<Vec2> {
     match wood {
@@ -83,7 +105,7 @@ impl Nature {
         let scale = place.tree_scale(tile, wood);
         let (height, count) = foliage(wood);
         let (height, count) = (height * scale, (count as f32 * scale) as usize);
-        let (colors, home) = (leaf_colors(plant), chunk_of(tile));
+        let ((colors, held), home) = (leaves_now(plant, self.foliage), chunk_of(tile));
         let away = (foot - hero).normalize_or(Vec2::Y);
         let done = self.blows.entry(tile).or_default();
         *done += 1;
@@ -100,7 +122,7 @@ impl Nature {
             spread: Vec2::new(height * 0.5 + 3.0, 4.0),
             height,
             push: (away * 35.0).extend(if is_cleared { 45.0 } else { 10.0 }),
-            count: if is_cleared { count } else { 4 },
+            count: (if is_cleared { count } else { 4 } as f32 * held).round() as usize,
             colors,
             home,
         };
@@ -110,7 +132,7 @@ impl Nature {
             push: (away * 25.0).extend(if is_bush { 75.0 } else { 20.0 }),
             length: if wood == Wood::Tall { 7.0 } else { 5.0 },
             count: if is_cleared { 4 } else { 1 },
-            leaves: colors,
+            leaves: tips(colors, held),
             home,
         };
         self.branches.snap(&snap, &mut self.dice);
@@ -151,8 +173,12 @@ impl Nature {
             };
             fall.age += seconds;
             let (height, count) = foliage(wood);
-            let (height, count) = (height * fall.scale, (count as f32 * fall.scale) as usize);
-            let (tile, colors) = (fall.tile, leaf_colors(fall.plant));
+            let (colors, held) = leaves_now(fall.plant, self.foliage);
+            let (height, count) = (
+                height * fall.scale,
+                (count as f32 * fall.scale * held) as usize,
+            );
+            let tile = fall.tile;
             let home = chunk_of(tile);
             // Крона идёт по дуге вокруг пня, и всё, что от неё оторвалось, летит по касательной.
             let (across, up) = tilt(fall.age).sin_cos();
@@ -188,7 +214,7 @@ impl Nature {
                     push: Vec3::new(fall.side * kick * 0.5 * part, 0.0, kick * part + 25.0),
                     length: if is_tall { 9.0 } else { 6.0 },
                     count: if is_tall { 3 } else { 1 },
-                    leaves: colors,
+                    leaves: tips(colors, held),
                     home,
                 };
                 self.branches.snap(&snap, &mut self.dice);

@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     art::pixels::PixelSheet,
-    world::iso::{STRIP, to_plan, to_screen},
+    world::iso::{Drawn, STRIP, Up, to_plan, to_screen},
 };
 
 /// Постройка: место юго-западного угла и высота основания.
@@ -92,6 +92,8 @@ pub struct Piece {
     pub corner: IVec2,
     pub floor: f32,
     pub sheet: PixelSheet,
+    /// Куда на этом куске ложится снег.
+    pub ups: Vec<Up>,
 }
 
 struct Pictures {
@@ -106,11 +108,18 @@ static PICTURES: LazyLock<Pictures> = LazyLock::new(|| {
     let mut taken = HashSet::new();
     let mut pieces = Vec::new();
     for (building, at, level) in BUILT {
-        let (sheet, highs, low) = building.model(building.size()).draw_deep();
+        let Drawn {
+            sheet,
+            highs,
+            ups,
+            low,
+            ..
+        } = building.model(building.size()).draw_deep();
         let corner = to_screen(at.as_vec2()).as_ivec2() + IVec2::Y * level + low;
         // Столбец экрана и полоса глубины → точки, сумма глубин.
-        let mut parts: HashMap<(i32, i32), Vec<(IVec2, [u8; 4], f32)>> = HashMap::new();
-        for (index, (color, high)) in sheet.rgba.chunks_exact(4).zip(highs).enumerate() {
+        let mut parts: HashMap<(i32, i32), Vec<(IVec2, [u8; 4], f32, Up)>> = HashMap::new();
+        let dots = sheet.rgba.chunks_exact(4).zip(highs).zip(ups);
+        for (index, ((color, high), up)) in dots.enumerate() {
             if color[3] == 0 {
                 continue;
             }
@@ -133,7 +142,10 @@ static PICTURES: LazyLock<Pictures> = LazyLock::new(|| {
                     pixel.x.div_euclid(STRIP as i32),
                     (depth / BAND).floor() as i32,
                 );
-                parts.entry(key).or_default().push((pixel, color, depth));
+                parts
+                    .entry(key)
+                    .or_default()
+                    .push((pixel, color, depth, up));
                 taken.insert(plan.floor().as_ivec2());
             }
         }
@@ -148,16 +160,19 @@ static PICTURES: LazyLock<Pictures> = LazyLock::new(|| {
                 height: (high - low + 1) as usize,
                 rgba: vec![0; (STRIP as i32 * (high - low + 1) * 4) as usize],
             };
-            for (pixel, color, _) in &dots {
+            let mut ups = vec![Up::No; sheet.width * sheet.height];
+            for (pixel, color, _, up) in &dots {
                 let place = (high - pixel.y) * STRIP as i32 + pixel.x - corner.x;
+                ups[place as usize] = *up;
                 sheet.rgba[place as usize * 4..][..4].copy_from_slice(color);
             }
-            let floor = dots.iter().map(|(.., depth)| depth).sum::<f32>() / dots.len() as f32;
+            let floor = dots.iter().map(|(_, _, depth, _)| depth).sum::<f32>() / dots.len() as f32;
             Piece {
                 building,
                 corner,
                 floor,
                 sheet,
+                ups,
             }
         }));
     }

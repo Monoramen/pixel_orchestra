@@ -280,6 +280,25 @@ impl Solid {
         None
     }
 
+    fn up(&self, face: Face) -> Up {
+        match face {
+            Face::Top => Up::Flat,
+            Face::Slope(Side::South | Side::West, _) => Up::Lit,
+            Face::Slope(..) => Up::Shaded,
+            // У конуса наклон считается только вбок, но снег на нём держится.
+            Face::Round(out) if matches!(self.shape, Shape::Cone) => {
+                if out.x < 0.35 {
+                    Up::Lit
+                } else {
+                    Up::Shaded
+                }
+            }
+            Face::Round(out) if out.z > 0.75 => Up::Flat,
+            Face::Round(out) if out.z > 0.45 => Up::Shaded,
+            _ => Up::No,
+        }
+    }
+
     fn color(&self, ray: Ray, high: f32, face: Face) -> char {
         // Чуть вглубь тела: на самой грани округление выбирало бы соседнюю точку.
         let place = ray.at(high);
@@ -307,6 +326,27 @@ impl Solid {
         };
         (self.skin)(face, inside)
     }
+}
+
+/// Ложится ли на точку снег и как она освещена.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Up {
+    No,
+    Flat,
+    Lit,
+    Shaded,
+}
+
+/// Нарисованная постройка. Все строки идут сверху вниз.
+pub struct Drawn {
+    pub sheet: PixelSheet,
+    /// Высота каждой точки над основанием.
+    pub highs: Vec<f32>,
+    pub ups: Vec<Up>,
+    /// Цвета до контура и теней.
+    pub colors: Vec<char>,
+    /// Левый нижний угол картинки на экране относительно юго-западного угла основания.
+    pub low: IVec2,
 }
 
 /// Здание или другая постройка. Место отсчитывается от юго-западного угла основания.
@@ -442,13 +482,14 @@ impl Model {
 
     /// Рисует постройку. Второе число — левый нижний угол картинки на экране
     /// относительно юго-западного угла основания.
+    #[cfg(test)]
     pub fn draw(&self) -> (PixelSheet, IVec2) {
-        let (sheet, _, low) = self.draw_deep();
-        (sheet, low)
+        let drawn = self.draw_deep();
+        (drawn.sheet, drawn.low)
     }
 
-    /// То же и ещё высота каждой точки картинки над основанием, строки сверху вниз.
-    pub fn draw_deep(&self) -> (PixelSheet, Vec<f32>, IVec2) {
+    /// То же и всё, что известно о каждой точке картинки.
+    pub fn draw_deep(&self) -> Drawn {
         let (mut low, mut high) = (Vec2::MAX, Vec2::MIN);
         for solid in &self.0 {
             let (from, to) = solid.frame();
@@ -459,6 +500,7 @@ impl Model {
         let size = high - low;
         let size = size.with_x((size.x as u32).next_multiple_of(STRIP) as i32);
         let mut seen = vec![(f32::MIN, TRANSPARENT); (size.x * size.y) as usize];
+        let mut ups = vec![Up::No; seen.len()];
         for solid in &self.0 {
             let (from, to) = solid.frame();
             for y in from.y.floor() as i32..to.y.ceil() as i32 {
@@ -476,13 +518,22 @@ impl Model {
                     let color = solid.color(ray, high, face);
                     if color != TRANSPARENT {
                         seen[place] = (high, color);
+                        // Вода и стекло снега не держат.
+                        let is_wet = "JLMNOcuUC".contains(color);
+                        ups[place] = if is_wet { Up::No } else { solid.up(face) };
                     }
                 }
             }
         }
-        let rows = seen.chunks_exact(size.x as usize).rev();
-        let highs = rows.flatten().map(|(high, _)| *high).collect();
-        (outlined(&seen, size), highs, low)
+        let width = size.x as usize;
+        let rows = || seen.chunks_exact(width).rev().flatten();
+        Drawn {
+            sheet: outlined(&seen, size),
+            highs: rows().map(|(high, _)| *high).collect(),
+            ups: ups.chunks_exact(width).rev().flatten().copied().collect(),
+            colors: rows().map(|(_, color)| *color).collect(),
+            low,
+        }
     }
 }
 

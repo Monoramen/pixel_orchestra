@@ -29,6 +29,12 @@ const SEA_SECONDS: f32 = 7.0;
 const BLADE_SECONDS: f32 = 5.0;
 /// Сколько секунд лежат листья со срубленного: иначе их накопилось бы слишком много.
 const SHED_SECONDS: f32 = 25.0;
+/// Долетевший лист скоро исчезает: дальше вместо него лежит такой же из `litter`.
+const SETTLED_SECONDS: f32 = 5.0;
+/// Больше стольких листьев с крон сразу не летит.
+const MOST_FALLING: usize = 500;
+/// Выше этого лист виден поверх крон, ниже — среди стволов.
+const CROWN: f32 = 34.0;
 
 pub const PILE_LEAVES: usize = 72;
 pub const PILE_SIZE: Vec2 = Vec2::new(8.5, 5.5);
@@ -56,6 +62,8 @@ pub struct Leaf {
     home: IVec2,
     /// Сколько секунд осталось. У обычного листа — сколько угодно.
     life: f32,
+    /// Лист листопада: долетит и уступит место листве на земле.
+    is_passing: bool,
 }
 
 /// На чём лежит лист.
@@ -110,6 +118,7 @@ impl Leaves {
             pile,
             home,
             life: f32::INFINITY,
+            is_passing: false,
         });
     }
 
@@ -164,6 +173,17 @@ impl Leaves {
             leaf.fly(shower.push * (0.5 + 0.7 * dice.roll()) + scatter);
             leaf.life = SHED_SECONDS * (0.7 + 0.6 * dice.roll());
         }
+    }
+
+    /// Лист листопада срывается в точке `place`.
+    pub fn let_go(&mut self, place: Vec3, velocity: Vec3, color: char, home: IVec2) {
+        if self.0.iter().filter(|leaf| leaf.is_passing).count() >= MOST_FALLING {
+            return;
+        }
+        self.drop_leaf(place, color, None, home);
+        let leaf = self.0.last_mut().expect("лист только что добавлен");
+        leaf.fly(velocity);
+        leaf.is_passing = true;
     }
 
     /// Раскидывает листья вокруг точки. Возвращает, сколько их взлетело.
@@ -249,6 +269,16 @@ impl Leaves {
 }
 
 impl Leaf {
+    #[cfg(test)]
+    pub fn is_falling(&self) -> bool {
+        self.is_passing && !self.resting
+    }
+
+    /// Летит ли лист у самой кроны: его рисует слой поверх деревьев.
+    pub fn is_high(&self) -> bool {
+        self.is_passing && self.place.z > CROWN
+    }
+
     fn fly(&mut self, velocity: Vec3) {
         self.velocity = velocity;
         self.resting = false;
@@ -310,6 +340,9 @@ impl Leaf {
             }
             self.place.z = 0.0;
             self.resting = true;
+            if self.is_passing {
+                self.life = SETTLED_SECONDS;
+            }
         }
         match bed(self.place.xy()) {
             Bed::Dry => {}

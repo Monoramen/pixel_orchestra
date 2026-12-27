@@ -12,6 +12,7 @@ pub mod axe;
 pub mod beasts;
 pub mod cliff;
 pub mod flora;
+pub mod foliage;
 pub mod folk;
 pub mod grand;
 pub mod ground;

@@ -179,6 +179,11 @@ impl Building {
         structure.body.model(size, faces_east, floors, roofing)
     }
 
+    /// Клумба, какой она стоит без цветов.
+    pub fn without_flowers(self) -> Option<Model> {
+        self.structure().body.without_flowers()
+    }
+
     /// Светит ли постройка и на какой высоте середина круга света. Она ниже стекла: свет
     /// должен доставать до земли.
     pub fn light(self) -> Option<f32> {

@@ -6,8 +6,10 @@
 //! заселены. Контуры © участники OpenStreetMap (ODbL). <https://www.openstreetmap.org/copyright>
 //! Масштаб 10,5 точки на метр: герой ростом 32 точки, в дверь и в ворота он проходит.
 mod buildings;
+pub(super) mod dress;
 mod facade;
 mod footing;
+pub mod litter;
 mod park;
 mod plan;
 mod relief;
@@ -17,7 +19,7 @@ use std::{collections::HashMap, sync::LazyLock};
 
 use super::{
     CHUNK_SIZE, Cell, Chunk, Ground, Object, TILE_SIZE, depth,
-    iso::{STRIP, shaded, to_screen},
+    iso::{STRIP, Up, shaded, to_screen},
     noise::{chance, hash},
     tile_at,
     view::{FADED, fade},
@@ -76,6 +78,9 @@ pub(super) struct Picture {
     site: Site,
     corner: IVec2,
     sheet: PixelSheet,
+    /// Куда ложится снег, точка в точку с картинкой.
+    ups: Vec<Up>,
+    leaves: Option<dress::Leaves>,
     /// Глубина всей картинки, если она не зависит от столбца: у кусков перил из `stairs`.
     floor: Option<f32>,
 }
@@ -103,6 +108,8 @@ static PICTURES: LazyLock<Vec<Picture>> = LazyLock::new(|| {
         },
         corner: piece.corner,
         sheet: piece.sheet.clone(),
+        ups: piece.ups.clone(),
+        leaves: None,
         floor: Some(piece.floor),
     });
     let sites = SITES.iter().copied().map(Site::picture);
@@ -376,11 +383,13 @@ impl Site {
             0 => model,
             turn => model.turned(self.size.as_vec2() / 2.0, turn),
         };
-        let (sheet, low) = model.draw();
+        let drawn = model.draw_deep();
         Picture {
-            corner: self.corner().as_ivec2() + low,
+            corner: self.corner().as_ivec2() + drawn.low,
             site: self,
-            sheet,
+            leaves: dress::Leaves::new(self.building, &drawn),
+            sheet: drawn.sheet,
+            ups: drawn.ups,
             floor: None,
         }
     }
@@ -442,9 +451,10 @@ impl Picture {
         self.floor.unwrap_or_else(|| self.site.floor(x))
     }
 
+    /// Картинка целиком для кадра без окна.
     #[cfg(test)]
-    pub fn sheet(&self) -> &PixelSheet {
-        &self.sheet
+    pub fn whole(&self, look: dress::Look) -> PixelSheet {
+        self.dressed(self.rect(), look)
     }
 
     /// Закрывает ли здание большую часть героя.
@@ -464,6 +474,12 @@ impl Picture {
             .count();
         solid as f32 > hero.size().element_product() * 0.4
     }
+}
+
+/// Круглая клумба парка на плане.
+#[cfg(test)]
+pub(super) fn ring() -> IVec2 {
+    park::RING.as_ivec2()
 }
 
 /// Все постройки усадьбы для кадра без окна.
@@ -848,7 +864,7 @@ pub(super) fn plant(tile: IVec2) -> Option<Plant> {
 }
 
 /// Кустики цветов чанка: место нижнего края картинки в мире и вид. На партерах они стоят
-/// решёткой, на круглой клумбе — кольцами, на траве изредка растут ромашки.
+/// решёткой, на круглой клумбе — кольцами, на траве изредка растут ромашки, а под деревьями грибы.
 pub(super) fn flowers(coord: IVec2) -> Vec<(Vec2, Shrub)> {
     /// Клеток решётки в стороне, их размер и шаг кустиков вдоль линий.
     const SQUARES: i32 = 3;
@@ -902,9 +918,34 @@ pub(super) fn flowers(coord: IVec2) -> Vec<(Vec2, Shrub)> {
             let corner = (tile.as_vec2() + Vec2::X * 0.5) * TILE_SIZE;
             (corner, Shrub::Daisies)
         });
+    // Где траву не стригут, под большими деревьями растут грибы.
+    let under_trees = (0..CHUNK_SIZE * CHUNK_SIZE)
+        .map(|index| origin + IVec2::new(index % CHUNK_SIZE, index / CHUNK_SIZE))
+        .filter(|tile| chance(0, 79, *tile) >= 0.03 && chance(0, 132, *tile) < 0.09)
+        .filter(|tile| cell(*tile) == Cell::empty(Ground::Grass))
+        .filter(|tile| {
+            let is_tree = |x, y| {
+                let near = PLANTED.get(&(*tile + IVec2::new(x, y)));
+                near.is_some_and(|(object, _)| *object == Object::Tree)
+            };
+            // Крона закрывает то, что севернее ствола, поэтому грибы растут перед деревом или сбоку.
+            (0..=1).any(|y| (-1..=1).any(|x| is_tree(x, y)))
+        })
+        .filter_map(|tile| {
+            let corner = (tile.as_vec2() + Vec2::X * 0.5) * TILE_SIZE;
+            let plan = relief::seen(corner + Vec2::Y * 6.0).plan;
+            let is_wild = !is_busy(plan) && PLAN.cover(plan) == Cover::Wild;
+            let shrub = if chance(0, 133, tile) < 0.4 {
+                Shrub::Toadstools
+            } else {
+                Shrub::BrownMushrooms
+            };
+            is_wild.then_some((corner, shrub))
+        });
     planted
         .filter(|(place, _)| is_here(place))
         .chain(on_grass)
+        .chain(under_trees)
         .collect()
 }
 
@@ -1195,7 +1236,7 @@ mod tests {
                 assert!(!is_paved(cover_at(plan)), "{shrub:?}, {plan}");
                 let mut sites = SITES_NEAR.at(plan).iter();
                 assert!(!sites.any(|site| site.is_near(plan, 2.0)), "{plan}");
-                beds += i32::from(shrub != Shrub::Daisies);
+                beds += i32::from(!shrub.is_low());
             }
         }
         // Каждый кустик показан ровно одним чанком.
@@ -1413,7 +1454,7 @@ mod tests {
             Palace, ClockTower, GateTower, GateArch, Wing, Suite, Workshop, Utility, Services,
             Fountain, WaterTower,
         ] {
-            let sheet = find(building).sheet();
+            let sheet = &find(building).sheet;
             let size = format!("{} {}", sheet.width, sheet.height);
             let mut file = format!("P6 {size} 255\n").into_bytes();
             for dot in sheet.rgba.chunks(4) {

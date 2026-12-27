@@ -13,7 +13,7 @@ use super::{
     Area, CHUNK_SIZE, Chunk, KEEP_RADIUS, Land, Object, WorldMap, around, cottage,
     generator::Generator,
     noise::hash,
-    ramon,
+    ramon::{self, dress::Look},
     view::{self, ChunkLife},
 };
 use crate::art::{GameArt, pixels::PixelSheet, shrubs::Shrub, style::Style};
@@ -34,6 +34,8 @@ pub(super) struct Pictures<T> {
     /// Мощение и куски построек с их номерами. Только в усадьбе.
     pub paving: Option<T>,
     pub buildings: Vec<(usize, T)>,
+    /// Какими постройки нарисованы сейчас: снег и листву кладёт `ramon::dress`.
+    pub looks: Vec<Look>,
     pub flowers: Vec<(Vec2, Shrub)>,
 }
 
@@ -53,6 +55,7 @@ impl Pictures<PixelSheet> {
                 .into_iter()
                 .map(|(index, sheet)| (index, send(sheet)))
                 .collect(),
+            looks: self.looks,
             flowers: self.flowers,
         }
     }
@@ -87,15 +90,17 @@ impl Ready<PixelSheet> {
             .map(|tile| (tile, cottage::picture(hash(area.seed, 54, tile))))
             .collect();
         let is_ramon = generator.is_ramon();
+        let buildings = if is_ramon {
+            ramon::pieces(ramon::area_of(coord))
+        } else {
+            Vec::new()
+        };
         let pictures = Pictures {
             ground: view::ground_frames(style, swatches, &land.terrain, &chunk),
             cottages,
             paving: is_ramon.then(|| ramon::ground(coord)),
-            buildings: if is_ramon {
-                ramon::pieces(ramon::area_of(coord))
-            } else {
-                Vec::new()
-            },
+            looks: vec![Look::default(); buildings.len()],
+            buildings,
             flowers: if is_ramon {
                 ramon::flowers(coord)
             } else {

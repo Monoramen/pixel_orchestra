@@ -124,11 +124,15 @@ pub fn log() -> Symbols {
     frame.0
 }
 
-/// Семейка из трёх грибов. `cap` — тень, основа и свет шляпки.
-fn mushrooms(cap: [char; 3], spotted: bool) -> Symbols {
+pub(super) const RED_CAP: [char; 3] = ['Z', '%', '&'];
+pub(super) const BROWN_CAP: [char; 3] = ['B', 'b', 't'];
+
+/// Семейка из `count` грибов, не больше трёх. `cap` — тень, основа и свет шляпки.
+pub(super) fn mushrooms(cap: [char; 3], spotted: bool, count: usize) -> Symbols {
     let mut frame = Frame::new();
     // Место, высота ножки и половина ширины шляпки.
-    for (x, stem, wide) in [(-5, 5, 4), (3, 7, 5), (8, 2, 3)] {
+    let family = [(3, 7, 5), (-5, 5, 4), (8, 2, 3)];
+    for (x, stem, wide) in family.into_iter().take(count) {
         for up in 0..=stem {
             frame.put(MIDDLE + x - 1, FLOOR - up, 'a');
             frame.put(MIDDLE + x, FLOOR - up, 'i');
@@ -162,11 +166,11 @@ fn mushrooms(cap: [char; 3], spotted: bool) -> Symbols {
 }
 
 pub fn toadstools() -> Symbols {
-    mushrooms(['Z', '%', '&'], true)
+    mushrooms(RED_CAP, true, 3)
 }
 
 pub fn brown_mushrooms() -> Symbols {
-    mushrooms(['B', 'b', 't'], false)
+    mushrooms(BROWN_CAP, false, 3)
 }
 
 /// Куст с дугами веток, на которых висят ягоды.

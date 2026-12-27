@@ -5,6 +5,7 @@
 use bevy::math::{IVec2, Vec2};
 
 use super::{
+    foliage::{Crown, Foliage, Shed},
     palette::TRANSPARENT,
     pixels::{PixelSheet, Symbols, build_sheet},
     plants::{Frame, LIGHT, Plant},
@@ -28,6 +29,9 @@ pub(super) const OAK: [char; 8] = ['0', 'T', 'б', 'V', 'в', 'W', 'г', 'X'];
 const LINDEN: [char; 6] = ['T', 'д', 'ж', 'з', 'и', 'й'];
 const BIRCH: [char; 6] = ['б', 'л', 'п', 'ф', 'ц', 'ч'];
 const AUTUMN: [char; 7] = ['B', 'Z', 'ю', '%', 'я', '&', 'Э'];
+pub const GOLD: [char; 6] = ['[', ']', '{', '}', '}', '|'];
+/// Дубовый лист буреет, а не желтеет.
+const RUSSET: [char; 6] = ['B', '[', 'b', ']', '{', 'S'];
 const SPRUCE: [char; 7] = ['z', 'ш', 'щ', 'ъ', 'ы', 'ь', 'э'];
 const NEEDLES: [char; 7] = ['ш', '0', 'T', 'б', 'V', 'в', 'W'];
 
@@ -37,6 +41,31 @@ const OAK_BARK: Bark = ['S', 't', 'b', 'B', 'z'];
 const GREY_BARK: Bark = ['a', 'i', 'x', 'q', 'z'];
 const WHITE_BARK: Bark = ['w', 'a', 'i', 'x', 'K'];
 const RED_BARK: Bark = ['&', '%', 'Z', 'B', 'z'];
+
+/// На какую долю времени года позже берёзы желтеют остальные.
+pub const LINDEN_LATE: f32 = 0.05;
+const MAPLE_LATE: f32 = 0.1;
+const OAK_LATE: f32 = 0.2;
+
+/// Чем и когда опадает дерево. У хвойных `None`.
+pub fn shed(plant: Plant) -> Option<Shed> {
+    use Plant as P;
+    let (colors, late): (&[char], f32) = match plant {
+        P::BigTree | P::BigTreeThird | P::SmallTree => (&RUSSET, OAK_LATE),
+        P::BigTreeSecond | P::SmallTreeSecond => (&GOLD, MAPLE_LATE),
+        P::BigAutumnTree | P::SmallAutumnTree => (&AUTUMN, MAPLE_LATE),
+        P::Linden | P::LindenSecond | P::SmallLinden => (&GOLD, LINDEN_LATE),
+        P::Birch | P::BirchSecond => (&GOLD, 0.0),
+        _ => return None,
+    };
+    Some(Shed { late, colors })
+}
+
+/// Стоит ли сейчас дерево из этой колонки голым.
+pub fn is_bare(column: usize, foliage: Foliage) -> bool {
+    let is_evergreen = (Plant::Pine.index()..=Plant::SmallSpruce.index()).contains(&column);
+    !is_evergreen && foliage.leaves(OAK_LATE).fallen > 0.5
+}
 
 /// Место дерева в листе или `None`, если это не дерево.
 pub fn column(plant: Plant) -> Option<usize> {
@@ -77,25 +106,40 @@ const TOPS: [(Plant, f32); 12] = [
     (Plant::LindenSecond, 103.0),
 ];
 
+/// Деревья летом.
 pub fn sheet() -> PixelSheet {
+    sheet_in(Foliage::default())
+}
+
+pub fn sheet_in(foliage: Foliage) -> PixelSheet {
+    let crown = |summer, autumn, late| Crown {
+        summer,
+        autumn,
+        leaves: foliage.leaves(late),
+    };
+    let oak = crown(&OAK, &RUSSET, OAK_LATE);
+    let maple = crown(&AUTUMN, &AUTUMN, MAPLE_LATE);
+    let golden = crown(&OAK, &GOLD, MAPLE_LATE);
+    let lime = crown(&LINDEN, &GOLD, LINDEN_LATE);
+    let white = crown(&BIRCH, &GOLD, 0.0);
     let frames: [Symbols; GRAND_COLUMNS] = [
-        broad(1, 1.0, &OAK),
-        broad(2, 0.95, &OAK),
-        broad(3, 0.9, &OAK),
-        broad(4, 0.95, &AUTUMN),
-        broad(5, 0.66, &OAK),
-        broad(6, 0.62, &OAK),
-        broad(7, 0.66, &AUTUMN),
-        birch(8),
-        birch(9),
+        broad(1, 1.0, &oak),
+        broad(2, 0.95, &golden),
+        broad(3, 0.9, &oak),
+        broad(4, 0.95, &maple),
+        broad(5, 0.66, &oak),
+        broad(6, 0.62, &golden),
+        broad(7, 0.66, &maple),
+        birch(8, &white),
+        birch(9, &white),
         pine(10),
         pine(11),
         spruce(12, 100.0, 31.0, 9),
         spruce(13, 96.0, 28.0, 8),
         spruce(14, 66.0, 20.0, 6),
-        linden(15, 1.0),
-        linden(16, 0.94),
-        linden(17, 0.66),
+        linden(15, 1.0, &lime),
+        linden(16, 0.94, &lime),
+        linden(17, 0.66, &lime),
         shadow(),
     ];
     build_sheet(&frames, GRAND_COLUMNS)
@@ -159,20 +203,23 @@ impl Frame {
     }
 
     /// Шапка листвы: верх на свету, низ в тени. Листья смотрят наружу и вниз.
-    fn clump(&mut self, seed: u32, center: Vec2, size: Vec2, bright: f32, ramp: &[char]) {
-        self.ellipse(center, size * 0.86, |_| ramp[0]);
+    fn clump(&mut self, seed: u32, center: Vec2, size: Vec2, bright: f32, crown: &Crown) {
+        self.depth(seed, center, size * 0.86, crown);
         let count = (size.x * size.y * 0.42) as i32;
         let mut leaves: Vec<_> = (0..count)
             .map(|index| {
                 let random = |salt| chance(seed, salt, IVec2::new(index, 0));
                 let way = Vec2::from_angle(std::f32::consts::TAU * random(83));
-                (way * random(84).sqrt(), random(85))
+                (way * random(84).sqrt(), random(85), random(114))
             })
             .collect();
         // Освещённые листья лежат поверх.
-        leaves.sort_by(|(a, _), (b, _)| a.dot(LIGHT).total_cmp(&b.dot(LIGHT)));
-        for (part, luck) in leaves {
-            let tone = bright + 1.7 * part.dot(LIGHT) + 1.3 * luck - 0.65;
+        leaves.sort_by(|(a, ..), (b, ..)| a.dot(LIGHT).total_cmp(&b.dot(LIGHT)));
+        for (part, luck, hold) in leaves {
+            let Some((ramp, light)) = crown.leaf(hold) else {
+                continue;
+            };
+            let tone = light + bright + 1.7 * part.dot(LIGHT) + 1.3 * luck - 0.65;
             let way = (part + Vec2::new(0.0, 0.5)).normalize_or(Vec2::Y);
             self.leaf(center + part * size, way, tone, ramp);
         }
@@ -180,7 +227,7 @@ impl Frame {
 }
 
 /// Дуб или клён: толстый ствол, сучья и широкая крона из отдельных шапок.
-fn broad(seed: u32, scale: f32, leaves: &[char]) -> Symbols {
+fn broad(seed: u32, scale: f32, crown: &Crown) -> Symbols {
     let mut frame = Frame::sized(GRAND_SIZE);
     let lean = if seed.is_multiple_of(2) { 3.0 } else { -3.0 } * scale;
     let half = 6.5 * scale;
@@ -219,17 +266,70 @@ fn broad(seed: u32, scale: f32, leaves: &[char]) -> Symbols {
         let from = place(lean, fork * 0.86);
         frame.limb(seed + index as u32, from, to, (half * 0.55, 1.0), &OAK_BARK);
     }
+    let mut twigs = Frame::sized(GRAND_SIZE);
+    if crown.is_thin() {
+        for index in 0..clumps.len() {
+            let ((to, size), root) = (spot(index), place(lean, fork * 0.86));
+            if ![0, 1, 4, 5, 7, 8].contains(&index) {
+                let wide = (half * 0.28, 0.6);
+                frame.limb(seed + index as u32, root, to, wide, &OAK_BARK);
+            }
+            twigs.fan(seed * 40 + index as u32, root, to, size, ['b', 'B']);
+        }
+    }
+    let bare = Frame(frame.0.clone());
     for (index, (x, up, _)) in clumps.iter().enumerate() {
         let (at, size) = spot(index);
         // Крона целиком тоже круглая: слева и сверху светлее.
         let bright = 2.1 + (up - 64.0) / 45.0 - x / 70.0;
-        frame.clump(seed * 40 + index as u32, at, size, bright, leaves);
+        frame.clump(seed * 40 + index as u32, at, size, bright, crown);
     }
-    frame.outlined('z')
+    frame.finished(seed, bare, &twigs, crown)
+}
+
+/// Голая крона стриженой липы. Второе число — место верхушки ствола, от которой идут ветви.
+pub fn clipped_branches() -> (Symbols, IVec2) {
+    const BARK: Bark = ['7', '6', '6', '5', 'B'];
+    let anchor = Vec2::new(40.0, 56.0);
+    let mut frame = Frame::sized(80);
+    let mut twigs = Frame::sized(80);
+    // Верх ствола летом закрыт листвой, на картинке постройки его нет.
+    let foot = anchor + Vec2::Y * 22.0;
+    frame.limb(59, foot, anchor, (1.8, 1.9), &BARK);
+    let ends = [
+        (-17.0, 7.0),
+        (17.0, 7.0),
+        (-13.0, 17.0),
+        (13.0, 18.0),
+        (-5.0, 22.0),
+        (6.0, 24.0),
+        (0.0, 12.0),
+    ];
+    for (index, (x, up)) in ends.into_iter().enumerate() {
+        let to = anchor + Vec2::new(x, -up);
+        frame.limb(
+            60 + index as u32,
+            anchor + Vec2::Y * 3.0,
+            to,
+            (1.5, 0.6),
+            &BARK,
+        );
+        // Липу стригут каждый год, поэтому тонкие ветки торчат щёткой.
+        twigs.fan(61 + index as u32, anchor, to, Vec2::splat(7.5), ['6', '5']);
+    }
+    let mut frame = frame.outlined('B');
+    for (row, twigs) in frame.iter_mut().zip(&twigs.0) {
+        for (dot, twig) in row.iter_mut().zip(twigs) {
+            if *dot == TRANSPARENT {
+                *dot = *twig;
+            }
+        }
+    }
+    (frame, anchor.as_ivec2())
 }
 
 /// Липа: высокая плотная крона яйцом, в листве бледные соцветия.
-fn linden(seed: u32, scale: f32) -> Symbols {
+fn linden(seed: u32, scale: f32, crown: &Crown) -> Symbols {
     let mut frame = Frame::sized(GRAND_SIZE);
     let half = 4.5 * scale;
     frame.limb(
@@ -255,25 +355,45 @@ fn linden(seed: u32, scale: f32) -> Symbols {
         (7.0, 88.0, 11.0),
         (0.0, 95.0, 9.0),
     ];
-    for (index, (x, up, size)) in clumps.into_iter().enumerate() {
+    let spot = |index: usize| {
+        let (x, up, size) = clumps[index];
         let random = |salt| chance(seed, salt, IVec2::new(index as i32, 1)) * 4.0 - 2.0;
         let at = place((x + random(86)) * scale, (up + random(87)) * scale);
-        let size = Vec2::new(size, size * 0.8) * scale;
+        (at, Vec2::new(size, size * 0.8) * scale)
+    };
+    let mut twigs = Frame::sized(GRAND_SIZE);
+    if crown.is_thin() {
+        let tall = place(0.0, 97.0 * scale);
+        let from = place(0.0, 48.0 * scale);
+        frame.limb(seed + 1, from, tall, (half * 0.6, 0.7), &GREY_BARK);
+        for (index, (_, up, _)) in clumps.iter().enumerate() {
+            let (to, size) = spot(index);
+            let root = place(0.0, (up - 15.0) * scale);
+            frame.limb(seed + index as u32, root, to, (half * 0.3, 0.6), &GREY_BARK);
+            twigs.fan(seed * 40 + index as u32, root, to, size, ['q', 'K']);
+        }
+    }
+    let bare = Frame(frame.0.clone());
+    for (index, (x, up, _)) in clumps.into_iter().enumerate() {
+        let (at, size) = spot(index);
         let bright = 2.0 + (up - 60.0) / 50.0 - x / 55.0;
-        frame.clump(seed * 40 + index as u32, at, size, bright, &LINDEN);
+        frame.clump(seed * 40 + index as u32, at, size, bright, crown);
         for flower in 0..3 {
             let random = |salt| chance(seed + 9, salt, IVec2::new(index as i32, flower)) - 0.6;
             let at = (at + Vec2::new(random(88), random(89)) * size).as_ivec2();
+            if !crown.leaves.blooms(random(115) + 0.6) {
+                continue;
+            }
             for (x, y, symbol) in [(0, 0, 's'), (1, 0, 'I'), (0, 1, 'F')] {
                 frame.put(at.x + x, at.y + y, symbol);
             }
         }
     }
-    frame.outlined('z')
+    frame.finished(seed, bare, &twigs, crown)
 }
 
 /// Берёза: тонкий белый ствол, ветви плетьми свисают вниз.
-fn birch(seed: u32) -> Symbols {
+fn birch(seed: u32, crown: &Crown) -> Symbols {
     let mut frame = Frame::sized(GRAND_SIZE);
     let lean = if seed.is_multiple_of(2) { 4.0 } else { -4.0 };
     let top = place(lean, 84.0);
@@ -298,6 +418,16 @@ fn birch(seed: u32) -> Symbols {
         (11.0, 82.0, 11.0),
         (0.0, 92.0, 10.0),
     ];
+    let mut twigs = Frame::sized(GRAND_SIZE);
+    if crown.is_thin() {
+        for (index, (x, up, size)) in clumps.into_iter().enumerate() {
+            let root = place(lean * (up - 16.0) / 84.0, up - 16.0);
+            let (to, size) = (place(x + lean * 0.8, up), Vec2::new(size, size * 0.72));
+            frame.limb(seed + index as u32, root, to, (1.1, 0.5), &GREY_BARK);
+            twigs.fan(seed * 40 + index as u32, root, to, size, ['5', 'K']);
+        }
+    }
+    let bare = Frame(frame.0.clone());
     // Плети: сзади длинные и тёмные, спереди короче и светлее.
     for index in 0..34 {
         let random = |salt| chance(seed, salt, IVec2::new(index, 2));
@@ -306,16 +436,25 @@ fn birch(seed: u32) -> Symbols {
         let from = 74.0 - x.abs() * 0.5 + near * 8.0;
         let long = 40.0 - near * 16.0 - x.abs() * 0.3 + random(91) * 8.0;
         let drift = x.signum() * 0.12;
+        if crown.is_thin() && index % 2 == 0 {
+            let to = Vec2::new(x + drift * long, from - long);
+            let start = place(lean * 0.8 + x * 0.8, from + 6.0);
+            twigs.twig(start, place(lean * 0.8 + to.x, to.y), ['5', 'K']);
+        }
         for step in 0..(long / 2.6) as i32 {
             let down = step as f32 * 2.6;
             let sway = if step % 2 == 0 { 0.8 } else { -0.8 };
             let at = place(lean * 0.8 + x + drift * down + sway, from - down);
             let tone = 1.3 + near * 1.5 - x / 45.0 + random(92) - down / long * 0.9;
+            let hold = chance(seed, 116, IVec2::new(index, step));
+            let Some((ramp, light)) = crown.leaf(hold) else {
+                continue;
+            };
             frame.leaf(
                 at,
                 Vec2::new(drift + sway * 0.3, 1.0).normalize(),
-                tone,
-                &BIRCH,
+                tone + light,
+                ramp,
             );
         }
     }
@@ -323,9 +462,9 @@ fn birch(seed: u32) -> Symbols {
         let at = place(x + lean * 0.8, up);
         let bright = 2.2 + (up - 74.0) / 45.0 - x / 45.0;
         let size = Vec2::new(size, size * 0.72);
-        frame.clump(seed * 40 + index as u32, at, size, bright, &BIRCH);
+        frame.clump(seed * 40 + index as u32, at, size, bright, crown);
     }
-    frame.outlined('z')
+    frame.finished(seed, bare, &twigs, crown)
 }
 
 /// Сосна: рыжий ствол, хвоя подушками наверху.
@@ -347,7 +486,13 @@ fn pine(seed: u32) -> Symbols {
         let from = place(side * (up - 12.0) * 6.0 / 84.0, up - 12.0);
         frame.limb(seed + index as u32, from, at, (1.8, 0.8), &RED_BARK);
         let size = Vec2::new(size, size * 0.48);
-        frame.clump(seed * 40 + index as u32, at, size, 2.5, &NEEDLES);
+        frame.clump(
+            seed * 40 + index as u32,
+            at,
+            size,
+            2.5,
+            &Crown::evergreen(&NEEDLES),
+        );
     }
     frame.outlined('z')
 }

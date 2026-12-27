@@ -6,19 +6,24 @@
 
 mod clouds;
 pub(crate) mod falling;
+mod season;
 mod sky;
 pub(crate) mod snow;
 
-use bevy::prelude::*;
+use bevy::{
+    prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, TaskPool, futures::check_ready},
+};
 pub use clouds::{Daylight, Shade};
+pub use season::{Season, Year};
 pub use sky::{Sky, Weather};
-pub use snow::lies;
+pub use snow::{drift, hides_from, lies};
 
 use crate::{
-    art::{GameArt, draw_layer, layer, style::Style},
+    art::{GameArt, draw_layer, foliage::Foliage, grand, layer, shrubs, style::Style},
     camera::{CameraFollow, WorldCamera},
     light::LIGHT_Z,
-    nature::{Nature, Place},
+    nature::{self, Nature, Place},
     player::{MovePlayer, Player},
     state::{GameState, in_world},
     synth::{Sounds, Storm},
@@ -54,11 +59,21 @@ pub struct WeatherPlugin {
     pub seed: u32,
     /// Погода, которая не меняется, для проверки.
     pub fixed: Option<Weather>,
+    /// С какого времени года начать. Сменяются они только в усадьбе.
+    pub season: Option<Season>,
 }
 
 impl Plugin for WeatherPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Sky::new(self.seed, self.fixed))
+        let mut sky = Sky::new(self.seed, self.fixed);
+        if app.world().contains_resource::<Ramon>() {
+            let usual = match self.fixed {
+                Some(Weather::Snow) => Season::Winter,
+                _ => Season::Summer,
+            };
+            sky = sky.with_year(Year::new(self.season.unwrap_or(usual)));
+        }
+        app.insert_resource(sky)
             .init_resource::<InAir>()
             .init_resource::<Sounds>()
             .add_systems(OnExit(GameState::Loading), spawn_layers)
@@ -75,7 +90,7 @@ impl Plugin for WeatherPlugin {
                         .run_if(in_world.or_eager(resource_exists_and_changed::<GameArt>)),
                     dress_estate
                         .after(MoveSky)
-                        .run_if(in_world.and_then(resource_exists::<Ramon>)),
+                        .run_if(resource_exists::<Ramon>.and_then(resource_exists::<GameArt>)),
                     sound.after(MoveSky),
                 ),
             )
@@ -119,6 +134,7 @@ fn move_sky(time: Res<Time>, biome: Res<CurrentBiome>, mut sky: ResMut<Sky>) {
 /// Ветер треплет плащ и листья, а снег запоминает следы.
 fn touch_world(sky: Res<Sky>, mut nature: ResMut<Nature>, mut player: Single<&mut Player>) {
     nature.set_weather(sky.wind(), sky.lying());
+    nature.set_foliage(sky.foliage());
     player.set_wind(sky.wind());
 }
 
@@ -141,6 +157,7 @@ fn fall(
     let seconds = time.delta_secs().min(MAX_FRAME_SECONDS);
     let center = player.pixel_position();
     let falling = &mut in_air.0;
+    falling.set_foliage(sky.foliage());
     for drop in falling.advance(seconds, sky.air(), sky.wind(), biome.0, center) {
         if !nature.rain_on(drop, place) {
             falling.splash(drop);
@@ -176,30 +193,58 @@ fn dress_plants(
     }
 }
 
-/// Одевает один лист растений в снег и ветер.
-type Draw = fn(&Dress, &[u8]) -> Vec<u8>;
+/// Листы больших деревьев и кустов с листвой одного дня, ещё без снега и ветра.
+struct Greenery {
+    foliage: Foliage,
+    grand: Vec<u8>,
+    shrubs: Vec<u8>,
+}
+
+impl Greenery {
+    fn new(foliage: Foliage) -> Self {
+        Self {
+            foliage,
+            grand: grand::sheet_in(foliage).rgba,
+            shrubs: shrubs::sheet_in(foliage).rgba,
+        }
+    }
+}
 
 /// Большие деревья и кусты изометрии лежат в своих картинках, от рисунка мира они не зависят.
+/// Новую листву рисует фоновый поток: в кадр она не поместилась бы. До тех пор видна прежняя.
 fn dress_estate(
     sky: Res<Sky>,
     art: Res<GameArt>,
     mut images: ResMut<Assets<Image>>,
-    mut bases: Local<[Option<Vec<u8>>; 2]>,
-    mut drawn: Local<Dress>,
+    mut greenery: Local<Option<Greenery>>,
+    mut next: Local<Option<Task<Greenery>>>,
+    mut drawn: Local<Option<Dress>>,
 ) {
+    let foliage = sky.foliage();
+    if let Some(ready) = next.as_mut().and_then(check_ready) {
+        *greenery = Some(ready);
+        *next = None;
+    }
+    let is_old = greenery.as_ref().is_none_or(|now| now.foliage != foliage);
+    if is_old && next.is_none() {
+        let pool = AsyncComputeTaskPool::get_or_init(TaskPool::default);
+        *next = Some(pool.spawn(async move { Greenery::new(foliage) }));
+    }
+    let Some(greenery) = &*greenery else {
+        return;
+    };
     let dress = Dress::new(sky.lying(), sky.wind().length(), sky.time());
-    if *drawn == dress {
+    let dress = dress.with_foliage(greenery.foliage);
+    if *drawn == Some(dress) {
         return;
     }
-    let draws: [Draw; 2] = [Dress::draw_grand, Dress::draw_shrubs];
-    let sheets = [&art.grand, &art.shrubs].into_iter().zip(draws);
-    for ((handle, draw), base) in sheets.zip(bases.iter_mut()) {
-        if let Some(mut image) = images.get_mut(handle)
-            && let Some(rgba) = &mut image.data
-        {
-            let base = base.get_or_insert_with(|| rgba.clone());
-            *rgba = draw(&dress, base);
-            *drawn = dress;
+    for (handle, rgba) in [
+        (&art.grand, dress.draw_grand(&greenery.grand)),
+        (&art.shrubs, dress.draw_shrubs(&greenery.shrubs)),
+    ] {
+        if let Some(mut image) = images.get_mut(handle) {
+            image.data = Some(rgba);
+            *drawn = Some(dress);
         }
     }
 }
@@ -262,13 +307,15 @@ fn paint_snow_layer(
 
 fn paint_falling(
     in_air: Res<InAir>,
+    nature: Res<Nature>,
     camera: Single<&Transform, With<WorldCamera>>,
     layer: Layer<FallingLayer>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let (sprite, mut visibility) = layer.into_inner();
-    show(&mut visibility, !in_air.0.is_empty());
-    if in_air.0.is_empty() {
+    let any = !in_air.0.is_empty() || nature.has_high();
+    show(&mut visibility, any);
+    if !any {
         return;
     }
     if let Some(mut image) = images.get_mut(&sprite.image)
@@ -276,6 +323,7 @@ fn paint_falling(
     {
         let center = camera.translation.truncate().as_ivec2();
         in_air.0.paint(center, rgba);
+        nature::paint_high(&nature, center, rgba);
     }
 }
 
@@ -309,6 +357,7 @@ mod tests {
             .add_plugins(WeatherPlugin {
                 seed: 1,
                 fixed: Some(weather),
+                season: None,
             });
             let world = app.world_mut();
             world.spawn((WorldCamera, Transform::default()));

@@ -155,7 +155,10 @@ pub(super) fn spots(coord: IVec2, area: &Area, plants: &[(IVec2, Plant)]) -> Spo
     let is_open = |plant| !area.is_ramon && !matches!(plant, Plant::Spruce | Plant::SpruceSecond);
     let blooms = if area.is_ramon {
         let flowers = super::ramon::flowers(coord).into_iter();
-        flowers.map(|(place, _)| tile_at(place)).collect()
+        flowers
+            .filter(|(_, shrub)| !shrub.is_mushroom())
+            .map(|(place, _)| tile_at(place))
+            .collect()
     } else {
         Default::default()
     };
@@ -189,7 +192,7 @@ pub(super) fn plants(
             );
             area.has_item(near) || (x == 0 && road)
         };
-        // За усадьбой ухаживают: ни грибов, ни пней, один газон, посаженные деревья и кусты.
+        // За усадьбой ухаживают: ни пней, ни брёвен, один газон, посаженные деревья и кусты.
         if area.is_ramon {
             return Some((tile, super::ramon::plant(tile)?));
         }
@@ -421,8 +424,7 @@ fn spawn_plant(
 /// Кустик цветов. Сквозь него ходят, рубить его нельзя.
 fn spawn_flowers(commands: &mut Commands, art: &GameArt, root: Entity, bottom: Vec2, shrub: Shrub) {
     let center = bottom + Vec2::Y * (SHRUB_SIZE as f32 / 2.0);
-    // Ромашки ниже травинок, тени от них не видно.
-    if shrub != Shrub::Daisies {
+    if !shrub.is_low() {
         commands.spawn((
             ChildOf(root),
             Sprite {
