@@ -137,6 +137,12 @@ impl Canvas {
         self.area
     }
 
+    /// Та же картинка в другом месте холста.
+    pub fn moved(mut self, by: IVec2) -> Self {
+        self.area = IRect::from_corners(self.area.min + by, self.area.max + by);
+        self
+    }
+
     pub fn into_sheet(self) -> PixelSheet {
         PixelSheet {
             width: self.area.width() as usize,

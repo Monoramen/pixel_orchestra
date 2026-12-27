@@ -7,12 +7,12 @@ use bevy::math::{IVec2, IVec3, Vec2};
 
 use super::{
     super::facade::{Facade, brick},
-    format::{Color, Drawing, Mark, Skin},
+    format::{Color, Drawing, Mark, Skin, bow},
 };
 use crate::art::palette::TRANSPARENT;
 use crate::world::{
     iso::{Face, GABLED, HIPPED, Model, RIDGED, Side, leaves, shaded},
-    noise::hash,
+    noise::{hash, smooth},
 };
 
 pub fn at(x: i32, y: i32, z: i32) -> IVec3 {
@@ -24,7 +24,7 @@ fn trim(face: Face, _: IVec3) -> char {
     match face {
         Face::Top => 'ё',
         Face::South => 'Ы',
-        Face::Corner => 'Ь',
+        Face::Corner(_) => 'Ь',
         _ => 'Ъ',
     }
 }
@@ -37,6 +37,8 @@ fn half_shaded(color: char) -> char {
         'Б' => 'И',
         'ё' | 'Ы' => 'Ь',
         '(' => 'Ь',
+        // Стекло блестит и здесь.
+        'J' | 'U' | 'z' => color,
         other => shaded(other),
     }
 }
@@ -45,8 +47,7 @@ fn half_shaded(color: char) -> char {
 fn bricks(face: Face, dot: IVec3) -> char {
     match face {
         Face::South => brick(dot.x, dot.z),
-        // По скошенной грани сумма растёт через одну: чётность держит швы на месте.
-        Face::Corner => half_shaded(brick((dot.x + dot.y) & !1, dot.z)),
+        Face::Corner(along) => half_shaded(brick(along, dot.z)),
         Face::Top => 'Ж',
         _ => shaded(brick(dot.y, dot.z)),
     }
@@ -102,6 +103,195 @@ pub fn roofing(cover: Cover, height: i32, face: Face, place: IVec3) -> char {
     }
 }
 
+/// Шифер вальмовой крыши размером `size`.
+fn slate(size: IVec3, face: Face, dot: IVec3) -> char {
+    let Face::Slope(side, along) = face else {
+        return 'A';
+    };
+    let is_lit = matches!(side, Side::South | Side::West);
+    let [light, main, grey, dark] = match is_lit {
+        true => ['E', 'D', 'x', 'A'],
+        false => ['D', 'A', 'q', '5'],
+    };
+    // Рёбра там, где соседние скаты сходятся: до двух краёв одинаково далеко.
+    let from_x = dot.x.min(size.x - dot.x);
+    let from_y = dot.y.min(size.y - dot.y);
+    if (from_x - from_y).abs() <= 2 || dot.z >= size.z - 2 {
+        return light;
+    }
+    let place = IVec2::new(along, dot.z * 3);
+    if smooth(0, 151, place, 23.0) > 0.7 && !hash(0, 152, place / 2).is_multiple_of(3) {
+        return if is_lit { ']' } else { '[' };
+    }
+    if dot.z % 9 == 0 || along.rem_euclid(6) == 0 {
+        dark
+    } else if smooth(0, 153, place, 11.0) > 0.68 {
+        grey
+    } else {
+        main
+    }
+}
+
+/// Козырёк полукругом: столбики шириной в точку, у крайних верх ниже.
+pub fn canopy(
+    model: &mut Model,
+    place: IVec3,
+    size: IVec3,
+    is_east: bool,
+    is_rainbow: bool,
+    [top, side, middle]: [char; 3],
+) {
+    let IVec3 {
+        x: wide,
+        y: deep,
+        z: high,
+    } = size;
+    let front = if is_east { Face::East } else { Face::South };
+    for index in 0..wide {
+        let part = (index * 2 + 1 - wide) as f32 / wide as f32;
+        let up = (((1.0 - part * part).sqrt() * high as f32).round() as i32).max(3);
+        let (shift, column) = match is_east {
+            true => (at(0, index, 0), at(deep, 1, up)),
+            false => (at(index, 0, 0), at(1, deep, up)),
+        };
+        model.block(place + shift, column, move |face, dot| {
+            if face == front {
+                let far = part.hypot((dot.z as f32 + 0.5) / high as f32);
+                match far {
+                    _ if dot.z >= up - 2 || dot.z == 0 => side,
+                    _ if !is_rainbow => middle,
+                    ..0.22 => 'w',
+                    ..0.36 => 'u',
+                    ..0.48 => 'j',
+                    ..0.62 => 'y',
+                    ..0.74 => 'o',
+                    ..0.86 => 'r',
+                    _ => top,
+                }
+            } else if face == Face::Top && index % 8 != 4 {
+                top
+            } else {
+                side
+            }
+        });
+    }
+}
+
+/// Щипец под крышей: обшивка, а с часами — белый карниз по краям и циферблат.
+fn pediment(size: IVec3, face: Face, dot: IVec3, color: char, has_clock: bool) -> char {
+    let (along, wide) = match face {
+        Face::South => (dot.x, size.x),
+        _ => (dot.y, size.y),
+    };
+    let tone = if has_clock {
+        let edge = size.z as f32 * (1.0 - (2.0 * along as f32 / wide as f32 - 1.0).abs());
+        let from = IVec2::new(along - wide / 2, dot.z - size.z * 2 / 5);
+        let far = from.as_vec2().length();
+        let is_hand =
+            from.x == 0 && (0..9).contains(&from.y) || from.y == 0 && (0..7).contains(&from.x);
+        match far {
+            _ if far < 12.0 && is_hand => '<',
+            ..11.0 => 'w',
+            ..13.5 => '<',
+            _ if dot.z < 7 || dot.z as f32 > edge - 9.0 => 'ё',
+            _ => color,
+        }
+    } else if along % 6 == 0 {
+        shaded(color)
+    } else {
+        color
+    };
+    if face == Face::South {
+        tone
+    } else {
+        shaded(tone)
+    }
+}
+
+/// Буквы вывески 5×7, строки сверху вниз.
+const CAFE_LETTERS: [[u8; 7]; 4] = [
+    [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+    [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+    [0x04, 0x0E, 0x15, 0x15, 0x0E, 0x04, 0x04],
+    [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+];
+
+fn is_cafe_letter(x: i32, y: i32) -> bool {
+    if !(0..4 * 12).contains(&x) || !(0..14).contains(&y) || x % 12 >= 10 {
+        return false;
+    }
+    let row = CAFE_LETTERS[(x / 12) as usize][6 - (y / 2) as usize];
+    row >> (4 - x % 12 / 2) & 1 == 1
+}
+
+/// Мансардная крыша: столбики, у которых высота растёт от карнизов к коньку в два уклона.
+pub fn mansard(model: &mut Model, place: IVec3, size: IVec3) {
+    let IVec3 {
+        x: wide,
+        y: deep,
+        z: high,
+    } = size;
+    let (steep, low) = (deep / 6, high * 3 / 5);
+    let height = move |across: i32| {
+        let edge = across.min(deep - 1 - across);
+        match edge < steep {
+            true => (edge + 1) * low / steep,
+            false => low + (edge - steep) * (high - low) / (deep / 2 - steep),
+        }
+    };
+    let heights = move |dot: IVec2| height(dot.y.clamp(0, deep - 1));
+    model.field(place, size, heights, move |face, dot| {
+        if face == Face::East && dot.x >= wide - 2 {
+            let (along, up) = (dot.y, dot.z);
+            let window = [deep / 5, deep * 4 / 5 - 18]
+                .into_iter()
+                .find(|x| (*x..x + 18).contains(&along) && (12..36).contains(&up));
+            return match window {
+                Some(x) if along < x + 2 || along >= x + 16 || !(14..34).contains(&up) => 'w',
+                Some(x) if along == x + 9 => 'w',
+                Some(_) => 'L',
+                None if is_cafe_letter(along - (deep / 2 - 23), up - 17) => 'r',
+                None if up >= height(along) - 3 => 'w',
+                None if along % 5 == 0 => 'm',
+                None => 'l',
+            };
+        }
+        // Два мансардных окна на крутом южном скате.
+        let is_front = dot.y < steep;
+        let window = [wide / 5, wide * 3 / 5]
+            .into_iter()
+            .find(|x| is_front && (*x..x + 22).contains(&dot.x) && (8..low - 6).contains(&dot.z));
+        match window {
+            Some(x) if dot.x < x + 3 || dot.x >= x + 19 || dot.z < 11 || dot.z >= low - 9 => '7',
+            Some(x) if (dot.x - x + dot.z / 2) % 14 < 4 => 'c',
+            Some(_) => 'L',
+            None if dot.x % 14 == 0 => '%',
+            None if dot.z == low - 1 => '%',
+            None if dot.y < steep => 'Z',
+            None => 'Ф',
+        }
+    });
+}
+
+/// Скат шатра: фальцы идут от карниза вверх, рёбра светлые. К востоку скаты темнее.
+fn tent_sheets(way: IVec2, along: i32, edge: i32) -> char {
+    let tones = match (way.x, way.y) {
+        (0, -1) => ['^', '~', '!'],
+        (1, -1) => ['~', '!', '@'],
+        (1, _) => ['!', '@', '<'],
+        (0, _) => ['~', '!', '!'],
+        _ => ['^', '~', '~'],
+    };
+    // Дальние скаты видны почти с ребра: фальцы на них рябили бы, а тонкое ребро рвалось бы.
+    let is_far = way.y > 0 || way.x < 0;
+    match along.rem_euclid(12) {
+        _ if edge <= i32::from(is_far) => tones[0],
+        _ if is_far => tones[1],
+        6 => tones[2],
+        _ => tones[1],
+    }
+}
+
 /// Плоская железная крыша за парапетом.
 fn deck(place: IVec3) -> char {
     if place.x % 24 == 0 { '@' } else { '!' }
@@ -119,6 +309,8 @@ impl Skin {
                 Face::Top => 'ё',
                 Face::South if dot.z % 8 == 0 => ')',
                 Face::South => '(',
+                Face::Corner(_) if dot.z % 8 == 0 => 'Ъ',
+                Face::Corner(_) => 'Ь',
                 _ if dot.z % 8 == 0 => 'Ё',
                 _ => ')',
             },
@@ -147,6 +339,7 @@ impl Skin {
             },
             Self::Cave => cave(size.x.max(size.y), size.z, along, dot.z),
             Self::Balusters => baluster(face, along, dot.z, size.z),
+            Self::Ivy => ivy(size, along, face, dot),
             Self::Leaves => clipped(leaves(face, dot)),
             Self::Lawn => match hash(0, 91, dot.truncate().div_euclid(IVec2::new(2, 2))) % 8 {
                 _ if face != Face::Top => '1',
@@ -173,6 +366,31 @@ impl Skin {
                 _ => 'N',
             },
             Self::Deck => deck(dot),
+            Self::Slate => slate(size, face, dot),
+            Self::Gabled {
+                gable,
+                tones: (light, main, dark),
+                step,
+                is_rusty,
+                clock,
+            } => match face {
+                Face::Slope(side, along) => {
+                    let is_lit = matches!(side, Side::South | Side::West);
+                    let place = IVec2::new(along, dot.z * 3);
+                    let is_rust = *is_rusty
+                        && smooth(0, 154, place, 14.0) > 0.66
+                        && !hash(0, 155, place / 2).is_multiple_of(3);
+                    let tone = match along.rem_euclid((*step).max(2)) {
+                        _ if dot.z >= size.z - 2 => light.0,
+                        _ if is_rust => '[',
+                        0 => dark.0,
+                        1 if is_lit => light.0,
+                        _ => main.0,
+                    };
+                    if is_lit { tone } else { shaded(tone) }
+                }
+                face => pediment(size, face, dot, gable.0, *clock),
+            },
             Self::Knob => match face {
                 Face::Round(out) if out.x > 0.75 => 'Ъ',
                 Face::Round(out) if out.x > 0.4 => 'Ь',
@@ -182,6 +400,7 @@ impl Skin {
             Self::Plain(top, south, east) => match face {
                 Face::Top => top.0,
                 Face::South => south.0,
+                Face::Corner(_) => half_shaded(south.0),
                 _ => east.0,
             },
             Self::Masonry(low, high) => match face {
@@ -220,7 +439,29 @@ impl Skin {
                 Face::Slope(Side::South | Side::West, _) => light.0,
                 _ => dark.0,
             },
-            Self::Metal => roofing(Cover::Metal, size.z, face, dot),
+            Self::Metal => match face {
+                Face::Tent(way, along, edge) => tent_sheets(way, along, edge),
+                _ => roofing(Cover::Metal, size.z, face, dot),
+            },
+            Self::TornMetal(holes) => {
+                let hole = holes.iter().find_map(|&(x, y, w, h)| {
+                    let Face::Slope(_, along) = face else {
+                        return None;
+                    };
+                    let place = IVec2::new(along - x, dot.z - y);
+                    // Край рваный.
+                    let rag = (hash(0, 141, place.div_euclid(IVec2::splat(3))) % 3) as i32;
+                    let size = IVec2::new(w, h) - rag;
+                    let is_in = place.cmpge(IVec2::splat(rag)).all() && place.cmplt(size).all();
+                    is_in.then_some(place)
+                });
+                match hole {
+                    Some(place) if place.x.rem_euclid(9) < 2 => 'b',
+                    Some(place) if place.y.rem_euclid(6) == 0 => 'B',
+                    Some(_) => 'z',
+                    None => roofing(Cover::Metal, size.z, face, dot),
+                }
+            }
             Self::RedTiles => roofing(Cover::Tiles, size.z, face, dot),
             Self::FringedMetal {
                 edge,
@@ -248,6 +489,24 @@ impl Skin {
                 }
             }
         }
+    }
+}
+
+/// Плющ: чем выше, тем уже и реже.
+fn ivy(size: IVec3, along: i32, face: Face, dot: IVec3) -> char {
+    let wide = size.x.max(size.y);
+    let up = dot.z as f32 / size.z as f32;
+    let tuft = IVec2::new(along, dot.z).div_euclid(IVec2::new(3, 3));
+    let from_middle = (2 * along + 1 - wide).abs() as f32 / wide as f32;
+    let ragged = hash(0, 142, tuft) % 100;
+    // Побеги тянутся вверх каждый на свою высоту.
+    let shoot = (hash(0, 150, IVec2::new(along.div_euclid(4), size.z)) % 100) as f32 / 100.0;
+    if up > 0.45 + shoot * 0.55 || from_middle * 0.7 + up * 0.35 + ragged as f32 / 140.0 > 1.25 {
+        return TRANSPARENT;
+    }
+    match hash(0, 143, IVec2::new(along, dot.z).div_euclid(IVec2::splat(2))) % 24 {
+        0 => 'Я',
+        _ => clipped(leaves(face, dot)),
     }
 }
 
@@ -418,6 +677,92 @@ impl Mark {
             } => x
                 .iter()
                 .for_each(|x| facade.arched(*x, *y, *w, *h, frame.0, bar.0)),
+            Self::RoundArch {
+                x,
+                y,
+                size,
+                fill,
+                is_brick: false,
+            } => {
+                x.iter()
+                    .for_each(|x| facade.round_arch(*x, *y, size.0, size.1, *fill));
+            }
+            Self::RoundArch {
+                x, y, size, fill, ..
+            } => {
+                x.iter()
+                    .for_each(|x| facade.brick_arch(*x, *y, size.0, size.1, *fill));
+            }
+            Self::Oculus { x, y, r } => x.iter().for_each(|x| facade.oculus(*x, *y, *r)),
+            Self::Pointed { x, y, size } => {
+                x.iter()
+                    .for_each(|x| facade.pointed(*x, *y, size.0, size.1));
+            }
+            Self::Plaster { share, color } => {
+                for y in 0..height {
+                    for x in 0..width {
+                        // Пятна тянутся вдоль стены, а их края крошатся.
+                        let spot = smooth(0, 144, IVec2::new(x, y * 3 / 2), 17.0);
+                        let crumb = smooth(0, 145, IVec2::new(x, y), 3.0);
+                        let left = *share as f32 / 100.0 - (spot * 0.72 + crumb * 0.28);
+                        if left > 0.0 && "БГДЖИ".contains(facade.at(x, y)) {
+                            let is_edge = left < 0.03;
+                            facade.dot(x, y, if is_edge { shaded(color.0) } else { color.0 });
+                        }
+                    }
+                }
+            }
+            Self::Casement { x, y, size } => {
+                x.iter()
+                    .for_each(|x| facade.casement(*x, *y, size.0, size.1));
+            }
+            Self::Peel { share, from, color } => {
+                for y in 0..height {
+                    for x in 0..width {
+                        let spot = smooth(0, 148, IVec2::new(x, y * 3 / 2), 13.0);
+                        let crumb = smooth(0, 149, IVec2::new(x, y), 3.0);
+                        let is_off = spot * 0.75 + crumb * 0.25 < *share as f32 / 100.0;
+                        if is_off && facade.at(x, y) == from.0 {
+                            facade.dot(x, y, color.0);
+                        }
+                    }
+                }
+            }
+            Self::Logs => facade.logs(),
+            Self::LogEnds(x) => x.iter().for_each(|x| facade.log_ends(*x)),
+            Self::Fieldstone(h) => {
+                for y in 0..*h {
+                    for x in 0..width {
+                        facade.dot(x, y, fieldstone(x, y));
+                    }
+                }
+                facade.rect(0, *h, width, 1, 'B');
+            }
+            Self::Carved {
+                x,
+                y,
+                size: (w, h),
+                frame,
+                edge,
+                is_shut,
+            } => x.iter().for_each(|x| {
+                facade.carved(
+                    IVec2::new(*x, *y),
+                    IVec2::new(*w, *h),
+                    [frame.0, edge.0],
+                    *is_shut,
+                )
+            }),
+            Self::Blind {
+                x,
+                y,
+                size: (w, h),
+                fill,
+                rim,
+            } => x.iter().for_each(|x| {
+                facade.blind(IVec2::new(*x, *y), IVec2::new(*w, *h), [fill.0, rim.0])
+            }),
+            Self::Corbels(y) => facade.corbels(*y),
             Self::Lancet { x, y, size } => {
                 x.iter().for_each(|x| facade.lancet(*x, *y, size.0, size.1));
             }
@@ -470,6 +815,186 @@ impl Turn {
             _ => sides,
         }
     }
+}
+
+/// Стена без крыши. Верх обломан по кирпичам: ступени шириной с кирпич и высотой в ряд.
+pub fn ruin(
+    model: &mut Model,
+    place: IVec3,
+    size: IVec3,
+    tops: &'static [(i32, i32)],
+    south: Facade,
+    east: Facade,
+) {
+    let is_wide = size.x > size.y;
+    let heights = move |dot: IVec2| {
+        let along = if is_wide { dot.x } else { dot.y };
+        let step = along.div_euclid(6);
+        let along = step * 6 + 3;
+        let next = tops.iter().position(|(x, _)| *x > along);
+        let next = next.unwrap_or(tops.len() - 1).max(1);
+        let ((x, from), (end, to)) = (tops[next - 1], tops[next]);
+        let up = from + (to - from) * (along - x) / (end - x).max(1);
+        let is_flat = from == to;
+        let gap = (hash(0, 146, IVec2::new(step, 0)) % 3) as i32;
+        let up = if is_flat { up } else { up / 4 * 4 - gap * 2 };
+        up.min(size.z)
+    };
+    model.field(place, size, heights, move |face, dot| match face {
+        Face::South => south.at(dot.x, dot.z),
+        Face::East => match east.at(dot.y, dot.z) {
+            TRANSPARENT => TRANSPARENT,
+            color => shaded(color),
+        },
+        _ if hash(0, 147, dot.truncate().div_euclid(IVec2::splat(4))).is_multiple_of(4) => 'Г',
+        _ => '&',
+    });
+}
+
+pub fn merlons(model: &mut Model, place: IVec3, size: IVec2) {
+    const WIDE: i32 = 6;
+    let is_wide = size.x > size.y;
+    let (long, thick) = (size.max_element(), size.min_element());
+    let gaps = ((long - WIDE) / 11).max(1);
+    for index in 0..=gaps {
+        let along = (long - WIDE) * index / gaps;
+        let (shift, size) = match is_wide {
+            true => (at(along, 0, 0), at(WIDE, thick, 5)),
+            false => (at(0, along, 0), at(thick, WIDE, 5)),
+        };
+        model.block(place + shift, size, bricks);
+        model.trim(place + shift + at(0, -1, 5), size.with_z(3) + at(0, 2, 0));
+    }
+}
+
+pub fn truss(model: &mut Model, place: IVec3, size: IVec3) {
+    /// Расстояние между стойками.
+    const PANEL: i32 = 13;
+    const CHORD: i32 = 4;
+    let iron = || plain('!', '@', '<');
+    let (long, high) = (size.y, size.z - CHORD);
+    let top = move |y: i32| {
+        let part = (y as f32 + 0.5) / long as f32;
+        high / 5 + (high as f32 * 0.8 * 4.0 * part * (1.0 - part)) as i32
+    };
+    // Раскосы и стойки в один слой: между ними видно насквозь.
+    model.block(place + at(1, 0, 0), size.with_x(2), move |face, dot| {
+        let up = top(dot.y);
+        let (panel, along) = (dot.y / PANEL, dot.y % PANEL);
+        let brace = if panel % 2 == 0 { along } else { PANEL - along } * up / PANEL;
+        let is_iron = dot.z <= up && (along < 2 || (dot.z - brace).abs() <= 1);
+        match face {
+            Face::East if is_iron => '=',
+            _ => TRANSPARENT,
+        }
+    });
+    model.block(place, at(size.x, long, 3), iron());
+    for y in (0..long).step_by(3) {
+        let deep = 3.min(long - y);
+        model.block(
+            place + at(0, y, top(y + 1)),
+            at(size.x, deep, CHORD),
+            iron(),
+        );
+    }
+}
+
+/// Пролёт моста. Он собран из ломтиков в две точки, поэтому дуга ровная.
+pub fn bridge_span(model: &mut Model, place: IVec3, size: IVec2, up: i32) {
+    const SLICE: i32 = 2;
+    const RAIL: i32 = 15;
+    /// Сколько точек от настила до пят арки.
+    const DEEP: i32 = 24;
+    let (long, wide) = (size.x, size.y);
+    let high = move |x: i32| bow((x as f32 + 0.5) / long as f32, up).round() as i32;
+    let iron = || plain('~', '@', '<');
+    // Арка: у столбов глубокая, посередине прижата к настилу.
+    let truss = move |face: Face, dot: IVec3| {
+        let (top, z) = (high(dot.x), dot.z - DEEP);
+        let low = bow((dot.x as f32 + 0.5) / long as f32, up + DEEP - 9) as i32 - DEEP;
+        let along = dot.x.rem_euclid(14);
+        let brace = low + (top - low) * along / 14;
+        let is_iron = (low..low + 3).contains(&z)
+            || z > low && z < top && (along < 2 || (z - brace).abs() <= 1);
+        match face {
+            Face::South if is_iron && z == low + 2 => '!',
+            Face::South if is_iron => '<',
+            _ => TRANSPARENT,
+        }
+    };
+    // Перила: стойки, прутья и пояс из завитков под поручнем.
+    let rail = move |face: Face, dot: IVec3| {
+        let z = dot.z - high(dot.x);
+        let curl = IVec2::new(dot.x.rem_euclid(6), z - (RAIL - 6));
+        let is_curl = matches!((curl.x, curl.y), (0 | 3, 1 | 2) | (1 | 2, 0 | 3) | (4, 1));
+        let is_iron = (0..RAIL).contains(&z)
+            && (dot.x % 18 < 2
+                || z == 1
+                || z == RAIL - 7
+                || (2..RAIL - 7).contains(&z) && dot.x % 3 == 0
+                || is_curl);
+        match face {
+            Face::South if is_iron && dot.x % 18 < 2 => '@',
+            Face::South if is_iron => '<',
+            _ => TRANSPARENT,
+        }
+    };
+    for y in [wide - 3, 1] {
+        let tall = at(long, 2, up + DEEP);
+        model.block(place + at(0, y, -DEEP), tall, truss);
+    }
+    for x in (0..long).step_by(SLICE as usize) {
+        let slice = place + at(x, 0, high(x));
+        model.block(slice - at(0, 0, 4), at(SLICE, wide, 4), move |face, dot| {
+            let plank = (x + dot.x) / 4;
+            let look = hash(0, 148, IVec2::new(plank, 0)) % 5;
+            match face {
+                Face::Top if (x + dot.x) % 4 == 0 => 'b',
+                // Доски потёрты посередине, где ходят.
+                Face::Top if hash(0, 149, IVec2::new(plank, dot.y / 5)).is_multiple_of(9) => 'D',
+                Face::Top => ['8', 'E', 't', '8', 'E'][look as usize],
+                Face::South if (x + dot.x) % 4 == 0 => 'B',
+                Face::South => 'b',
+                _ => 'B',
+            }
+        });
+    }
+    for y in [wide - 3, 1] {
+        model.block(place + at(0, y, 0), at(long, 1, up + RAIL), rail);
+        for x in (0..long).step_by(SLICE as usize) {
+            let slice = place + at(x, y - 1, high(x) + RAIL);
+            model.block(slice, at(SLICE, 3, 2), iron());
+        }
+    }
+}
+
+pub fn smokestack(model: &mut Model, place: IVec3, (low, high): (i32, i32), h: i32) {
+    /// Труба сложена из цилиндров такой высоты.
+    const STEP: i32 = 4;
+    let middle = place + at(low / 2, low / 2, 0);
+    let mut drum = |side: i32, z: i32, h: i32, skin: Box<dyn Fn(Face, IVec3) -> char>| {
+        let corner = middle + at(-side / 2, -side / 2, z);
+        model.drum(corner, at(side, side, h), skin);
+    };
+    let stone = |face, dot: IVec3| match face {
+        Face::Top => 'ё',
+        _ if dot.z == 0 => 'Ъ',
+        _ => rounded(face, 'Ы'),
+    };
+    for z in (0..h).step_by(STEP as usize) {
+        let side = low + (high - low) * z / h;
+        let half = side / 2;
+        let skin = move |face, dot: IVec3| {
+            // Кладка ровная по всей трубе, хотя цилиндры разной ширины.
+            let along = dot.x + dot.y - 2 * half + 200;
+            rounded(face, brick(along, dot.z + z))
+        };
+        drum(half * 2, z, STEP.min(h - z), Box::new(skin));
+    }
+    drum(low + 6, 0, 10, Box::new(stone));
+    drum(high + 4, h - 16, 3, Box::new(stone));
+    drum(high + 6, h, 6, Box::new(stone));
+    drum(high - 4, h + 6, 1, Box::new(plain('z', 'z', 'z')));
 }
 
 impl Model {
@@ -702,12 +1227,24 @@ pub fn cone_roof(model: &mut Model, place: IVec3, side: i32, h: i32, pole: i32) 
     );
 }
 
-/// Восьмигранный ствол башни: углы срезаны на `cut`, рисунки ложатся на прямые грани.
-pub fn shaft(model: &mut Model, place: IVec3, size: IVec3, cut: i32, south: Facade, east: Facade) {
+/// Восьмигранный ствол башни: углы срезаны на `cut`, рисунки ложатся на прямые грани,
+/// а `front` — на скошенную, которая смотрит на зрителя.
+pub fn shaft(
+    model: &mut Model,
+    place: IVec3,
+    size: IVec3,
+    cut: i32,
+    south: Facade,
+    east: Facade,
+    front: Option<Facade>,
+) {
     model.octagon(place, size, cut, move |face, dot| match face {
         Face::South => south.at(dot.x - cut, dot.z),
         Face::East => shaded(east.at(dot.y - cut, dot.z)),
-        Face::Corner => bricks(face, dot),
+        Face::Corner(along) => match &front {
+            Some(front) => half_shaded(front.at(along, dot.z)),
+            None => bricks(face, dot),
+        },
         _ => deck(dot),
     });
 }
@@ -724,7 +1261,7 @@ pub fn foot(model: &mut Model, side: i32, cut: i32) {
                 Face::Top => 'ё',
                 Face::South if dot.z == h - 1 => 'ё',
                 Face::South => 'Ы',
-                Face::Corner => 'Ь',
+                Face::Corner(_) => 'Ь',
                 _ => 'Ъ',
             },
         );
@@ -738,7 +1275,7 @@ pub fn crown(model: &mut Model, place: IVec3, side: i32, cut: i32) {
         let skin = move |face: Face, dot: IVec3| {
             let along = match face {
                 Face::South => dot.x,
-                Face::Corner => (dot.x + dot.y) / 2,
+                Face::Corner(_) => (dot.x + dot.y) / 2,
                 _ => dot.y,
             };
             match face {
@@ -1110,7 +1647,7 @@ pub fn arc(
             }
             let face = match east {
                 0.8.. => Face::East,
-                0.45.. => Face::Corner,
+                0.45.. => Face::Corner(2 * along),
                 _ => Face::South,
             };
             skin.color(size, face, at(along, along, dot.z))

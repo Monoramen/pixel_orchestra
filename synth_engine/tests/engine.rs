@@ -649,3 +649,191 @@ fn pedal_holds_released_notes() {
     ]);
     assert_eq!(peak(&stopped[2 * second..]), 0.0);
 }
+
+/// Гитара без случайностей: только струна и датчики.
+fn pure_guitar() -> TrackKit {
+    TrackKit::new(MachineKind::Guitar)
+        .with(ParamId::Knob6, 0.0)
+        .with(ParamId::Drift, 0.0)
+}
+
+fn key_hz(key: u8) -> f64 {
+    440.0 * ((f64::from(key) - 69.0) / 12.0).exp2()
+}
+
+#[test]
+fn guitar_effects_separate_the_channels_and_the_room_rings_after_release() {
+    let render = |chorus, reverb| {
+        let mut engine = engine(48_000.0, pure_guitar().with(ParamId::AmpRelease, 0.01));
+        let mut left = vec![0.0; 120_000];
+        let mut right = left.clone();
+        assert_no_alloc(|| {
+            engine.set_guitar_fx(0, chorus, reverb);
+            engine.process(
+                &[hit(0), release_key(4800, BASE_KEY)],
+                &mut left,
+                &mut right,
+            );
+        });
+        let side = left
+            .iter()
+            .zip(right)
+            .map(|(l, r)| l - r)
+            .collect::<Vec<_>>();
+        assert_eq!(peak(&left[115_200..]), 0.0);
+        (peak(&side), peak(&left[12_000..]))
+    };
+    let (dry, tail) = render(0.0, 0.0);
+    assert!(dry < 1e-6 && tail == 0.0);
+    let (wide, tail) = render(0.14, 0.0);
+    assert!(wide > 0.001 && tail == 0.0);
+    let (wide, tail) = render(0.0, 0.17);
+    assert!(wide > 0.001 && tail > 1e-5);
+}
+
+#[test]
+fn held_guitar_keeps_ringing_without_effects() {
+    for key in [40, 60, 64, 69] {
+        let mut engine = engine(48_000.0, pure_guitar());
+        engine.set_guitar_fx(0, 0.0, 0.0);
+        let sound = play(&mut engine, &[hit_key(0, key)], 156_000);
+        let level = |start| tone(&sound[start..start + 12_000], key_hz(key), 48_000.0);
+        let db = 20.0 * (level(144_000) / level(6_000)).log10();
+        println!("клавиша {key}, через 3 с: {db:.1} дБ");
+        assert!((-35.0..-5.0).contains(&db), "{key}: {db}");
+    }
+}
+
+#[test]
+fn guitar_is_in_tune_over_its_whole_neck() {
+    for rate in RATES {
+        for key in (40..=96).step_by(7) {
+            let sound = play(
+                &mut engine(rate, pure_guitar()),
+                &[hit_key(0, key)],
+                rate as usize,
+            );
+            // В самом начале струна натянута щипком и звучит чуть выше.
+            let part = &sound[rate as usize / 4..];
+            let level = |cents: i32| {
+                let hz = key_hz(key) * (f64::from(cents) / 1200.0).exp2();
+                tone(part, hz, f64::from(rate))
+            };
+            let cents = (-30..=30).max_by(|a, b| level(*a).total_cmp(&level(*b)));
+            let cents = cents.unwrap();
+            println!("{rate}, клавиша {key}: {cents}");
+            assert!(cents.abs() <= 3, "{rate}, клавиша {key}: {cents} ц");
+        }
+    }
+}
+
+#[test]
+fn guitar_is_as_loud_on_every_key_and_does_not_pile_up() {
+    for key in (40..=88).step_by(6) {
+        let hits: Vec<_> = (0..40).map(|index| hit_key(index * 4_801, key)).collect();
+        let kit = TrackKit::new(MachineKind::Guitar);
+        let sound = play(&mut engine(48_000.0, kit), &hits, 40 * 4_801);
+        let (first, all) = (peak(&sound[..4_801]), peak(&sound));
+        println!("клавиша {key}: {first:.2}, при повторах {all:.2}");
+        assert!((0.1..0.8).contains(&first), "клавиша {key}: {first}");
+        assert!(all < 1.0, "клавиша {key}: {all}");
+    }
+}
+
+/// Верхние гармоники струны гаснут раньше основного тона, а ладонь глушит её всю.
+#[test]
+fn guitar_string_gets_duller_and_the_palm_mutes_it() {
+    let run = |kit| play(&mut engine(48_000.0, kit), &[hit_key(0, 52)], 96_000);
+    let level = |sound: &[f32], start: usize, number: f64| {
+        let part = &sound[start..start + 12_000];
+        tone(part, key_hz(52) * number, 48_000.0)
+    };
+    let open = run(pure_guitar());
+    let fall = |number| level(&open, 60_000, number) / level(&open, 2_000, number);
+    assert!(fall(9.0) < 0.5 * fall(1.0), "{} и {}", fall(9.0), fall(1.0));
+
+    let muted = run(pure_guitar().with(ParamId::Knob7, 0.7));
+    let (rings, stops) = (level(&open, 40_000, 1.0), level(&muted, 40_000, 1.0));
+    assert!(stops < 0.05 * rings, "{stops} и {rings}");
+}
+
+/// Хрип — это новые гармоники. Чистая гитара их не добавляет, громкость при этом почти та же.
+#[test]
+fn crunch_squeezes_the_guitar_but_keeps_it_as_loud() {
+    let measure = |crunch| {
+        let kit = pure_guitar().with(ParamId::Knob6, crunch);
+        let loud = |velocity| {
+            let note = Event::NoteOn {
+                track: 0,
+                key: 57,
+                velocity,
+            };
+            let sound = play(&mut engine(48_000.0, kit), &[at(0, note)], 24_000);
+            let power = sound.iter().map(|s| s * s).sum::<f32>() / sound.len() as f32;
+            power.sqrt()
+        };
+        (loud(0.5), loud(1.0))
+    };
+    let ((quiet, clean), (squeezed, crunchy)) = (measure(0.0), measure(0.8));
+    println!("чистая {quiet:.3} и {clean:.3}, хриплая {squeezed:.3} и {crunchy:.3}");
+    assert!(crunchy / squeezed < 0.75 * clean / quiet);
+    assert!(
+        (0.5..2.5).contains(&(crunchy / clean)),
+        "{crunchy} и {clean}"
+    );
+}
+
+/// Толстая струна жёсткая: её верхние гармоники выше целых кратных, а основной тон на месте.
+#[test]
+fn thick_guitar_string_is_stiff() {
+    let sound = play(
+        &mut engine(48_000.0, pure_guitar()),
+        &[hit_key(0, 40)],
+        60_000,
+    );
+    let part = &sound[4_000..52_000];
+    let sharp = |number: f64| {
+        let level = |cents: i32| {
+            let hz = key_hz(40) * number * (f64::from(cents) / 1200.0).exp2();
+            tone(part, hz, 48_000.0)
+        };
+        (-20..=60)
+            .max_by(|a, b| level(*a).total_cmp(&level(*b)))
+            .unwrap()
+    };
+    let cents = [1.0, 6.0, 12.0].map(sharp);
+    println!("{cents:?}");
+    // У настоящей струны 1200 × log₂ √(1 + B × n²): 3 и 14 центов.
+    assert!(cents[0].abs() <= 3 && cents[1] >= cents[0], "{cents:?}");
+    assert!((7..=22).contains(&(cents[2] - cents[0])), "{cents:?}");
+}
+
+/// Две ноты на одной струне подряд не звучат, а в аккорде расходятся по разным струнам.
+#[test]
+fn one_guitar_string_plays_one_note() {
+    // «До» и «ре» первой октавы лежат на второй струне.
+    let both = |gap: usize| {
+        let hits = [hit_key(0, 60), hit_key(gap, 62)];
+        let mut engine = engine(48_000.0, pure_guitar());
+        let sound = play(&mut engine, &hits, 72_000);
+        let part = &sound[36_000..];
+        tone(part, key_hz(60), 48_000.0) / tone(part, key_hz(62), 48_000.0)
+    };
+    let (chord, tune) = (both(600), both(14_400));
+    println!("вместе {chord:.3}, подряд {tune:.3}");
+    assert!(chord > 0.3 && tune < 0.05, "{chord} и {tune}");
+}
+
+#[test]
+fn high_guitar_notes_do_not_whistle() {
+    let track = pure_guitar().with(ParamId::Knob6, 0.6);
+    let sound = play(&mut engine(48_000.0, track), &[hit_key(0, 88)], 48_000);
+    let part = &sound[8_000..40_000];
+    let worst = (150..1_100)
+        .step_by(3)
+        .map(|hz| tone(part, f64::from(hz), 48_000.0))
+        .fold(0.0, f64::max);
+    let db = 20.0 * (worst / tone(part, key_hz(88), 48_000.0)).log10();
+    println!("отражения {db:.1} дБ");
+    assert!(db < -45.0, "{db}");
+}

@@ -6,6 +6,7 @@ mod clap;
 mod cowbell;
 mod cymbal;
 mod dual_vco;
+mod guitar;
 mod hat;
 mod kick_deep;
 mod kick_hard;
@@ -14,6 +15,8 @@ mod rhodes;
 mod rim;
 mod snare;
 mod tom;
+
+pub(crate) use guitar::string_of;
 
 use crate::params::ParamInfo;
 
@@ -61,6 +64,9 @@ macro_rules! machines {
             }
         }
 
+        /// Струна гитары большая, но в `Box` её не убрать: машина меняется в звуковом потоке,
+        /// где нельзя выделять память.
+        #[expect(clippy::large_enum_variant)]
         pub(crate) enum Machine {
             $($name($model),)*
         }
@@ -129,19 +135,24 @@ machines! {
     Air = air::Air,
     /// Электропиано: камертон и магнитный датчик. Затухает само, а отпущенная клавиша его глушит.
     Rhodes = rhodes::Rhodes,
+    /// Электрогитара: струна, два датчика и ламповый усилитель. Отпущенная клавиша глушит струну.
+    Guitar = guitar::Guitar,
 }
 
 impl MachineKind {
     /// Нота звучит, пока держат клавишу. Остальные машины отпускания не замечают.
     pub fn is_held(self) -> bool {
-        matches!(self, Self::DualVco | Self::Air | Self::Rhodes)
+        matches!(
+            self,
+            Self::DualVco | Self::Air | Self::Rhodes | Self::Guitar
+        )
     }
 
     /// Машина играет мелодии и аккорды, а не только удары.
     pub fn is_melodic(self) -> bool {
         matches!(
             self,
-            Self::DualVco | Self::Modal | Self::Chip | Self::Rhodes
+            Self::DualVco | Self::Modal | Self::Chip | Self::Rhodes | Self::Guitar
         )
     }
 

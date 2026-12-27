@@ -221,13 +221,15 @@ fn closed_pad_does_not_answer() {
     groovebox.turn(&mut song, ParamId::Knob2, 1.0, false);
     groovebox.change_machine(&mut song, true, false);
     groovebox.change_sound(&mut song, &Backpack::full(), true, false);
-    groovebox.start_stroke(&mut song, 0);
+    groovebox.start_stroke(&mut song, 0, true);
     groovebox.press_key(&mut song, Finger::Mouse, 0, None);
     groovebox.toggle_recording(&mut song);
+    groovebox.press_model(&mut song, 4, None);
     groovebox.select(&song, 3);
     assert!(groovebox.outbox.is_empty() && !groovebox.recording);
     assert!(song.is_empty() && !song.can_undo());
-    assert_eq!(groovebox.pad, 0);
+    // Посмотреть на неё можно.
+    assert_eq!(groovebox.pad, 3);
 
     song.open(find("synth").unwrap());
     groovebox.leave_closed_pad(&song);
@@ -247,7 +249,7 @@ fn guest_has_knobs_and_keys_but_no_steps() {
     groovebox.leave_closed_pad(&song);
     assert_eq!(groovebox.pad, GUEST);
 
-    groovebox.start_stroke(&mut song, 0);
+    groovebox.start_stroke(&mut song, 0, true);
     groovebox.toggle_recording(&mut song);
     groovebox.change_machine(&mut song, true, true);
     groovebox.change_sound(&mut song, &Backpack::full(), true, true);
@@ -357,7 +359,7 @@ fn choice_knob_moves_by_one_option() {
 #[test]
 fn stroke_paints_steps_and_is_undone_at_once() {
     let (mut groovebox, mut song) = device();
-    groovebox.start_stroke(&mut song, 0);
+    groovebox.start_stroke(&mut song, 0, true);
     groovebox.paint(&mut song, 1);
     groovebox.stroke = None;
     groovebox.paint(&mut song, 2);
@@ -385,7 +387,7 @@ fn sounded(groovebox: &mut Groovebox) -> (Vec<u8>, Vec<u8>) {
 fn computer_keys_play_notes_while_held() {
     let mut app = game();
     tap(&mut app, KeyCode::KeyE);
-    tap(&mut app, KeyCode::KeyK);
+    tap(&mut app, KeyCode::Digit5);
     let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
     keys.press(KeyCode::KeyZ);
     keys.press(KeyCode::KeyS);
@@ -411,7 +413,7 @@ fn computer_keys_play_notes_while_held() {
 fn mouse_slides_over_the_piano() {
     let mut app = game();
     tap(&mut app, KeyCode::KeyE);
-    drag(&mut app, &[center(Target::Button(Button::Keys))]);
+    drag(&mut app, &[center(Target::Family(Family::Synths))]);
     let low = |key| {
         let rect = Target::Key(key).rect();
         IVec2::new(rect.center().x, rect.max.y - 3)
@@ -420,7 +422,7 @@ fn mouse_slides_over_the_piano() {
     let groovebox = app.world().resource::<Groovebox>();
     assert!(groovebox.held.is_empty());
     assert_eq!(groovebox.shown_note, Some(52));
-    assert_eq!(groovebox.chords[0], chord(&[52]), "скольжение не аккорд");
+    assert_eq!(groovebox.chords[4], chord(&[52]), "скольжение не аккорд");
 }
 
 #[test]
@@ -436,7 +438,7 @@ fn played_chord_is_placed_on_steps() {
     let heard = (vec![48, 52, 55], vec![48, 52, 55]);
     assert_eq!(sounded(&mut groovebox), heard);
 
-    groovebox.start_stroke(&mut song, 3);
+    groovebox.start_stroke(&mut song, 3, true);
     assert_eq!(song.step(5, 3).keys, chord(&[48, 52, 55]));
     groovebox.select(&song, 5);
     let (on, off) = sounded(&mut groovebox);
@@ -483,20 +485,20 @@ fn machine_goes_around_and_resets_to_its_own_knobs() {
 #[test]
 fn bank_changes_the_whole_sound_but_not_the_notes_and_is_undone() {
     let (mut groovebox, mut song) = device();
-    let [synth, keytar] = ["synth", "keytar"].map(|id| find(id).unwrap());
+    let [synth, guitar] = ["synth", "electric_guitar"].map(|id| find(id).unwrap());
     groovebox.select(&song, 4);
+    groovebox.start_stroke(&mut song, 3, true);
     groovebox.outbox.clear();
-    groovebox.start_stroke(&mut song, 3);
     groovebox.turn(&mut song, ParamId::Cutoff, 0.3, true);
     let (steps, turned) = (*song.step(4, 3), *song.kit(4));
 
     let backpack = Backpack::full();
     groovebox.change_sound(&mut song, &backpack, true, false);
-    assert_eq!(song.source(4), Some(keytar));
-    assert_eq!(*song.kit(4), BANK[keytar].kit());
+    assert_eq!(song.source(4), Some(guitar));
+    assert_eq!(*song.kit(4), BANK[guitar].kit());
     assert_eq!(*song.step(4, 3), steps);
-    let heard = song.pitch(4, 60);
-    assert_eq!(sounded(&mut groovebox), (vec![heard], vec![heard]));
+    // Струна звенит, пока её не заглушат.
+    assert_eq!(sounded(&mut groovebox), (vec![song.pitch(4, 60)], vec![]));
 
     song.undo();
     assert_eq!((song.source(4), *song.kit(4)), (Some(synth), turned));
@@ -505,7 +507,7 @@ fn bank_changes_the_whole_sound_but_not_the_notes_and_is_undone() {
         groovebox.change_sound(&mut song, &backpack, forward, true);
     }
     assert_eq!(song.source(4), Some(synth));
-    assert!(groovebox.outbox.is_empty());
+    assert!(groovebox.outbox.iter().all(|cue| !cue.on));
 }
 
 #[test]
@@ -516,10 +518,10 @@ fn bank_offers_only_found_sounds() {
     assert_eq!(song.source(0), find("kick"));
     assert!(!song.can_undo() && groovebox.outbox.is_empty());
 
-    let tom = Source::find("tom").unwrap();
-    backpack.add(tom, 2);
+    let crash = Source::find("crash").unwrap();
+    backpack.add(crash, 2);
     groovebox.change_sound(&mut song, &backpack, true, false);
-    assert_eq!(song.source(0), find("tom"));
+    assert_eq!(song.source(0), find("crash"));
 }
 
 #[test]
@@ -528,7 +530,7 @@ fn bank_window_is_clicked_with_the_mouse_and_reached_with_the_keys() {
     let source = |app: &App| app.world().resource::<Song>().source(0);
     tap(&mut app, KeyCode::KeyE);
     drag(&mut app, &[center(Target::Sound(true))]);
-    assert_eq!(source(&app), find("tom"));
+    assert_eq!(source(&app), find("crash"));
     app.world_mut().resource_mut::<input::Focus>().target = Target::Sound(false);
     tap(&mut app, KeyCode::Space);
     tap(&mut app, KeyCode::Space);
@@ -546,7 +548,7 @@ fn clicking_the_instrument_itself_changes_it() {
         drag(&mut app, &[center(Target::Pad(bass))]);
         assert_eq!(source(&app), find(expected));
     }
-    drag(&mut app, &[layout::BANK_WINDOW.center()]);
+    drag(&mut app, &[center(Target::Sound(true))]);
     assert_eq!(source(&app), find("bass_synth"));
     // Цифра только играет: по ней стучат в ритм.
     tap(&mut app, KeyCode::Digit4);
@@ -581,55 +583,191 @@ fn two_way_knob_snaps_to_zero() {
     assert_eq!(groovebox.info(&song, depth).to_units(position), 0.0);
 }
 
-/// Картинки всех страниц для просмотра глазами: `cargo test save_pictures -- --ignored`.
+#[test]
+fn pad_puts_its_model_on_the_track_and_is_recorded() {
+    let (mut groovebox, mut song) = device();
+    let own = *song.kit(0);
+    let clap = layout::PADS
+        .iter()
+        .position(|kind| *kind == MachineKind::Clap)
+        .unwrap();
+    groovebox.toggle_recording(&mut song);
+    let step = StepAt {
+        step: 4,
+        seconds: 0.0,
+        bpm: 90,
+        shift: 0,
+    };
+    groovebox.press_model(&mut song, clap, Some((step, 0.1)));
+    assert_eq!(machine(&song, 0), MachineKind::Clap);
+    assert!(song.has(0, 4) && groovebox.outbox.iter().any(|cue| cue.on));
+    // Своя модель возвращается со своими ручками.
+    groovebox.press_model(&mut song, 0, None);
+    assert_eq!(*song.kit(0), own);
+}
+
+#[test]
+fn tabs_remember_their_tracks() {
+    let (mut groovebox, mut song) = device();
+    groovebox.select(&song, 2);
+    groovebox.select(&song, 5);
+    groovebox.open_family(&song, Family::Drums);
+    assert_eq!(groovebox.pad, 2);
+    groovebox.open_family(&song, Family::Synths);
+    assert_eq!(groovebox.pad, 5);
+
+    // Гитары ещё нет: вкладка ничего не меняет сама, а только предлагает.
+    let synth = song.source(4);
+    groovebox.open_family(&song, Family::Guitar);
+    assert!(groovebox.panel(&song).no_guitar);
+    assert_eq!(song.source(4), synth);
+    groovebox.put_guitar(&mut song, true);
+    let panel = groovebox.panel(&song);
+    assert_eq!((panel.family, panel.no_guitar), (Family::Guitar, false));
+    assert_eq!(machine(&song, 4), MachineKind::Guitar);
+
+    groovebox.open_family(&song, Family::Synths);
+    assert_eq!(groovebox.pad, 5);
+    groovebox.open_family(&song, Family::Guitar);
+    assert_eq!(groovebox.pad, 4);
+    song.undo();
+    assert_eq!(song.source(4), synth);
+}
+
+/// Гитару можно взять, даже если мелодию в мире ещё не нашли.
+#[test]
+fn guitar_opens_a_closed_track() {
+    let (mut groovebox, mut song) = (Groovebox::default(), Song::ambient());
+    groovebox.open_family(&song, Family::Guitar);
+    groovebox.put_guitar(&mut song, false);
+    assert!(song.is_guitar(4) && groovebox.has_steps(&song));
+}
+
+#[test]
+fn guitar_chord_is_strummed_and_placed_on_a_step() {
+    let (mut groovebox, mut song) = device();
+    groovebox.put_guitar(&mut song, true);
+    groovebox.outbox.clear();
+    // «Ля минор» снизу вверх по высоте, каждая струна чуть позже прошлой.
+    groovebox.quality = Quality::Minor;
+    groovebox.choose_chord(&song, 5, false);
+    let struck: Vec<_> = groovebox.outbox.iter().filter(|cue| cue.on).collect();
+    let pitches: Vec<_> = struck.iter().map(|cue| cue.pitch).collect();
+    assert_eq!(pitches, [45, 52, 57, 60, 64]);
+    assert_eq!(struck[0].when, When::Now);
+    assert!(struck[1..].iter().all(|cue| cue.when != When::Now));
+    groovebox.outbox.clear();
+    // Новый удар глушит прежний аккорд, ни одна струна не остаётся висеть.
+    groovebox.strum(&song, 4, true);
+    groovebox.release_all();
+    let (on, off) = sounded(&mut groovebox);
+    assert_eq!(on, [64, 60, 57, 52, 45]);
+    assert_eq!(off.len(), 10);
+
+    groovebox.start_stroke(&mut song, 0, true);
+    assert_eq!(song.step(4, 0).keys, chord(&[45, 52, 57, 60, 64]));
+    // Другая нота заменяет аккорд, такая же убирает шаг.
+    groovebox.press_fret(&mut song, 5, 3, None);
+    groovebox.start_stroke(&mut song, 0, true);
+    assert_eq!(song.step(4, 0).keys, chord(&[67]));
+    groovebox.start_stroke(&mut song, 0, true);
+    assert!(!song.has(4, 0));
+}
+
+#[test]
+fn guitar_is_played_with_the_mouse() {
+    let mut app = game();
+    tap(&mut app, KeyCode::KeyE);
+    drag(&mut app, &[center(Target::Family(Family::Guitar))]);
+    drag(&mut app, &[center(Target::PutGuitar)]);
+    // Мышь проводит по струнам, каждая звучит.
+    drag(
+        &mut app,
+        &[center(Target::Fret(5, 0)), center(Target::Fret(4, 1))],
+    );
+    let groovebox = app.world().resource::<Groovebox>();
+    assert!(groovebox.held.is_empty() && groovebox.ringing.is_empty());
+    assert_eq!(groovebox.shape, [None, None, None, None, Some(1), None]);
+    drag(&mut app, &[center(Target::Chord(2))]);
+    drag(&mut app, &[center(Target::Step(3))]);
+    let song = app.world().resource::<Song>();
+    assert_eq!(song.step(4, 3).keys, chord(&[40, 47, 52, 56, 59, 64]));
+}
+
+#[test]
+fn volume_follows_the_mouse_along_the_slider() {
+    let mut app = game();
+    tap(&mut app, KeyCode::KeyE);
+    let place = |x: i32| IVec2::new(x, layout::SLIDER.center().y);
+    let (left, right) = (layout::SLIDER.min.x, layout::SLIDER.max.x - 1);
+    drag(&mut app, &[place(right - 9), place(left), place(right)]);
+    let song = app.world().resource::<Song>();
+    assert_eq!(song.kit(0).params[ParamId::Level.index()], 1.0);
+}
+
+/// Картинки всех вкладок для просмотра глазами: `cargo test save_pictures -- --ignored`.
 #[test]
 #[ignore = "пишет файлы"]
 fn save_pictures() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/groovebox");
     std::fs::create_dir_all(&folder).unwrap();
     println!("{}", folder.canonicalize().unwrap().display());
-    let focus = input::Focus {
-        target: Target::Pad(0),
-        visible: false,
-        holding: false,
-    };
     let backpack = Backpack::full();
-    // Последняя картинка — гость.
-    for (index, page) in Page::ALL.into_iter().chain([Page::Sound]).enumerate() {
+    let icons = crate::art::pixels::with_silhouettes(crate::art::icons::sheet());
+    let views = [
+        ("drums", 0, Page::Sound, Some(Target::Model(0))),
+        ("synth", 5, Page::Filter, Some(Target::Knob(1))),
+        ("bass_lfo", 3, Page::Lfo1, None),
+        ("no_guitar", 4, Page::Sound, None),
+        ("guitar", 4, Page::Sound, Some(Target::Fret(1, 3))),
+        ("guitar_amp", 4, Page::Amp, Some(Target::Quality)),
+        ("closed", 1, Page::Sound, None),
+        ("guest", GUEST, Page::Sound, None),
+    ];
+    for (name, pad, page, hover) in views {
         let (mut groovebox, mut song) = device();
-        if index == GUEST - 1 {
-            song.invite(TrackKit::new(MachineKind::Rhodes));
+        match name {
+            "closed" => song = Song::default(),
+            "guest" => song.invite(TrackKit::new(MachineKind::Rhodes)),
+            _ => {}
         }
-        if index == 4 {
-            song = Song::default();
-            song.open(find("bass").unwrap());
+        groovebox.select(&song, pad);
+        if name == "no_guitar" {
+            groovebox.open_family(&song, Family::Guitar);
         }
-        groovebox.select(&song, [0, 4, 5, 2, 3, GUEST][index]);
+        if name.starts_with("guitar") {
+            groovebox.put_guitar(&mut song, true);
+        }
         groovebox.open_page(page);
-        for step in [0, 3, 6, 10] {
-            groovebox.start_stroke(&mut song, step);
+        for (index, step) in [0, 3, 6, 10].into_iter().enumerate() {
+            if name.starts_with("guitar") {
+                groovebox.choose_chord(&song, index, true);
+            }
+            groovebox.start_stroke(&mut song, step, true);
         }
-        groovebox.piano = index % 2 == 1;
-        if groovebox.piano {
-            groovebox.press_key(&mut song, Finger::Mouse, 12, None);
-        }
+        let focus = input::Focus {
+            target: Target::Pad(0),
+            visible: false,
+            holding: false,
+            hover,
+        };
         let scene = draw::Scene {
             backpack: &backpack,
             song: &song,
             wave: std::array::from_fn(|x| (x as f32 / 6.0).sin() * 0.4),
             playing: true,
-            tempo: 2,
             bpm: 90,
             step: Some(3),
-            flash: true,
+            flash: false,
             focus: &focus,
+            icons: &icons,
         };
         let size = layout::DEVICE.size();
         let mut file = format!("P6\n{} {}\n255\n", size.x, size.y).into_bytes();
         for dot in draw::draw(&groovebox, &scene).rgba.chunks(4) {
             file.extend(&dot[..3]);
         }
-        std::fs::write(folder.join(format!("{}.ppm", index + 1)), file).unwrap();
+        std::fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
     }
 }
 

@@ -5,10 +5,12 @@
 //! Дороги, дома, склон и густота деревьев взяты с карты (`plan`), здесь они показаны и
 //! заселены. Контуры © участники OpenStreetMap (ODbL). <https://www.openstreetmap.org/copyright>
 //! Масштаб 10,5 точки на метр: герой ростом 32 точки, в дверь и в ворота он проходит.
+mod bridge;
 mod buildings;
 pub(super) mod dress;
 mod facade;
 mod footing;
+pub(super) mod haunts;
 pub mod litter;
 mod park;
 mod plan;
@@ -16,6 +18,7 @@ pub mod puddles;
 mod relief;
 mod stairs;
 mod steps;
+pub mod survey;
 
 use std::{collections::HashMap, sync::LazyLock};
 
@@ -32,6 +35,7 @@ use crate::{
     player::Player,
 };
 use bevy::prelude::*;
+pub(crate) use bridge::{along_deck, hero_floor as bridge_floor};
 use buildings::{
     Building::{self, *},
     Roofing,
@@ -46,6 +50,25 @@ use relief::{Kind, LOWER, Surface, UPPER};
 /// Перед воротами, на оси усадьбы.
 pub const START: IVec2 = IVec2::new(12, -3);
 
+/// Тот же дворец, что на карте, только со стороны реки в сумерках.
+pub(crate) fn menu_palace() -> PixelSheet {
+    let mut drawn = Palace.model(Palace.size()).draw_at_tilt(0.18);
+    for (pixel, symbol) in drawn.sheet.rgba.chunks_exact_mut(4).zip(drawn.colors) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        if symbol == 'J' {
+            pixel.copy_from_slice(&[255, 202, 106, 255]);
+        } else {
+            let [r, g, b] = [pixel[0], pixel[1], pixel[2]];
+            pixel[0] = (f32::from(r) * 0.76 + 9.0) as u8;
+            pixel[1] = (f32::from(g) * 0.68 + 10.0) as u8;
+            pixel[2] = (f32::from(b) * 0.78 + 38.0) as u8;
+        }
+    }
+    drawn.sheet
+}
+
 /// Ось усадьбы в точках плана: на ней ворота, цветник и вход во дворец.
 const AXIS: i32 = 136;
 /// Передняя стена ворот.
@@ -58,6 +81,29 @@ const FENCE_THICK: i32 = 12;
 /// Ширина прохода на верхнюю террасу с запада, вдоль стены дворца. Дальше земля уходит вниз,
 /// и край террасы становится выше ступени.
 const WEST_PASS: f32 = 44.0;
+/// Юго-западный угол завода. На местности руины начинаются здесь же и уходят дальше на север,
+/// за край усадьбы: в игре завод короче.
+const MILL: IVec2 = IVec2::new(-260, 2880);
+/// Середина водонапорной башни.
+const TOWER: IVec2 = IVec2::new(-1408, -1073);
+/// Юго-западный угол дома 13 по улице 9 Января: фасадом на восток, к улице.
+const JANUARY_13: IVec2 = IVec2::new(-1170, -607);
+/// Юго-западный угол первой школы. Улица от неё на западе, а фасад повёрнут на восток, иначе
+/// его не было бы видно.
+const FIRST_SCHOOL: IVec2 = IVec2::new(1000, -1490);
+/// Юго-западные углы кафе «У Графини» (слева от него глухая стена) и красного дома рядом.
+/// Места и ширина фасадов сняты с панорамы и снимка.
+const CAFE: IVec2 = IVec2::new(-1414, -1040);
+const RED_HOUSE: IVec2 = IVec2::new(-1228, -899);
+/// Юго-западный угол образовательного центра. Настоящий уходит дальше на юг плана, за край
+/// усадьбы: в игре он чуть короче и стоит вдоль осей.
+const EDUCATION_CENTER: IVec2 = IVec2::new(1290, -2190);
+/// Два дома карты у башни — это и есть кафе с соседями: сами они не ставятся.
+const CAFE_YARD: (IVec2, IVec2) = (IVec2::new(-1450, -940), IVec2::new(-1060, -660));
+/// Кафе и дом рядом стоят не вдоль осей плана, а вдоль улицы: поворот в градусах.
+const STREET_TURN: i32 = 33;
+/// Двор перед центром: лес за краем усадьбы там не растёт, иначе закрыл бы фасад.
+const CENTER_YARD: (Vec2, Vec2) = (Vec2::new(1270.0, -2400.0), Vec2::new(1900.0, -1200.0));
 /// Середины двух партеров на лужайке. Они ромбами, вытянуты вдоль главной аллеи: `BED_WAYS` —
 /// направления их сторон.
 const BEDS: [Vec2; 2] = [Vec2::new(-206.0, -505.0), Vec2::new(442.0, -446.0)];
@@ -86,8 +132,18 @@ pub(super) struct Picture {
     /// Куда ложится снег, точка в точку с картинкой.
     ups: Vec<Up>,
     leaves: Option<dress::Leaves>,
-    /// Глубина всей картинки, если она не зависит от столбца: у кусков перил из `stairs`.
-    floor: Option<f32>,
+    depth: Depth,
+}
+
+/// По какой высоте картинка встаёт в глубину.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Depth {
+    /// По основанию постройки, у каждого столбца своя.
+    Site,
+    /// Одна на всю картинку: у кусков перил из `stairs`.
+    Flat(f32),
+    /// По линии вдоль моста: столько точек от его южного края.
+    Bridge(f32),
 }
 
 static SITES: LazyLock<Vec<Site>> = LazyLock::new(sites);
@@ -103,22 +159,32 @@ static SITES_NEAR: LazyLock<Near<Site>> = LazyLock::new(|| {
 });
 /// Здание шире чанка, и каждый чанк берёт отсюда свой кусок.
 static PICTURES: LazyLock<Vec<Picture>> = LazyLock::new(|| {
+    // Места на плане у таких картинок нет: в глубину они встают сами.
+    let nowhere = |building| Site {
+        building,
+        at: IVec2::ZERO,
+        size: IVec2::ZERO,
+        turn: 0,
+        level: 0,
+    };
+    let bridge = bridge::layers().into_iter().map(|layer| Picture {
+        site: nowhere(LoversBridge),
+        corner: layer.corner,
+        depth: Depth::Bridge(layer.line()),
+        sheet: layer.sheet,
+        ups: layer.ups,
+        leaves: None,
+    });
     let pieces = stairs::pieces().iter().map(|piece| Picture {
-        site: Site {
-            building: piece.building,
-            at: IVec2::ZERO,
-            size: IVec2::ZERO,
-            turn: 0,
-            level: 0,
-        },
+        site: nowhere(piece.building),
         corner: piece.corner,
         sheet: piece.sheet.clone(),
         ups: piece.ups.clone(),
         leaves: None,
-        floor: Some(piece.floor),
+        depth: Depth::Flat(piece.floor),
     });
     let sites = SITES.iter().copied().map(Site::picture);
-    sites.chain(pieces).collect()
+    sites.chain(pieces).chain(bridge).collect()
 });
 
 /// Здания с местом и размером основания. Где они стоят, сказано здесь, а какие они —
@@ -143,15 +209,23 @@ fn houses() -> Vec<(Building, IVec2, IVec2)> {
         single(Utility, IVec2::new(-625, 633)),
         single(Services, IVec2::new(-300, 633 - Services.size().y)),
         around(Fountain, IVec2::new(131, 412)),
-        around(WaterTower, IVec2::new(-1408, -1075)),
+        around(WaterTower, TOWER),
+        single(SugarMill, MILL),
+        single(January13, JANUARY_13),
+        single(FirstSchool, FIRST_SCHOOL),
+        single(Cafe, CAFE),
+        single(RedHouse, RED_HOUSE),
+        single(EducationCenter, EDUCATION_CENTER),
     ];
     // На карте отмечены и дома, нарисованные отдельно: второй раз их не ставим.
     let drawn = houses.clone();
     let plain = PLAN.houses.iter().filter(|house| {
         let middle = house.at + house.size / 2;
-        !drawn
-            .iter()
-            .any(|(_, at, size)| middle.cmpge(*at).all() && middle.cmplt(*at + *size).all())
+        let is_cafe = middle.cmpge(CAFE_YARD.0).all() && middle.cmplt(CAFE_YARD.1).all();
+        !is_cafe
+            && !drawn
+                .iter()
+                .any(|(_, at, size)| middle.cmpge(*at).all() && middle.cmplt(*at + *size).all())
     });
     houses.extend(plain.map(|house| {
         let roof = match house.roof {
@@ -163,13 +237,21 @@ fn houses() -> Vec<(Building, IVec2, IVec2)> {
     houses
 }
 
-/// Основания зданий, которым нужен цоколь: под аркой и фонтаном земля ровная.
-fn footprints() -> Vec<(Vec2, Vec2)> {
+/// Основания зданий, которым нужен цоколь, и сколько срезано с углов: под аркой и фонтаном земля ровная.
+fn footprints() -> Vec<(Vec2, Vec2, f32)> {
     let is_solid = |building| !matches!(building, GateArch | Fountain);
     let houses = houses().into_iter();
     houses
         .filter(|(building, ..)| is_solid(*building))
-        .map(|(_, at, size)| (at.as_vec2(), (at + size).as_vec2()))
+        .map(|(building, at, size)| {
+            let (low, high) = (at.as_vec2(), (at + size).as_vec2());
+            // Цоколь всегда вдоль осей: у повёрнутого дома он только под серединой.
+            let spare = match building {
+                Cafe | RedHouse => (high - low) * 0.2,
+                _ => Vec2::ZERO,
+            };
+            (low + spare, high - spare, building.cut())
+        })
         .collect()
 }
 
@@ -180,7 +262,10 @@ fn sites() -> Vec<Site> {
             building,
             at,
             size,
-            turn: 0,
+            turn: match building {
+                Cafe | RedHouse => STREET_TURN,
+                _ => 0,
+            },
             level: relief::height(middle).round() as i32,
         }
     };
@@ -397,7 +482,7 @@ impl Site {
             leaves: dress::Leaves::new(self.building, &drawn),
             sheet: drawn.sheet,
             ups: drawn.ups,
-            floor: None,
+            depth: Depth::Site,
         }
     }
 
@@ -407,7 +492,10 @@ impl Site {
             return self.footing().is_near(plan, gap);
         }
         let from = plan - self.at.as_vec2();
-        from.cmpgt(Vec2::splat(-gap)).all() && from.cmplt(self.size.as_vec2() + gap).all()
+        let size = self.size.as_vec2();
+        from.cmpgt(Vec2::splat(-gap)).all()
+            && from.cmplt(size + gap).all()
+            && relief::is_inside_cut(from, Vec2::ZERO, size, self.building.cut() - gap)
     }
 
     /// Нельзя ли здесь стоять: `gap` — запас вокруг постройки.
@@ -455,7 +543,11 @@ impl Picture {
     }
 
     fn floor_at(&self, x: f32) -> f32 {
-        self.floor.unwrap_or_else(|| self.site.floor(x))
+        match self.depth {
+            Depth::Site => self.site.floor(x),
+            Depth::Flat(floor) => floor,
+            Depth::Bridge(north) => bridge::Layer::floor(north, x),
+        }
     }
 
     /// Картинка целиком для кадра без окна.
@@ -464,8 +556,14 @@ impl Picture {
         self.dressed(self.rect(), look)
     }
 
+    /// Закрыт ли герой. Мост под его ногами не в счёт.
+    pub fn hides_player(&self, player: &Player) -> bool {
+        let is_under_feet = player.is_on_bridge() && matches!(self.depth, Depth::Bridge(_));
+        !is_under_feet && self.hides(player.sprite_rect())
+    }
+
     /// Закрывает ли здание большую часть героя.
-    pub fn hides(&self, hero: Rect) -> bool {
+    fn hides(&self, hero: Rect) -> bool {
         let seen = hero.intersect(self.rect());
         if seen.is_empty() || hero.min.y <= self.floor_at(hero.center().x) {
             return false;
@@ -547,6 +645,7 @@ fn is_shaded(plan: Vec2, seen: relief::Seen) -> bool {
             && (solid.low.y..solid.high.y).contains(&plan.y)
     });
     under_wall
+        || bridge::shades(plan, seen.height)
         || SITES_NEAR.at(plan).iter().any(|site| {
             // Тень не перепрыгивает на другую террасу.
             if (site.level as f32 - seen.height).abs() > 60.0 {
@@ -730,7 +829,9 @@ pub(super) fn ground(coord: IVec2) -> PixelSheet {
 /// Занято ли место постройкой. Запас в полклетки держит ноги героя у самой стены, но не в ней.
 fn occupied(plan: Vec2) -> bool {
     let mut sites = SITES_NEAR.at(plan).iter();
-    sites.any(|site| site.stops(plan, TILE_SIZE * 0.5)) || stairs::is_taken(plan, 5)
+    sites.any(|site| site.stops(plan, TILE_SIZE * 0.5))
+        || stairs::is_taken(plan, 5)
+        || bridge::is_taken(plan, 5.0)
 }
 
 /// Дорога, лестница, обрыв или постройка: здесь ничего не растёт.
@@ -828,7 +929,8 @@ fn planted() -> HashMap<IVec2, (Object, Plant)> {
         let from = from_middle(plan);
         let thick = if from > 1.0 { 9 } else { thick };
         // Лес за краем растёт и поперёк дорог, иначе казалось бы, что по ним можно уйти.
-        let is_taken = from <= 1.0 && is_busy(plan) || occupied(plan);
+        let is_yard = plan.cmpge(CENTER_YARD.0).all() && plan.cmplt(CENTER_YARD.1).all();
+        let is_taken = from <= 1.0 && is_busy(plan) || occupied(plan) || is_yard;
         let is_lawn = PLAN.cover(plan) == Cover::Lawn;
         if from > 1.3 || is_taken || is_lawn || part(86) * 9.0 >= f32::from(thick) {
             continue;
@@ -849,7 +951,12 @@ fn planted() -> HashMap<IVec2, (Object, Plant)> {
             Plant::BirchSecond,
             Plant::Spruce,
         ];
-        if hides_stairs(plan) || park::hides_things(plan) {
+        if hides_stairs(plan)
+            || hides_mill(plan)
+            || hides_tower(plan)
+            || bridge::is_hidden_by(plan)
+            || park::hides_things(plan)
+        {
             continue;
         }
         put(
@@ -859,6 +966,21 @@ fn planted() -> HashMap<IVec2, (Object, Plant)> {
         );
     }
     planted
+}
+
+/// Закрыла бы крона завод: перед его фасадом и торцом деревьев нет.
+fn hides_mill(plan: Vec2) -> bool {
+    const CLEAR: f32 = 84.0;
+    let (low, high) = (MILL.as_vec2(), (MILL + SugarMill.size()).as_vec2());
+    let from = low - Vec2::new(CLEAR / 4.0, CLEAR);
+    plan.cmpgt(from).all() && plan.cmplt(high + Vec2::new(CLEAR, 0.0)).all()
+}
+
+/// Закрыла бы крона водонапорную башню: деревьев нет перед дверью и вплотную к стенам.
+fn hides_tower(plan: Vec2) -> bool {
+    let from = to_screen(plan) - to_screen(TOWER.as_vec2());
+    let half = WaterTower.size().x as f32;
+    from.x.abs() < half + 16.0 && (-half - 112.0..half / 2.0).contains(&from.y)
 }
 
 /// Закрыла бы крона лестницу или террасу: на экране они выше дерева, то есть западнее и севернее.
@@ -970,6 +1092,7 @@ pub(super) fn flowers(coord: IVec2) -> Vec<(Vec2, Shrub)> {
 pub(super) fn chunk(coord: IVec2) -> Chunk {
     let mut chunk = Chunk::from_fn(|local| cell(coord * CHUNK_SIZE + local));
     chunk.dots = steps::in_chunk(coord);
+    chunk.decks = bridge::in_chunk(coord);
     chunk
 }
 
@@ -1082,8 +1205,10 @@ pub(super) fn fade_buildings(
     player: Single<&Player>,
     mut parts: Query<(&Part, &mut Sprite)>,
 ) {
-    let hero = player.sprite_rect();
-    let hides: Vec<_> = PICTURES.iter().map(|picture| picture.hides(hero)).collect();
+    let pictures = PICTURES.iter();
+    let hides: Vec<_> = pictures
+        .map(|picture| picture.hides_player(&player))
+        .collect();
     for (Part(index), mut sprite) in &mut parts {
         let target = if hides[*index] { FADED } else { 1.0 };
         fade(&mut sprite, target, time.delta_secs());
@@ -1143,7 +1268,7 @@ mod tests {
             ("лужайка с партерами", 136.0, -400.0),
             ("клумба парка", 188.0, -1290.0),
             ("улица за парком", 0.0, -2400.0),
-            ("водонапорная башня", -1300.0, -1000.0),
+            ("водонапорная башня", -1400.0, -1180.0),
             ("площадь", -1000.0, 700.0),
             ("Школьная улица", 1200.0, -300.0),
         ] {
@@ -1208,6 +1333,22 @@ mod tests {
     }
 
     #[test]
+    fn hero_comes_to_the_door_of_the_tower_and_walks_along_its_corners() {
+        let tower = TOWER.as_vec2();
+        // С дороги к двери: герой упирается в неё, а не в угол невидимого квадрата.
+        let from = tower + Vec2::new(100.0, -100.0);
+        let end = walk_by_arrows(from, &[(Vec2::new(-1.0, 1.0), 4.0)]);
+        let away = end.distance(tower);
+        assert!((58.0..72.0).contains(&away), "{end}, {away}");
+        // Перед дверью крон нет.
+        let trees = PLANTED
+            .iter()
+            .filter(|(_, (object, _))| *object == Object::Tree);
+        let mut near = trees.filter(|(tile, _)| hides_tower(plan_of(**tile)));
+        assert!(near.next().is_none());
+    }
+
+    #[test]
     fn terrace_is_open_from_both_sides_of_the_palace() {
         for x in [-166.0, -156.0] {
             let end = walk_by_arrows(Vec2::new(x, 600.0), &[(Vec2::Y, 4.0), (Vec2::X, 4.0)]);
@@ -1255,7 +1396,19 @@ mod tests {
         for site in SITES.iter() {
             let is_house = matches!(
                 site.building,
-                Service(..) | Wing | Suite | Workshop | Utility | Services | WaterTower
+                Service(..)
+                    | Wing
+                    | Suite
+                    | Workshop
+                    | Utility
+                    | Services
+                    | WaterTower
+                    | SugarMill
+                    | January13
+                    | FirstSchool
+                    | Cafe
+                    | RedHouse
+                    | EducationCenter
             );
             if !is_house {
                 continue;
@@ -1263,7 +1416,7 @@ mod tests {
             let mut covered = 0;
             for index in 0..400 {
                 let part = Vec2::new((index % 20) as f32, (index / 20) as f32) / 19.0;
-                let plan = site.at.as_vec2() + site.size.as_vec2() * part;
+                let plan = site.footing().outside(site.size.as_vec2() * part);
                 covered += i32::from(PLAN.cover(plan) == Cover::Road);
             }
             assert!(covered < 40, "{site:?}: {covered}");
@@ -1414,7 +1567,10 @@ mod tests {
     #[test]
     fn whoever_stands_before_a_wall_is_drawn_over_it() {
         // Куски перил встают в глубину сами, места на плане у них нет.
-        for picture in PICTURES.iter().filter(|picture| picture.floor.is_none()) {
+        for picture in PICTURES
+            .iter()
+            .filter(|picture| picture.depth == Depth::Site)
+        {
             let Site {
                 at, size, building, ..
             } = picture.site;
@@ -1548,8 +1704,23 @@ mod tests {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/buildings");
         std::fs::create_dir_all(&folder).unwrap();
         for building in [
-            Palace, ClockTower, GateTower, GateArch, Wing, Suite, Workshop, Utility, Services,
-            Fountain, WaterTower,
+            Palace,
+            ClockTower,
+            GateTower,
+            GateArch,
+            Wing,
+            Suite,
+            Workshop,
+            Utility,
+            Services,
+            Fountain,
+            WaterTower,
+            SugarMill,
+            January13,
+            FirstSchool,
+            Cafe,
+            RedHouse,
+            EducationCenter,
         ] {
             let sheet = &find(building).sheet;
             let size = format!("{} {}", sheet.width, sheet.height);

@@ -7,16 +7,14 @@ use super::{
     layout::{Button, Spot},
 };
 use crate::{
-    camera::cursor_on_canvas,
+    camera::{Screen, cursor_on_canvas},
     items::Backpack,
+    settings::Tab,
     state::GameState,
     synth::{SOURCES, Sounds},
     transition::Transition,
-    ui::MenuKeys,
+    ui::{MenuKeys, confirm},
 };
-
-/// «Играть» — три ноты вверх: полутоны и задержка в секундах.
-const FANFARE: [(u8, f64); 3] = [(0, 0.0), (4, 0.09), (7, 0.18)];
 
 pub struct InputPlugin;
 
@@ -36,26 +34,28 @@ impl Sound {
         match self {
             Self::Bell(semitones) => sounds.ring(semitones, 0.0),
             Self::Musician(kind) => sounds.play(SOURCES[kind].sound()),
+            Self::Press => confirm(sounds),
         }
     }
 }
 
 fn activate(
     button: Button,
-    sounds: &mut Sounds,
-    transition: &mut Transition,
     next: &mut NextState<GameState>,
+    tab: &mut Tab,
     exit: &mut MessageWriter<AppExit>,
 ) {
     match button {
-        Button::Play => {
-            for (semitones, delay) in FANFARE {
-                sounds.ring(semitones, delay);
-            }
-            transition.start(GameState::Explore);
-        }
         // Поляна остаётся видна под окошком, круг света не нужен.
-        Button::Settings => next.set(GameState::Settings),
+        Button::Play => next.set(GameState::Places),
+        Button::Heroes | Button::Settings => {
+            *tab = if button == Button::Heroes {
+                Tab::Hero
+            } else {
+                Tab::Graphics
+            };
+            next.set(GameState::Settings);
+        }
         Button::Exit => {
             exit.write(AppExit::Success);
         }
@@ -69,8 +69,9 @@ fn use_mouse(
     backpack: Res<Backpack>,
     mut menu: ResMut<Menu>,
     mut sounds: ResMut<Sounds>,
-    mut transition: ResMut<Transition>,
+    transition: Res<Transition>,
     mut next: ResMut<NextState<GameState>>,
+    mut tab: ResMut<Tab>,
     mut exit: MessageWriter<AppExit>,
     mut last_point: Local<Option<IVec2>>,
 ) {
@@ -80,7 +81,8 @@ fn use_mouse(
     if transition.is_running() {
         return;
     }
-    let spot = point.and_then(Spot::at);
+    let area = Screen::new(window.physical_size(), GameState::Menu).area();
+    let spot = point.and_then(|at| Spot::at(super::layout::local(at, area)));
     let button = match spot {
         Some(Spot::Button(button)) => Some(button),
         _ => None,
@@ -97,24 +99,25 @@ fn use_mouse(
     if mouse.just_released(MouseButton::Left)
         && let Some(button) = menu.choice.release(button)
     {
-        activate(button, &mut sounds, &mut transition, &mut next, &mut exit);
+        activate(button, &mut next, &mut tab, &mut exit);
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
 fn use_buttons(
     keys: MenuKeys,
     backpack: Res<Backpack>,
     mut menu: ResMut<Menu>,
     mut sounds: ResMut<Sounds>,
-    mut transition: ResMut<Transition>,
+    transition: Res<Transition>,
     mut next: ResMut<NextState<GameState>>,
+    mut tab: ResMut<Tab>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if transition.is_running() {
         return;
     }
-    // Кнопки поляны стоят в ряд, вверх и вниз идти некуда.
-    if let Some(direction) = keys.direction().filter(|direction| direction.y == 0) {
+    if let Some(direction) = keys.direction() {
         let next = menu.choice.focus().neighbor(direction);
         if let Some(sound) = menu.focus_on(next) {
             sound.play(&mut sounds);
@@ -130,6 +133,6 @@ fn use_buttons(
     if keys.confirm_released()
         && let Some(button) = menu.choice.release(Some(focus))
     {
-        activate(button, &mut sounds, &mut transition, &mut next, &mut exit);
+        activate(button, &mut next, &mut tab, &mut exit);
     }
 }

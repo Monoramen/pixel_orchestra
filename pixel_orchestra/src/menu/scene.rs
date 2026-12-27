@@ -3,9 +3,12 @@
 //!
 //! Всё, на что нажимают, лежит в [`UI_SIZE`], а окно показывает больше, и сколько именно — решает его размер.
 //! Поэтому слои рисуются на всю `area`: по бокам растут ещё деревья, внизу обрыв закрывают тёмные заросли.
+//!
+//! Середина сцены здесь — `x` 160. На экране она правее, на [`STAGE_SHIFT`]: слева лежат кнопки.
 
 use bevy::math::{IRect, IVec2, Vec2};
 
+use super::layout::STAGE_SHIFT;
 use crate::{
     art::{
         pixels::{PixelSheet, dither},
@@ -37,6 +40,11 @@ const HEIGHT: i32 = UI_SIZE.y as i32;
 const THICKET: i32 = 30;
 /// Ветки и заросли качаются на точку в обе стороны, за краем нужен запас.
 const SWAY: i32 = 2;
+
+/// Какую часть сцены видно в окне, которое показывает `screen`.
+pub fn seen(screen: IRect) -> IRect {
+    IRect::from_corners(screen.min - STAGE_SHIFT, screen.max - STAGE_SHIFT)
+}
 
 /// Слои, между которыми рисуется всё подвижное.
 pub struct Backdrop {
@@ -72,7 +80,8 @@ impl Backdrop {
 
     /// Ветки у края окна. `sway` — на сколько точек их отклонил ветер.
     pub fn draw_front(&self, canvas: &mut Canvas, sway: i32) {
-        canvas.paste(self.area.min - SWAY + IVec2::X * sway, &self.front);
+        // Холст может быть уже сдвинут на своё место на экране.
+        canvas.paste(canvas.area().min - SWAY + IVec2::X * sway, &self.front);
     }
 }
 
@@ -334,7 +343,7 @@ fn draw_boulders(canvas: &mut Canvas) {
         let size = 4.5 + random(34, index, 1) * 3.5;
         (out, (x, MEADOW - hill(x), size, size * 0.8))
     });
-    let reach = canvas.area().width() / 2 + 10;
+    let reach = (160 - canvas.area().min.x).max(canvas.area().max.x - 160) + 10;
     let more = more.take_while(|(out, _)| *out < reach);
     let more: Vec<_> = more.map(|(_, boulder)| boulder).collect();
     for (index, (x, y, width, height)) in boulders.into_iter().chain(more).enumerate() {
@@ -370,6 +379,7 @@ fn draw_trees(canvas: &mut Canvas) {
     let size = STAGE_TREE_SIZE as i32;
     // Два дерева обрамляют сцену, остальные видны только в широком окне. Дальние рисуются первыми.
     let trees = [
+        (10, true, -236, 120),
         (8, true, -172, 121),
         (9, false, 490, 122),
         (7, false, -104, 126),

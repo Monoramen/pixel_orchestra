@@ -90,7 +90,6 @@ const MIDDLE_C: f32 = 261.625_58;
 const SAW: f32 = 0.0;
 const PULSE: f32 = 1.0;
 const TRIANGLE: f32 = 2.0;
-const SINE: f32 = 3.0;
 
 // Волны машины `Chip`: доля периода, когда волна вверху, и треугольник.
 const CHIP_EIGHTH: f32 = 0.0;
@@ -109,7 +108,6 @@ const LOW24: f32 = FilterType::Low24 as usize as f32;
 const HIGH: f32 = FilterType::High as usize as f32;
 
 // Места в `Destination::ALL`.
-const TO_PITCH: f32 = 1.0;
 const TO_LEVEL: f32 = 10.0;
 const TO_CUTOFF: f32 = 13.0;
 
@@ -131,21 +129,22 @@ pub static BANK: [Preset; 24] = [
             (Knob7, 0.2),
         ],
     },
-    // Напольный том.
+    // Крэш.
     Preset {
-        id: "tom",
+        id: "crash",
         track: Track::Kick,
-        machine: MachineKind::Tom,
+        machine: MachineKind::Cymbal,
         shift: 0,
         changes: &[
-            (Level, 1.0),
-            (Knob1, 78.0),
-            (Knob2, 0.4),
-            (Knob3, 9.0),
-            (Knob4, 0.05),
-            (Knob5, 0.1),
-            (Knob6, 1200.0),
-            (Knob7, 0.5),
+            (Level, -8.0),
+            (Knob1, 310.0),
+            (Knob2, 1.3),
+            (Knob3, 4200.0),
+            (Knob4, 0.65),
+            (Knob5, 0.55),
+            (Knob6, 0.55),
+            (Knob7, 0.15),
+            (Knob8, 0.15),
         ],
     },
     // Бочка пещеры.
@@ -182,20 +181,21 @@ pub static BANK: [Preset; 24] = [
             (Drive, 0.25),
         ],
     },
-    // Деревянная коробочка.
+    // Ковбелл.
     Preset {
-        id: "woodblock",
+        id: "cowbell",
         track: Track::Snare,
-        machine: MachineKind::Rim,
+        machine: MachineKind::Cowbell,
         shift: 0,
         changes: &[
-            (Level, 0.5),
-            (Knob1, 620.0),
-            (Knob2, 0.06),
-            (Knob3, 2.76),
-            (Knob4, 0.4),
+            (Level, -1.7),
+            (Knob1, 560.0),
+            (Knob2, 0.25),
+            (Knob3, 6.8),
+            (Knob4, 1900.0),
             (Knob5, 0.35),
-            (Knob8, 0.3),
+            (Knob7, 0.3),
+            (Knob8, 0.25),
         ],
     },
     // Малый барабан.
@@ -270,21 +270,21 @@ pub static BANK: [Preset; 24] = [
             (Lfo1Depth, 0.12),
         ],
     },
-    // Маракасы.
+    // Райд: звонкий металл почти без шума.
     Preset {
-        id: "maracas",
+        id: "ride",
         track: Track::Hat,
-        machine: MachineKind::Hat,
+        machine: MachineKind::Cymbal,
         shift: 0,
         changes: &[
-            (Level, -13.0),
-            (Knob2, 0.07),
-            (Knob3, 6500.0),
-            (Knob4, 0.1),
-            (Knob5, 0.9),
-            (Knob6, 0.15),
-            (Knob7, 0.1),
-            (AmpAttack, 0.012),
+            (Level, -12.8),
+            (Knob1, 430.0),
+            (Knob2, 0.9),
+            (Knob3, 5200.0),
+            (Knob4, 0.3),
+            (Knob5, 0.8),
+            (Knob6, 0.1),
+            (Knob7, 0.6),
         ],
     },
     // Хэт пещеры.
@@ -416,26 +416,19 @@ pub static BANK: [Preset; 24] = [
             (Knob8, 0.0),
         ],
     },
-    // Клавитара: LFO медленно качает высоту, начало мягкое, хвост долгий.
+    // Чистая ритм-гитара: оба датчика, чуть больше грифа.
     Preset {
-        id: "keytar",
+        id: "electric_guitar",
         track: Track::Lead,
-        machine: MachineKind::DualVco,
-        shift: 12,
+        machine: MachineKind::Guitar,
+        shift: 0,
         changes: &[
-            (Level, -2.9),
-            (Knob1, SINE),
-            (Knob2, TRIANGLE),
-            (Knob4, 3.0),
-            (Knob6, 0.2),
-            (AmpAttack, 0.05),
-            (AmpDecay, 0.8),
-            (AmpSustain, 0.7),
-            (AmpRelease, 0.7),
-            (Lfo1Speed, 44.0),
-            (Lfo1Mult, 5.0),
-            (Lfo1Dest, TO_PITCH),
-            (Lfo1Depth, 0.012),
+            (Level, -0.7),
+            (Knob2, 0.55),
+            (Knob3, 0.17),
+            (Knob4, 0.55),
+            (Knob6, 0.0),
+            (AmpRelease, 0.25),
         ],
     },
     // Гриб в пещере.

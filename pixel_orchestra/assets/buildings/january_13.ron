@@ -1,0 +1,85 @@
+// Дом 13 по улице 9 Января у водонапорной башни: этаж под шифером, облезлая штукатурка,
+// зелёные козырьки и труба вытяжки. Образец — `assets/ramon/other/9-yanvarya-13.png`.
+// На восток, к улице, смотрит фасад с вывеской и трубой, на юг — длинная стена с радугой.
+(
+    size: (403, 306),
+    shadow: 34,
+    body: Parts([
+        Walls(
+            at: (4, 4, 0),
+            size: (395, 298, 74),
+            south: [
+                Rect(x: [0], y: 0, size: (395, 74), color: 'Ы'),
+                Peel(share: 24, from: 'Ы', color: 'Ь'),
+                // Серый цоколь, штукатурка на нём осыпалась до камня.
+                Rect(x: [0], y: 0, size: (395, 22), color: 'i'),
+                Peel(share: 40, from: 'i', color: 'm'),
+                Peel(share: 30, from: 'i', color: 'Щ'),
+                Rect(x: [0], y: 0, size: (395, 3), color: 'x'),
+                Rect(x: [0], y: 22, size: (395, 2), color: 'a'),
+                Rect(x: [0], y: 61, size: (395, 1), color: 'Ь'),
+                Rect(x: [0], y: 62, size: (395, 3), color: 'ё'),
+                // Дверь с зелёной табличкой.
+                Rect(x: [20], y: 0, size: (24, 44), color: 'Ь'),
+                Rect(x: [22], y: 0, size: (20, 42), color: '$'),
+                Rect(x: [38], y: 19, size: (2, 3), color: 'K'),
+                Rect(x: [14], y: 49, size: (36, 11), color: 'n'),
+                Rect(x: [16], y: 51, size: (32, 7), color: 'e'),
+                // Заложенный проём.
+                Rect(x: [61], y: 24, size: (18, 30), color: 'Ь'),
+                Rect(x: [61], y: 53, size: (18, 1), color: 'Ё'),
+                Rect(x: [78], y: 24, size: (1, 30), color: 'ё'),
+                Casement(x: [113], y: 28, size: (44, 28)),
+                // Дверь под радугой.
+                Rect(x: [154], y: 0, size: (32, 44), color: 'Ь'),
+                Rect(x: [157], y: 0, size: (26, 42), color: '#'),
+                Rect(x: [159], y: 2, size: (22, 38), color: '$'),
+                Rect(x: [178], y: 19, size: (2, 3), color: 'K'),
+                Casement(x: [245, 335], y: 20, size: (22, 36)),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (298, 74), color: 'Ы'),
+                Peel(share: 24, from: 'Ы', color: 'Ь'),
+                Rect(x: [0], y: 0, size: (298, 22), color: 'i'),
+                Peel(share: 40, from: 'i', color: 'm'),
+                Peel(share: 30, from: 'i', color: 'Щ'),
+                Rect(x: [0], y: 0, size: (298, 3), color: 'x'),
+                Rect(x: [0], y: 22, size: (298, 2), color: 'a'),
+                Rect(x: [0], y: 61, size: (298, 1), color: 'Ь'),
+                Rect(x: [0], y: 62, size: (298, 3), color: 'ё'),
+                // Выцветшая доска на углу.
+                Rect(x: [10], y: 44, size: (46, 20), color: 'Щ'),
+                Rect(x: [12], y: 46, size: (42, 16), color: 'l'),
+                Peel(share: 45, from: 'l', color: '#'),
+                Peel(share: 30, from: 'l', color: 'w'),
+                Casement(x: [66, 96, 126], y: 24, size: (16, 34)),
+                Rect(x: [150], y: 0, size: (28, 44), color: 'Ь'),
+                Rect(x: [153], y: 0, size: (22, 40), color: '#'),
+                Rect(x: [155], y: 2, size: (18, 36), color: '$'),
+                Rect(x: [170], y: 19, size: (2, 3), color: 'K'),
+                Casement(x: [222, 252, 279], y: 24, size: (16, 34)),
+            ],
+        ),
+        // Тёмный жёлоб под свесом и сама крыша.
+        Block(at: (0, 0, 73), size: (403, 306, 3), skin: Plain('=', 'K', '=')),
+        Roof(at: (-2, -2, 76), size: (407, 310, 52), shape: Hipped, skin: Slate),
+        // Ступени у дверей.
+        Block(at: (22, -2, 0), size: (28, 6, 3), skin: Plain('a', 'i', 'x')),
+        Block(at: (158, -2, 0), size: (32, 6, 3), skin: Plain('a', 'i', 'x')),
+        Block(at: (399, 154, 0), size: (6, 30, 3), skin: Plain('a', 'i', 'x')),
+        // Козырёк с радугой на железных подпорках.
+        Block(at: (148, 2, 36), size: (2, 2, 10), skin: Plain('K', 'K', 'z')),
+        Block(at: (198, 2, 36), size: (2, 2, 10), skin: Plain('K', 'K', 'z')),
+        Canopy(at: (146, -12, 45), size: (56, 16, 22), rainbow: true),
+        // Козырьки на фасаде к улице.
+        Canopy(at: (399, 147, 45), size: (14, 44, 16), east: true),
+        Block(at: (399, 147, 38), size: (8, 2, 7), skin: Plain('K', 'K', 'z')),
+        Canopy(at: (399, 208, 57), size: (9, 30, 11), east: true),
+        // Труба вытяжки с колпаком.
+        Block(at: (399, 193, 4), size: (10, 11, 86), skin: Plain('e', 'e', 'n')),
+        Block(at: (399, 192, 22), size: (11, 13, 3), skin: Plain('e', 'n', 'n')),
+        Block(at: (399, 192, 54), size: (11, 13, 3), skin: Plain('e', 'n', 'n')),
+        Block(at: (397, 190, 90), size: (14, 17, 10), skin: Plain('e', 'e', 'n')),
+        Block(at: (399, 192, 100), size: (10, 13, 3), skin: Plain('e', 'e', 'n')),
+    ]),
+)

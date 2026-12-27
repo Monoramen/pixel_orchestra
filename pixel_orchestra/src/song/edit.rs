@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn card_replaces_notes_and_sound_and_one_undo_returns_both() {
         let phrases = Phrases::built_in();
-        let [synth, keytar] = ["synth", "keytar"].map(|id| find(id).unwrap());
+        let [synth, guitar] = ["synth", "electric_guitar"].map(|id| find(id).unwrap());
         let cards = phrases.of(Track::Lead);
         let mut song = Song::default();
         song.take_card(synth, &cards[0]);
@@ -169,11 +169,11 @@ mod tests {
         song.finish_turn();
         let before = song.tracks[LEAD];
 
-        song.put_card(keytar, &cards[1]);
-        assert!(song.has_card(keytar, &cards[1]) && !song.has_card(synth, &cards[1]));
-        assert_eq!(*song.kit(LEAD), BANK[keytar].kit());
+        song.put_card(guitar, &cards[1]);
+        assert!(song.has_card(guitar, &cards[1]) && !song.has_card(synth, &cards[1]));
+        assert_eq!(*song.kit(LEAD), BANK[guitar].kit());
         // Та же карточка ещё раз ничего не меняет, и лишней отмены нет.
-        song.put_card(keytar, &cards[1]);
+        song.put_card(guitar, &cards[1]);
         song.undo();
         assert_eq!(song.tracks[LEAD], before);
 

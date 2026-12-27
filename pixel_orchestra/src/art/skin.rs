@@ -31,7 +31,7 @@ impl Skin {
         }
     }
 
-    /// Герой из командной строки: `cargo run -- 42 minstrel`.
+    /// Герой из командной строки: `cargo run -- minstrel`.
     pub fn from_word(word: &str) -> Option<Self> {
         match word {
             "wizard" => Some(Self::Wizard),

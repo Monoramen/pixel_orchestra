@@ -1,0 +1,96 @@
+// Кафе «У Графини»: кирпич, эркер с арочными окнами, мансарда с вывеской, крыльцо с кованой
+// решёткой и глухая стена с арками слева. Образец — `assets/ramon/other/u-grafini.png`.
+(
+    size: (186, 272),
+    shadow: 32,
+    body: Parts([
+        // Низкая стена с заложенными арками.
+        Walls(
+            at: (0, 40, 0),
+            size: (58, 16, 44),
+            south: [
+                Blind(x: [16, 42], y: 9, size: (17, 26), fill: 'S', rim: 'И'),
+                Fieldstone(8),
+            ],
+        ),
+        Roof(at: (-2, 36, 44), size: (60, 24, 9), shape: Ridged, skin: Slopes('Z', 'Ф')),
+        // Дом в два этажа: узкий по фасаду и длинный вглубь.
+        Walls(
+            at: (56, 60, 0),
+            size: (130, 210, 90),
+            south: [
+                Rect(x: [0, 124], y: 0, size: (6, 90), color: 'Г'),
+                Casement(x: [28, 65, 102], y: 60, size: (20, 24)),
+                Rect(x: [23, 33, 60, 70, 97, 107], y: 62, size: (1, 20), color: '<'),
+                // Боковая дверь.
+                Rect(x: [103], y: 8, size: (20, 36), color: 'B'),
+                Rect(x: [106], y: 24, size: (2, 3), color: 'y'),
+                Fieldstone(8),
+            ],
+            east: [Fieldstone(12)],
+        ),
+        Block(at: (53, 57, 90), size: (136, 216, 4), skin: Plain('w', 'w', 'l')),
+        Mansard(at: (54, 58, 94), size: (134, 214, 50)),
+        // Эркер с дверью.
+        Walls(
+            at: (60, 36, 0),
+            size: (90, 26, 50),
+            south: [
+                Rect(x: [0, 25, 59, 84], y: 8, size: (6, 42), color: 'Г'),
+                Rect(x: [0, 25, 59, 84], y: 18, size: (6, 1), color: 'И'),
+                Rect(x: [0, 25, 59, 84], y: 30, size: (6, 1), color: 'И'),
+                Arched(x: [15, 74], y: 13, size: (17, 32), frame: 'w', bar: 'K'),
+                Arched(x: [45], y: 16, size: (23, 30), frame: 'w', bar: 'y'),
+                Rect(x: [33], y: 8, size: (25, 31), color: 'B'),
+                Rect(x: [34], y: 8, size: (23, 30), color: '5'),
+                // Золотой вензель, ручка и фонари.
+                Rect(x: [42], y: 22, size: (7, 2), color: 'y'),
+                Rect(x: [44], y: 18, size: (3, 11), color: 'Y'),
+                Rect(x: [53], y: 19, size: (2, 3), color: 'y'),
+                Rect(x: [26, 60], y: 24, size: (5, 10), color: 'K'),
+                Rect(x: [27, 61], y: 26, size: (3, 5), color: 'y'),
+                Fieldstone(8),
+            ],
+            east: [Fieldstone(8)],
+        ),
+        Block(at: (57, 32, 50), size: (96, 31, 4), skin: Plain('w', 'w', 'l')),
+        Roof(at: (57, 32, 54), size: (96, 32, 11), shape: Hipped, skin: Slopes('Z', 'Ф')),
+        // Вывеска на крыше эркера.
+        Block(
+            at: (76, 33, 58),
+            size: (59, 3, 13),
+            skin: Picture(south: [
+                "...........................................................",
+                "...rr....rr.....rr.............rrr..........rrrrrrrrrr.....",
+                "...rr...rr.....rrrr...........rrrrr.........rr.............",
+                "...rr..rr.....rr..rr........rr.rrr.rr.......rr.............",
+                "...rr.rr.....rr....rr......rr..rrr..rr......rr.............",
+                "...rrrr......rr....rr......rr..rrr..rr......rrrrrrrr.......",
+                "...rrrr......rrrrrrrr......rr..rrr..rr......rrrrrrrr.......",
+                "...rr.rr.....rrrrrrrr......rr..rrr..rr......rr.............",
+                "...rr..rr....rr....rr.......rr.rrr.rr.......rr.............",
+                "...rr...rr...rr....rr.........rrrrr.........rr.............",
+                "...rr....rr..rr....rr..........rrr..........rr.............",
+                "...rr....rr..rr....rr..........rrr..........rrrrrrrrrr.....",
+                "...RR....RR..RR....RR..........RRR..........RRRRRRRRRR.....",
+            ]),
+        ),
+        // Навес над боковой дверью и водосток.
+        Roof(at: (152, 40, 48), size: (34, 22, 8), shape: Hipped, skin: Slopes('Z', 'Ф')),
+        Block(at: (152, 40, 45), size: (34, 22, 3), skin: Plain('w', 'w', 'l')),
+        Block(at: (182, 40, 8), size: (4, 4, 37), skin: Plain('w', 'w', 'l')),
+        // Крыльцо из камня и ступени.
+        Block(at: (58, 18, 0), size: (42, 20, 8), skin: Slabs(step: (10, 10), colors: ('9', 'D', 'A'), seam: '7')),
+        Block(at: (100, 18, 0), size: (86, 42, 8), skin: Slabs(step: (10, 10), colors: ('9', 'D', 'A'), seam: '7')),
+        Block(at: (82, 4, 0), size: (46, 7, 3), skin: Plain('9', '7', '6')),
+        Block(at: (82, 11, 0), size: (46, 7, 5), skin: Plain('9', '7', '6')),
+        // Кованые перила.
+        Block(at: (58, 18, 8), size: (22, 1, 15), skin: Grille(step: 5, color: 'k')),
+        Block(at: (130, 18, 8), size: (55, 1, 15), skin: Grille(step: 5, color: 'k')),
+        Block(at: (185, 18, 8), size: (1, 40, 15), skin: Grille(step: 5, color: 'k')),
+        Group(
+            at: [(57, 17, 8), (79, 17, 8), (129, 17, 8), (183, 17, 8)],
+            parts: [Block(at: (0, 0, 0), size: (3, 3, 18), skin: Plain('K', 'K', 'k'))],
+        ),
+    ]),
+)

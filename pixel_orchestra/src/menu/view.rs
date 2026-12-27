@@ -1,32 +1,29 @@
-//! Показ поляны: одна непрозрачная картинка поверх мира, перерисовывается каждый кадр.
+//! Сцена на берегу. Партитура, дворец и инструменты сохраняют разрешение своих рисунков.
 
 use std::f32::consts::{PI, TAU};
 
-use bevy::prelude::*;
+use bevy::{image::ImageSampler, prelude::*};
 
 use super::{
     Menu, is_found,
-    layout::{Button, LETTERS, MUSICIANS, letter_corner},
+    layout::{self, Button, EDGES, LETTERS, MUSICIANS, STAGE_SHIFT, TITLE},
     scene::{self, Backdrop, PODIUM},
 };
 use crate::{
     art::{
         GameArt,
         hero::{GROUND_TO_CENTER, HERO_SIZE},
-        icons::Icon,
         pixels::PixelSheet,
         skin::Skin,
+        sources::{self, View},
     },
     camera::{CameraFollow, Screen, UI_SIZE, UiCamera},
     items::Backpack,
     player::Conductor,
     state::GameState,
     synth::SOURCES,
-    ui::{
-        Canvas, Medallion, UI_Z, backdrop, draw_icon, flourish, icon_sheet, letter, picture,
-        play_sign, repaint, spark,
-    },
-    world::{Biome, CurrentBiome, noise::chance},
+    ui::{Canvas, UI_Z, backdrop, draw_icon, icon_sheet, picture, place, rect, repaint, spark},
+    world::{Biome, CurrentBiome, menu_palace, noise::chance},
 };
 
 /// Выше сетки, прибора и кнопок в углу.
@@ -42,7 +39,9 @@ struct Glade;
 /// Всё для рисования, что не меняется, и дышащий герой.
 #[derive(Resource)]
 struct Stage {
-    backdrop: Backdrop,
+    area: IRect,
+    backdrop: Option<Backdrop>,
+    note_y: f32,
     /// Цветные значки и под ними силуэты.
     icons: PixelSheet,
     conductor: Conductor,
@@ -54,7 +53,7 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnExit(GameState::Loading), spawn_view)
             .add_systems(OnEnter(GameState::Menu), show)
-            // Под настройками поляна остаётся на экране.
+            // Под настройками и выбором локации поляна остаётся на экране.
             .add_systems(OnEnter(GameState::Explore), hide)
             .add_systems(
                 PostUpdate,
@@ -65,14 +64,14 @@ impl Plugin for ViewPlugin {
     }
 }
 
-/// Под настройками поляна не движется, но окно могли растянуть.
+/// Под окошком поляна не движется, но окно могли растянуть.
 fn no_longer_fits(
     state: Res<State<GameState>>,
     screen: Res<Screen>,
     stage: Option<Res<Stage>>,
 ) -> bool {
-    *state.get() == GameState::Settings
-        && stage.is_some_and(|stage| stage.backdrop.area != screen.area())
+    matches!(state.get(), GameState::Settings | GameState::Places)
+        && stage.is_some_and(|stage| stage.area != screen.area())
 }
 
 fn spawn_view(
@@ -83,17 +82,184 @@ fn spawn_view(
     camera: Single<Entity, With<UiCamera>>,
 ) {
     commands.insert_resource(Stage {
-        backdrop: Backdrop::new(screen.area()),
+        area: screen.area(),
+        backdrop: scenery(screen.area()),
+        note_y: Button::Play.rect().center().y as f32,
         icons: icon_sheet(&art, &images),
         conductor: Conductor::default(),
     });
     let (sprite, place) = picture(&mut images, Canvas::new(screen.area()), MENU_Z);
-    commands.entity(*camera).with_children(|parent| {
-        parent
-            .spawn((Glade, sprite, place, Visibility::Hidden))
-            // Пока окно растягивают, поляна отстаёт на кадр: мира не должно быть видно и тогда.
-            .with_child(backdrop('z', -0.1));
-    });
+    let root = commands
+        .spawn((Glade, sprite, place, Visibility::Hidden, ChildOf(*camera)))
+        .with_child(backdrop('z', -3.0))
+        .id();
+    spawn_layers(&mut commands, &mut images, root);
+}
+
+/// На сильно вытянутых экранах рисуем края процедурно, как раньше.
+fn scenery(area: IRect) -> Option<Backdrop> {
+    let covered = UI_SIZE.as_vec2() * layout::scale(area);
+    (covered + 0.5)
+        .cmplt(area.size().as_vec2())
+        .any()
+        .then(|| Backdrop::new(scene::seen(area)))
+}
+
+#[derive(Component)]
+enum Layer {
+    Letter(usize),
+    Button(Button),
+    Note,
+    Instrument(usize),
+}
+
+fn smooth(images: &mut Assets<Image>, sheet: PixelSheet) -> Handle<Image> {
+    let mut image = sheet.into_image();
+    image.sampler = ImageSampler::linear();
+    images.add(image)
+}
+
+fn spawn_layers(commands: &mut Commands, images: &mut Assets<Image>, root: Entity) {
+    let mut add =
+        |image: &Handle<Image>, area: IRect, z: f32, crop: Option<Rect>, layer: Option<Layer>| {
+            let sprite = Sprite {
+                custom_size: Some(area.size().as_vec2()),
+                rect: crop,
+                ..Sprite::from_image(image.clone())
+            };
+            let mut part = commands.spawn((sprite, place(area, z), ChildOf(root)));
+            if let Some(layer) = layer {
+                part.insert(layer);
+            }
+        };
+
+    let shore = smooth(
+        images,
+        sources::decode(include_bytes!("../../assets/menu/shore.png")),
+    );
+    add(&shore, rect(0, 0, 320, 180), -2.0, None, None);
+    let palace = menu_palace();
+    let height = (104.0 * palace.height as f32 / palace.width as f32).round() as i32;
+    let palace = smooth(images, palace);
+    add(
+        &palace,
+        rect(198, 88 - height, 104, height),
+        -1.0,
+        None,
+        None,
+    );
+    let stand = smooth(
+        images,
+        sources::decode(include_bytes!("../../assets/menu/stand.png")),
+    );
+    add(&stand, rect(5, 52, 120, 130), 1.0, None, None);
+
+    let ink = smooth(
+        images,
+        sources::decode(include_bytes!("../../assets/menu/menu.png")),
+    );
+    for note in 0..LETTERS {
+        let x = EDGES[note];
+        let end = EDGES[note + 1];
+        let crop = Rect::new(x as f32, 0.0, end as f32, 255.0);
+        add(
+            &ink,
+            rect(0, 0, 1, 1),
+            2.0,
+            Some(crop),
+            Some(Layer::Letter(note)),
+        );
+    }
+    add(
+        &ink,
+        rect(TITLE.x + 35, TITLE.y + 43, 150, 16),
+        2.0,
+        Some(Rect::new(210.0, 258.0, 1110.0, 354.0)),
+        None,
+    );
+    for button in Button::ALL {
+        add(&ink, button.rect(), 2.0, None, Some(Layer::Button(*button)));
+    }
+    add(
+        &ink,
+        rect(99, 0, 12, 12),
+        3.0,
+        Some(Rect::new(1140.0, 264.0, 1236.0, 360.0)),
+        Some(Layer::Note),
+    );
+
+    let instruments = smooth(images, sources::painted_sheet());
+    let side = (sources::SOURCE_SIZE * 2) as f32;
+    for (kind, center) in MUSICIANS.into_iter().enumerate() {
+        let Some(frame) = sources::frame(SOURCES[kind].icon, View::Rest) else {
+            continue;
+        };
+        let y = (frame / sources::SOURCE_COLUMNS) as f32 * side;
+        add(
+            &instruments,
+            rect(center.x - 12, center.y - 12, 24, 24),
+            0.5,
+            Some(Rect::new(0.0, y, side, y + side)),
+            Some(Layer::Instrument(kind)),
+        );
+    }
+}
+
+impl Layer {
+    fn update(
+        &self,
+        sprite: &mut Sprite,
+        transform: &mut Transform,
+        stage: &Stage,
+        menu: &Menu,
+        bag: &Backpack,
+        beat: f32,
+    ) {
+        let at = &mut transform.translation;
+        match *self {
+            Self::Letter(note) => {
+                let left = EDGES[note] as f32 / 6.0;
+                let right = EDGES[note + 1] as f32 / 6.0;
+                sprite.custom_size = Some(Vec2::new(right - left, 42.5));
+                at.x = TITLE.x as f32 + (left + right) * 0.5 - 160.0;
+                at.y = 90.0 - TITLE.y as f32 - 21.25
+                    + hop(menu.since_letter[note] / HOP_SECONDS, 4.0) as f32;
+            }
+            Self::Button(button) => {
+                let x = if button == menu.choice.focus() {
+                    660.0
+                } else {
+                    0.0
+                };
+                let y = 360.0 + button as usize as f32 * 132.0;
+                sprite.rect = Some(Rect::new(x, y, x + 660.0, y + 132.0));
+                at.y = place(button.rect(), 0.0).translation.y
+                    - f32::from(menu.choice.pressed() == Some(button));
+            }
+            Self::Note => {
+                let bounce = (beat.fract() * PI).sin();
+                at.y = 90.0 - stage.note_y
+                    + bounce
+                        * if menu.choice.pressed().is_some() {
+                            3.0
+                        } else {
+                            1.0
+                        };
+            }
+            Self::Instrument(kind) => {
+                let found = is_found(kind, bag);
+                sprite.color = if stage.backdrop.is_some() {
+                    Color::NONE
+                } else if found {
+                    Color::WHITE
+                } else {
+                    Color::srgba(0.32, 0.55, 0.7, 0.88)
+                };
+                at.y =
+                    90.0 - MUSICIANS[kind].y as f32 + 2.0 + musician_jump(menu, beat, kind, found);
+            }
+        }
+    }
 }
 
 fn show(mut glade: Single<&mut Visibility, With<Glade>>, mut menu: ResMut<Menu>) {
@@ -114,14 +280,24 @@ fn redraw(
     skin: Res<Skin>,
     mut stage: ResMut<Stage>,
     mut menu: ResMut<Menu>,
-    glade: Single<&Sprite, With<Glade>>,
+    glade: Single<(&Sprite, &mut Transform), With<Glade>>,
+    mut layers: Query<(&Layer, &mut Sprite, &mut Transform), Without<Glade>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    if stage.backdrop.area != screen.area() {
-        stage.backdrop = Backdrop::new(screen.area());
+    if stage.area != screen.area() {
+        stage.area = screen.area();
+        stage.backdrop = scenery(stage.area);
     }
+    let (glade, mut root) = glade.into_inner();
+    root.scale = layout::scale(stage.area).extend(1.0);
     menu.advance(time.delta_secs());
     stage.conductor.advance(time.delta_secs());
+    let target = menu.choice.focus().rect().center().y as f32;
+    stage.note_y += (target - stage.note_y) * (1.0 - (-22.0 * time.delta_secs()).exp());
+    let beat = menu.clock * biome.0.bpm() as f32 / 60.0;
+    for (layer, mut sprite, mut transform) in &mut layers {
+        layer.update(&mut sprite, &mut transform, &stage, &menu, &backpack, beat);
+    }
     if let Some(mut image) = images.get_mut(&glade.image) {
         let glade = draw(&stage, &menu, &backpack, biome.0, *skin);
         repaint(&mut image, glade.into_sheet());
@@ -131,26 +307,28 @@ fn redraw(
 fn draw(stage: &Stage, menu: &Menu, backpack: &Backpack, biome: Biome, skin: Skin) -> Canvas {
     let clock = menu.clock;
     let beat = clock * biome.bpm() as f32 / 60.0;
-    // Нижний слой непрозрачный только в небе, остальное закрывает земля.
-    let mut canvas = stage.backdrop.sky.clone();
-    let corner = canvas.area().min;
-    scene::draw_clouds(&mut canvas, (clock / 2.0) as i32);
-    canvas.paste(corner, &stage.backdrop.land);
-    scene::draw_glints(&mut canvas, (clock * 1.5) as i32 % 2);
-
-    draw_title(&mut canvas, menu);
+    let mut canvas = if let Some(backdrop) = &stage.backdrop {
+        let mut sky = backdrop.sky.clone();
+        scene::draw_clouds(&mut sky, (clock / 2.0) as i32);
+        sky.paste(sky.area().min, &backdrop.land);
+        scene::draw_glints(&mut sky, (clock * 1.5) as i32 % 2);
+        sky.moved(STAGE_SHIFT)
+    } else {
+        Canvas::new(stage.area)
+    };
     for (kind, center) in MUSICIANS.into_iter().enumerate() {
         let found = is_found(kind, backpack);
-        // Найденные подпрыгивают по очереди в такт, силуэты ждут.
-        let turn = found && beat as usize % MUSICIANS.len() == kind;
-        let idle = if turn { hop(beat.fract(), 2.0) } else { 0 };
-        let jump = idle.max(hop(menu.since_musician[kind] / HOP_SECONDS, 6.0));
+        let jump = musician_jump(menu, beat, kind, found);
         for (down, half) in [(7, 7), (8, 6), (9, 5), (10, 3)] {
             for x in -half..half {
                 canvas.blend(center + IVec2::new(x, down), 'z', 0.42);
             }
         }
-        let corner = center - IVec2::new(8, 8 + jump);
+        // Для фонаря нет крупного рисунка. В узких окнах вся поляна пиксельная.
+        if stage.backdrop.is_none() && !SOURCES[kind].is_lantern() {
+            continue;
+        }
+        let corner = center - IVec2::new(8, 8 + jump.round() as i32);
         draw_icon(
             &mut canvas,
             &stage.icons,
@@ -163,19 +341,18 @@ fn draw(stage: &Stage, menu: &Menu, backpack: &Backpack, biome: Biome, skin: Ski
 
     let (hero, hand) = stage.conductor.picture(skin, beat);
     let half = HERO_SIZE as i32 / 2;
-    let corner = PODIUM - IVec2::new(half, half + GROUND_TO_CENTER as i32);
+    let corner = PODIUM + STAGE_SHIFT - IVec2::new(half, half + GROUND_TO_CENTER as i32);
     canvas.paste(corner, &hero);
     if let Some(hand) = hand {
         draw_baton(&mut canvas, corner + hand);
     }
 
     draw_fireflies(&mut canvas, clock);
-    let sway = ((clock * 0.9).sin() * 1.2) as i32;
-    stage.backdrop.draw_front(&mut canvas, sway);
-
-    for button in Button::ALL {
-        draw_button(&mut canvas, stage, menu, *button, beat);
+    if let Some(backdrop) = &stage.backdrop {
+        let sway = ((clock * 0.9).sin() * 1.2) as i32;
+        backdrop.draw_front(&mut canvas, sway);
     }
+    draw_version(&mut canvas);
     canvas
 }
 
@@ -188,21 +365,10 @@ fn hop(part: f32, height: f32) -> i32 {
     }
 }
 
-fn draw_title(canvas: &mut Canvas, menu: &Menu) {
-    const NAME: &str = "ПИКСЕЛЬНЫЙ";
-    const TOP: i32 = 10;
-    canvas.text_centered(161, TOP + 1, NAME, 'k');
-    canvas.text_centered(160, TOP, NAME, 's');
-    let half = crate::ui::font::width(NAME) / 2 + 6;
-    for side in [-1, 1] {
-        flourish(canvas, IVec2::new(160 + side * half, TOP + 2), side, 24);
-    }
-    for note in 0..LETTERS {
-        let wave = (menu.clock * 2.2 - note as f32 * 0.75).sin();
-        let jump = hop(menu.since_letter[note] / HOP_SECONDS, 4.0);
-        let lift = (wave * 0.9).round() as i32 + jump;
-        letter(canvas, letter_corner(note) - IVec2::Y * lift, note);
-    }
+fn musician_jump(menu: &Menu, beat: f32, kind: usize, found: bool) -> f32 {
+    let turn = found && beat as usize % MUSICIANS.len() == kind;
+    let idle = if turn { hop(beat.fract(), 2.0) } else { 0 };
+    idle.max(hop(menu.since_musician[kind] / HOP_SECONDS, 6.0)) as f32
 }
 
 fn draw_baton(canvas: &mut Canvas, hand: IVec2) {
@@ -235,24 +401,11 @@ fn draw_fireflies(canvas: &mut Canvas, clock: f32) {
     }
 }
 
-fn draw_button(canvas: &mut Canvas, stage: &Stage, menu: &Menu, button: Button, beat: f32) {
-    let look = menu.choice.look(button, menu.clock);
-    let medallion = match button {
-        Button::Play => Medallion::main(button.center()),
-        Button::Settings => Medallion::small(button.center(), 'U'),
-        Button::Exit => Medallion::small(button.center(), 'R'),
-    };
-    let place = medallion.draw(canvas, look);
-    match button {
-        Button::Play => play_sign(canvas, place),
-        Button::Settings => {
-            draw_icon(canvas, &stage.icons, Icon::Gear, true, place - 8, 1.0);
-        }
-        Button::Exit => draw_icon(canvas, &stage.icons, Icon::Exit, true, place - 8, 1.0),
-    }
-    if menu.choice.focus() == button {
-        medallion.point_at(canvas, beat);
-    }
+fn draw_version(canvas: &mut Canvas) {
+    const VERSION: &str = concat!("V", env!("CARGO_PKG_VERSION"));
+    let at = IVec2::new(315 - crate::ui::font::width(VERSION), 169);
+    canvas.text(at + 1, VERSION, 'k');
+    canvas.text(at, VERSION, 'l');
 }
 
 #[cfg(test)]
@@ -270,7 +423,11 @@ mod tests {
     /// Поляна в окне такого размера.
     fn stage_in(window: UVec2) -> Stage {
         Stage {
-            backdrop: Backdrop::new(Screen::new(window, GameState::Menu).area()),
+            area: Screen::new(window, GameState::Menu).area(),
+            backdrop: Some(Backdrop::new(scene::seen(
+                Screen::new(window, GameState::Menu).area(),
+            ))),
+            note_y: 0.0,
             icons: with_silhouettes(icons::sheet()),
             conductor: Conductor::default(),
         }
@@ -293,7 +450,10 @@ mod tests {
                 menu.advance(1.7);
                 let bag = Backpack::default();
                 let canvas = draw(&stage, &menu, &bag, Biome::Forest, Skin::Wizard);
-                assert_eq!(canvas.area(), stage.backdrop.area);
+                assert_eq!(
+                    scene::seen(canvas.area()),
+                    stage.backdrop.as_ref().unwrap().area
+                );
                 assert!(canvas.rgba.chunks(4).all(|dot| dot[3] == 255), "{window}");
             }
         }

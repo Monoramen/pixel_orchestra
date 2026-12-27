@@ -129,6 +129,8 @@ struct Body {
     balls: Vec<Ball>,
     /// Глаза и нос: одна точка, видная, если её не закрыло тело.
     dots: Vec<(Vec3, char)>,
+    /// Мелочь без контура: тёмный край был бы толще её самой.
+    is_tiny: bool,
 }
 
 fn at(x: f32, y: f32, z: f32) -> Vec3 {
@@ -152,6 +154,25 @@ impl Body {
             let part = step as f32 / steps as f32;
             let radius = wide.0 + (wide.1 - wide.0) * part;
             self.ball(from.lerp(to, part), radius, ramp);
+        }
+    }
+
+    /// То же тело, но мельче: насекомые и улитка рядом с героем должны быть крошечными.
+    fn scaled(mut self, size: f32) -> Self {
+        for ball in &mut self.balls {
+            ball.at *= size;
+            ball.radius *= size;
+        }
+        for (place, _) in &mut self.dots {
+            *place *= size;
+        }
+        self
+    }
+
+    fn tiny(self, size: f32) -> Self {
+        Self {
+            is_tiny: true,
+            ..self.scaled(size)
         }
     }
 
@@ -304,7 +325,7 @@ impl Body {
                     let tone = dot.tone - if is_behind { 1.4 } else { 0.0 };
                     dot.ramp[tone.clamp(0.0, 4.0) as usize]
                 }
-                None if near(index).iter().any(Option::is_some) => 'z',
+                None if !self.is_tiny && near(index).iter().any(Option::is_some) => 'z',
                 None => TRANSPARENT,
             })
             .collect();
@@ -695,7 +716,7 @@ fn snail(act: Act) -> Body {
             });
         }
     }
-    body
+    body.scaled(0.5)
 }
 
 /// Угол крыла над землёй в круге взмаха.
@@ -786,7 +807,7 @@ fn butterfly(act: Act) -> Body {
             &BLACK,
         );
     }
-    body
+    body.tiny(0.7)
 }
 
 fn ladybird(act: Act) -> Body {
@@ -818,7 +839,7 @@ fn ladybird(act: Act) -> Body {
     for side in SIDES {
         body.dot(at(2.9, side * 0.9, 2.2 + up), 'a');
     }
-    body
+    body.tiny(0.8)
 }
 
 /// Чем одна птица отличается от другой.
@@ -988,22 +1009,22 @@ fn dragonfly(act: Act) -> Body {
         Act::Go(turn) => flap(turn, -0.15, 0.55),
         _ => 0.15,
     };
-    body.limb(at(-9.0, 0.0, 3.4), at(-1.0, 0.0, 3.8), (0.6, 0.8), &TAIL);
-    body.limb(at(-0.6, 0.0, 4.0), at(1.8, 0.0, 4.0), (1.4, 1.3), &CHEST);
+    body.limb(at(-10.0, 0.0, 4.6), at(-1.0, 0.0, 4.6), (1.1, 1.2), &TAIL);
+    body.limb(at(-0.6, 0.0, 5.2), at(1.8, 0.0, 5.2), (1.5, 1.4), &CHEST);
     body.ball(at(3.4, 0.0, 4.0), 1.3, &CHEST);
     for side in SIDES {
         body.dot(at(4.2, side * 1.1, 4.4), 'n');
         for (x, sweep) in [(1.4, 1.6), (-0.4, -1.6)] {
             let wing = Wing {
-                long: 8.0,
-                wide: 1.0,
-                sweep,
+                long: 7.5,
+                wide: 0.4,
+                sweep: sweep * 1.6,
                 ramp: GLASS,
             };
             body.wing(at(x, side * 0.9, 4.8), side, raised, &wing);
         }
     }
-    body
+    body.tiny(0.55)
 }
 
 fn bee(act: Act) -> Body {
@@ -1016,7 +1037,7 @@ fn bee(act: Act) -> Body {
     body.ball(at(1.3, 0.0, 3.4), 1.5, &['b', 'Y', 'Y', 'S', 's']);
     body.ball(at(2.8, 0.0, 3.2), 1.0, &BLACK);
     insect_wings(&mut body, act, at(0.6, 0.8, 4.4), 3.6);
-    body
+    body.tiny(0.8)
 }
 
 fn fly(act: Act) -> Body {
@@ -1027,7 +1048,7 @@ fn fly(act: Act) -> Body {
         body.ball(at(1.7, side * 0.6, 3.1), 0.7, &['R', 'Z', 'Z', '%', '%']);
     }
     insect_wings(&mut body, act, at(0.2, 0.6, 3.8), 2.8);
-    body
+    body.tiny(0.75)
 }
 
 /// Пара коротких крыльев от `root`, левое задано, правое — отражение.
@@ -1074,7 +1095,10 @@ mod tests {
                     assert!(fits, "{kind:?}, {act:?}, {side}");
                     let is_ball = kind == AnimalKind::Hedgehog && act == Act::Alert;
                     let next = &views[(side + 1) % HEADINGS];
-                    assert!(is_ball || view != next, "{kind:?}, {act:?}, {side}");
+                    // Мелочь из нескольких точек отличается хотя бы через сторону.
+                    let after = &views[(side + 2) % HEADINGS];
+                    let turns = view != next || body.is_tiny && view != after;
+                    assert!(is_ball || turns, "{kind:?}, {act:?}, {side}");
                 }
             }
         }
@@ -1106,5 +1130,35 @@ mod tests {
         assert_eq!(frame(AnimalKind::Fox, Pose::Rest, 3, 5), Some(5));
         let running = frame(AnimalKind::Hare, Pose::SecondStep, 3, 0);
         assert_eq!(running, Some((ROWS + 5) * HEADINGS));
+    }
+
+    /// Рядом с голубем насекомые крошечные, и стрекоза среди них не великан.
+    #[test]
+    fn insects_and_snails_are_much_smaller_than_birds() {
+        let dots = |build: Build| {
+            let views = (0..HEADINGS).map(|side| build(Act::Rest).picture(side));
+            let count = |view: Symbols| {
+                view.concat()
+                    .iter()
+                    .filter(|dot| **dot != TRANSPARENT)
+                    .count()
+            };
+            views.map(count).max().unwrap()
+        };
+        let bird = dots(pigeon);
+        for (kind, build) in BEASTS {
+            let is_small = matches!(
+                kind,
+                AnimalKind::Snail
+                    | AnimalKind::Butterfly
+                    | AnimalKind::Ladybird
+                    | AnimalKind::Dragonfly
+                    | AnimalKind::Bee
+                    | AnimalKind::Fly
+            );
+            if is_small {
+                assert!(dots(build) * 2 < bird, "{kind:?}: {} и {bird}", dots(build));
+            }
+        }
     }
 }

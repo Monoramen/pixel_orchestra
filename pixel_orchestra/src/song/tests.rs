@@ -128,10 +128,10 @@ fn note(keys: &[u8], length: u8) -> Step {
 #[test]
 fn first_find_opens_the_track_and_the_second_changes_nothing() {
     let mut song = Song::default();
-    let [woodblock, snare] = ["woodblock", "snare"].map(|id| find(id).unwrap());
+    let [cowbell, snare] = ["cowbell", "snare"].map(|id| find(id).unwrap());
     assert!(!song.is_open(1));
     assert!(song.open(snare));
-    assert!(!song.open(woodblock));
+    assert!(!song.open(cowbell));
     assert_eq!(song.source(1), Some(snare));
     assert_eq!(*song.kit(1), BANK[snare].kit());
 }
@@ -140,19 +140,19 @@ fn first_find_opens_the_track_and_the_second_changes_nothing() {
 fn card_fills_only_an_empty_track() {
     let phrases = Phrases::built_in();
     let [walk, stroll] = [0, 1].map(|index| &phrases.of(Track::Kick)[index]);
-    let [kick, tom] = ["kick", "tom"].map(|id| find(id).unwrap());
+    let [kick, crash] = ["kick", "crash"].map(|id| find(id).unwrap());
     let has = |song: &Song, phrase: &Phrase| song.tracks[KICK].steps == phrase.steps;
     let mut song = Song::default();
     assert!(song.take_card(kick, walk));
     assert!(has(&song, walk) && !song.can_undo());
-    assert!(!song.take_card(tom, stroll));
+    assert!(!song.take_card(crash, stroll));
     assert!(has(&song, walk) && song.source(KICK) == Some(kick));
 
     // На опустевшую дорожку новая карточка ложится со своим звуком, и это можно отменить.
     song.clear_track(KICK);
-    assert!(song.take_card(tom, stroll));
-    assert!(has(&song, stroll) && song.source(KICK) == Some(tom));
-    assert_eq!(*song.kit(KICK), BANK[tom].kit());
+    assert!(song.take_card(crash, stroll));
+    assert!(has(&song, stroll) && song.source(KICK) == Some(crash));
+    assert_eq!(*song.kit(KICK), BANK[crash].kit());
     song.undo();
     assert!(song.is_empty() && song.source(KICK) == Some(kick));
 }

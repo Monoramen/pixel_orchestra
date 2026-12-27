@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use bevy::math::Vec2;
 
 use super::{
+    bridge,
     plan::{Near, PLAN},
     stairs,
 };
@@ -50,11 +51,15 @@ pub struct Solid {
     /// Высота верха у юго-западного угла и на сколько он падает за точку пути.
     pub level: f32,
     pub fall: Vec2,
+    /// На сколько срезаны углы: цоколь башни восьмигранный. Верх у такого тела ровный.
+    pub cut: f32,
 }
 
 impl Solid {
     fn contains(&self, plan: Vec2) -> bool {
-        plan.cmpge(self.low).all() && plan.cmplt(self.high).all()
+        plan.cmpge(self.low).all()
+            && plan.cmplt(self.high).all()
+            && is_inside_cut(plan, self.low, self.high, self.cut)
     }
 
     fn top(&self, plan: Vec2) -> f32 {
@@ -65,8 +70,17 @@ impl Solid {
     fn hit(&self, ground: Vec2) -> Option<(f32, f32, bool)> {
         let by_east = self.high.x - ground.x;
         let by_south = ground.y - self.low.y;
-        let enter = by_east.min(by_south);
-        let leave = (self.low.x - ground.x).max(ground.y - self.high.y);
+        let (by_west, by_north) = (ground.x - self.low.x, self.high.y - ground.y);
+        if by_west + by_south < self.cut || by_east + by_north < self.cut {
+            return None;
+        }
+        // Срезанные углы на юго-востоке и на северо-западе луч проходит вдвое быстрее.
+        let enter = by_east
+            .min(by_south)
+            .min((by_east + by_south - self.cut) / 2.0);
+        let leave = (-by_west)
+            .max(-by_north)
+            .max((self.cut - by_west - by_north) / 2.0);
         let rate = 1.0 + self.fall.x - self.fall.y;
         let top = (self.level - self.fall.dot(ground - self.low)) / rate;
         if enter.min(top) < leave {
@@ -80,9 +94,16 @@ impl Solid {
     }
 }
 
+/// Не попадает ли место в срезанный угол прямоугольника.
+pub fn is_inside_cut(plan: Vec2, low: Vec2, high: Vec2, cut: f32) -> bool {
+    let near = (plan - low).min(high - plan);
+    near.x + near.y >= cut
+}
+
 static SOLIDS: LazyLock<Near<Solid>> = LazyLock::new(|| {
     let mut all = terraces();
-    all.extend(super::footprints().into_iter().map(|(low, high)| {
+    all.extend(bridge::banks());
+    all.extend(super::footprints().into_iter().map(|(low, high, cut)| {
         // Дом стоит вровень с самой высокой землёй под ним.
         let level = (0..25).map(|index| {
             let part = Vec2::new((index % 5) as f32, (index / 5) as f32) / 4.0;
@@ -94,6 +115,7 @@ static SOLIDS: LazyLock<Near<Solid>> = LazyLock::new(|| {
             high,
             level: level.fold(f32::MIN, f32::max),
             fall: Vec2::ZERO,
+            cut,
         }
     }));
     // Корпуса, которые стоят вплотную, — одно здание: высота у них общая.
@@ -121,6 +143,7 @@ fn terraces() -> Vec<Solid> {
         high,
         level,
         fall: Vec2::ZERO,
+        cut: 0.0,
     };
     vec![
         flat(UPPER, 0.0),
@@ -133,6 +156,7 @@ fn terraces() -> Vec<Solid> {
             // При уклоне один к двум ступени, уходящие от зрителя, сливаются в черту.
             // Эта лестница положе, и площадки видны.
             fall: Vec2::Y * -LOWER_LEVEL / (LOWER.0.y - UPPER.1.y),
+            cut: 0.0,
         },
     ]
 }
@@ -368,6 +392,31 @@ mod tests {
             }
         }
         assert!(hidden * 50 < found, "{found}, закрыто {hidden}");
+    }
+
+    #[test]
+    fn plinth_of_the_tower_has_no_corners() {
+        let (at, size) = (super::super::TOWER.as_vec2(), 120.0);
+        let cut = super::super::Building::WaterTower.cut();
+        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let way = Vec2::new(x, y);
+            let corner = at + way * (size / 2.0 - cut / 4.0);
+            let edge = at + way * (size / 2.0 - cut / 2.0 - 2.0);
+            assert_eq!(surface(corner), Surface::Slope, "{way}");
+            assert_eq!(surface(edge), Surface::Plinth, "{way}");
+        }
+        // Всё, что видно на экране, стоит на своём месте и у срезанных углов.
+        for x in (-80..80).step_by(3) {
+            for y in (-80..80).step_by(3) {
+                let plan = at + Vec2::new(x as f32, y as f32);
+                let seen = seen(on_screen(plan));
+                let is_hidden = seen.height > height(plan) + 1.0;
+                assert!(
+                    is_hidden || seen.plan.distance(plan) < 1.5,
+                    "{plan}: {seen:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -28,7 +28,7 @@ const SNOW_STEPS: f32 = 10.0;
 /// На изгороди часть сухих листьев держится всю зиму.
 const HEDGE_KEEPS: f32 = 0.92;
 /// Зелень построек от тени к свету: её кладут `leaves` и `clipped`.
-const GREENS: [&str; 6] = ["Tz", "дб", "жV", "зв", "иWг", "йX"];
+const GREENS: [&str; 6] = ["Tz", "дб", "жV", "зв", "иWг", "йXчy"];
 
 /// Что сейчас нарисовано на картинке постройки.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

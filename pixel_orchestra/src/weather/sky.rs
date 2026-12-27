@@ -2,7 +2,10 @@
 
 use bevy::{math::Vec2, prelude::Resource};
 
-use super::{clouds::Shade, season::Year};
+use super::{
+    clouds::Shade,
+    season::{Season, Year},
+};
 use crate::{
     art::foliage::Foliage,
     world::{Biome, noise},
@@ -47,7 +50,17 @@ pub enum Weather {
 impl Weather {
     pub const ALL: [Self; 5] = [Self::Sun, Self::Clouds, Self::Wind, Self::Rain, Self::Snow];
 
-    /// Слово из командной строки: `cargo run -- 42 rain`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sun => "СОЛНЦЕ",
+            Self::Clouds => "ОБЛАКА",
+            Self::Wind => "ВЕТЕР",
+            Self::Rain => "ДОЖДЬ",
+            Self::Snow => "СНЕГ",
+        }
+    }
+
+    /// Слово из командной строки: `cargo run -- rain`.
     pub fn from_word(word: &str) -> Option<Self> {
         match word {
             "sun" => Some(Self::Sun),
@@ -110,10 +123,12 @@ pub struct Sky {
     changes: i32,
     /// Секунд до следующей перемены.
     left: f32,
-    /// Погоду выбрали при запуске, сама она не меняется.
+    /// Погоду выбрал игрок, сама она не меняется.
     fixed: bool,
     /// Без года всегда лето, а снег идёт и летом: так в мире с лесом и пляжем.
     year: Option<Year>,
+    /// Время года выбрал игрок: год стоит.
+    held: Option<Season>,
     air: Air,
     /// Сколько снега лежит на земле, от 0 до 1.
     lying: f32,
@@ -134,6 +149,7 @@ impl Sky {
             left: FIRST,
             fixed: fixed.is_some(),
             year: None,
+            held: None,
             air: Weather::Sun.air(),
             lying: 0.0,
             wet: 0.0,
@@ -147,11 +163,44 @@ impl Sky {
         self
     }
 
+    /// Погода, которую выбрал игрок. `None` — меняется сама.
+    pub fn chosen_weather(&self) -> Option<Weather> {
+        self.fixed.then_some(self.weather)
+    }
+
+    pub fn choose_weather(&mut self, weather: Option<Weather>) {
+        self.fixed = weather.is_some();
+        self.weather = weather.unwrap_or(self.weather);
+        self.left = FIRST;
+    }
+
+    /// Сменяются ли здесь времена года.
+    pub fn has_year(&self) -> bool {
+        self.year.is_some()
+    }
+
+    /// Время года, которое выбрал игрок. `None` — год идёт сам.
+    pub fn chosen_season(&self) -> Option<Season> {
+        self.held
+    }
+
+    /// Без выбора год идёт дальше с того места, где стоял.
+    pub fn choose_season(&mut self, season: Option<Season>) {
+        if self.has_year() {
+            self.held = season;
+            self.year = season.map(Year::new).or(self.year);
+        }
+    }
+
     pub fn foliage(&self) -> Foliage {
         self.year.map(Year::foliage).unwrap_or_default()
     }
 
-    /// Эта погода здесь и сейчас. Выбранную при запуске время года не меняет.
+    pub(crate) fn is_winter(&self) -> bool {
+        self.year.is_some_and(Year::is_winter)
+    }
+
+    /// Эта погода здесь и сейчас. Выбранную игроком время года не меняет.
     fn in_season(&self, weather: Weather, biome: Biome) -> Weather {
         let weather = match self.year.filter(|_| !self.fixed) {
             Some(year) => match (weather, year.is_frosty()) {
@@ -199,7 +248,9 @@ impl Sky {
 
     pub fn advance(&mut self, seconds: f32, biome: Biome) {
         self.time += seconds;
-        if let Some(year) = &mut self.year {
+        if self.held.is_none()
+            && let Some(year) = &mut self.year
+        {
             year.advance(seconds);
         }
         if !self.fixed {
@@ -355,6 +406,28 @@ mod tests {
         let (rain, wet) = wait(20.0);
         assert!(rain == 0.0 && wet > 0.5, "{rain}, {wet}");
         assert_eq!(wait(150.0).1, 0.0);
+    }
+
+    #[test]
+    fn chosen_weather_and_season_stay_until_they_are_let_go() {
+        let mut sky = Sky::new(42, None).with_year(Year::new(Season::Summer));
+        sky.choose_weather(Some(Weather::Rain));
+        sky.choose_season(Some(Season::Winter));
+        let year = sky.year;
+        for _ in 0..(600.0 / FRAME) as usize {
+            sky.advance(FRAME, Biome::Forest);
+        }
+        assert_eq!(sky.chosen_weather(), Some(Weather::Rain));
+        assert_eq!((sky.air().rain, sky.year), (1.0, year));
+
+        sky.choose_weather(None);
+        sky.choose_season(None);
+        assert_eq!(sky.year, year, "год продолжается, а не начинается заново");
+        for _ in 0..(120.0 / FRAME) as usize {
+            sky.advance(FRAME, Biome::Forest);
+        }
+        assert_ne!(sky.year, year);
+        assert!(sky.changes > 0);
     }
 
     #[test]

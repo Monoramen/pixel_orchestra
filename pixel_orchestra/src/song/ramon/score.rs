@@ -25,7 +25,7 @@ fn clip(bytes: &[u8]) -> Vec<RawNote> {
     notes
 }
 
-fn drum(key: u8) -> (usize, u8, f32) {
+pub(super) fn drum(key: u8) -> (usize, u8, f32) {
     match key {
         36 => (Kick.index(), BASE_KEY, 1.0),
         39 => (Snare.index(), BASE_KEY, 1.0),

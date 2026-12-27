@@ -31,7 +31,7 @@ impl Style {
         }
     }
 
-    /// Стиль из командной строки: `cargo run -- 42 painted`.
+    /// Стиль из командной строки: `cargo run -- painted`.
     pub fn from_word(word: &str) -> Option<Self> {
         match word {
             "classic" => Some(Self::Classic),

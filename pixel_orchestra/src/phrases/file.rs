@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, fmt};
 
-use midly::{Format, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind};
+use midly::{Format, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind};
 use synth_engine::BASE_KEY;
 
 use super::{Chord, PHRASE_STEPS, Phrase, Step};
@@ -47,6 +47,7 @@ pub struct Fixes {
 
 /// Нота как в файле, время в тиках от начала.
 pub(crate) struct RawNote {
+    pub(crate) channel: u8,
     pub(crate) key: u8,
     pub(crate) velocity: u8,
     pub(crate) start: u64,
@@ -75,6 +76,18 @@ pub(crate) fn recording(bytes: &[u8]) -> Result<(u64, Vec<RawNote>), FileError> 
     }
     let notes = smf.tracks.iter().flat_map(|events| notes(events)).collect();
     Ok((ticks_per_beat, notes))
+}
+
+/// Первый темп в файле, ударов в минуту. Файл уже должна была прочитать [`recording`].
+pub(crate) fn tempo(bytes: &[u8]) -> Option<u32> {
+    let smf = Smf::parse(bytes).ok()?;
+    let mut events = smf.tracks.iter().flatten();
+    events.find_map(|event| match event.kind {
+        TrackEventKind::Meta(MetaMessage::Tempo(beat)) if beat.as_int() > 0 => {
+            Some((60_000_000.0 / f64::from(beat.as_int())).round() as u32)
+        }
+        _ => None,
+    })
 }
 
 /// Первый такт 4/4 из файла. Ударным высота не важна: они все встают на `BASE_KEY`.
@@ -133,6 +146,7 @@ fn notes(events: &[TrackEvent]) -> Vec<RawNote> {
         if velocity > 0 {
             same_key.push(notes.len());
             notes.push(RawNote {
+                channel: channel.as_int(),
                 key,
                 velocity,
                 start: now,

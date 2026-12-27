@@ -2,7 +2,6 @@
 //! Настройки игрока не читаются и не меняются.
 //!
 //!     cargo run --example run_speed            # усадьба
-//!     cargo run --example run_speed -- 42      # лес, номер мира
 //!     cargo run --example run_speed -- painted # вариант 2
 
 use std::time::Duration;
@@ -20,7 +19,7 @@ use pixel_orchestra::{
     state::GameState,
     synth::Loudness,
     weather::Weather,
-    world::{Ramon, chunk_of, tile_at},
+    world::{chunk_of, tile_at},
 };
 
 /// Первые секунды собираются шейдеры, их не считаем. Потом герой стоит, потом бежит.
@@ -43,11 +42,7 @@ struct Runner {
 
 fn main() -> AppExit {
     let word = |wanted: &str| std::env::args().any(|word| word == wanted);
-    let number = std::env::args().find_map(|word| word.parse::<u32>().ok());
     let mut app = App::new();
-    if number.is_none() {
-        app.insert_resource(Ramon);
-    }
     let mut quiet = Loudness::default();
     quiet.set(0);
     let window = Window {
@@ -72,7 +67,7 @@ fn main() -> AppExit {
                 }),
         )
         .add_plugins(GamePlugin {
-            seed: number.unwrap_or(1),
+            seed: 1,
             all_found: false,
             rhodes: false,
             season: None,
@@ -107,9 +102,10 @@ fn run(
         KeyCode::ArrowDown,
     ];
     let Some(player) = player else { return };
-    if *state.get() == GameState::Menu {
-        next.set(GameState::Explore);
-        return;
+    match state.get() {
+        GameState::Menu => return next.set(GameState::Places),
+        GameState::Places => return next.set(GameState::Explore),
+        _ => {}
     }
     let runner = &mut *runner;
     let frame = time.delta().min(Duration::from_secs(1)).as_secs_f32();

@@ -3,7 +3,7 @@
 //! Чтобы заменить спрайты на свои, положите PNG того же размера в `assets/sprites/`:
 //! `icons.png` (384×16, двадцать четыре значка), `ground.png` (768×128, образцы земли),
 //! `tiles.png` (48×16, мелочи на земле) или `plants.png` (1872×48, деревья, подлесок, камни, фонарь и тени)
-//! или `animals.png` (64×240, живность), или `sources.png` (96×320, источники в мире).
+//! или `animals.png` (64×240, живность), или `sources.png` (96×320, источники в мире; обычный собирает `tools/instruments.py`).
 //! Героя заменить картинкой нельзя: он рисуется заново каждый кадр по позе.
 //! Замена действует в варианте 1, вариант 2 всегда рисуется кодом из `painted`.
 
@@ -150,7 +150,7 @@ pub(crate) fn animals_sheet(style: Style) -> PixelSheet {
 pub(crate) fn sources_sheet(style: Style) -> PixelSheet {
     match style {
         Style::Classic => sheet("sources", sources::sheet()),
-        Style::Painted => painted::sharpened(&sources::sheet()),
+        Style::Painted => sources::painted_sheet(),
     }
 }
 

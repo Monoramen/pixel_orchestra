@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1320" height="888" viewBox="0 0 220 148">
+  <!-- Лист в масштабе 6:1. Верхние 60 точек — название, ниже 4 строки по 22. -->
+  <defs>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#fffceb"/><stop offset=".45" stop-color="#ffedac"/>
+      <stop offset=".62" stop-color="#edac51"/><stop offset="1" stop-color="#ffe9a2"/>
+    </linearGradient>
+    <linearGradient id="ink" x2="0" y2="1">
+      <stop stop-color="#26707c"/><stop offset="1" stop-color="#103449"/>
+    </linearGradient>
+    <path id="star" d="M0 -5 Q.5 -.6 4 0 Q.5 .6 0 5 Q-.5 .6 -4 0 Q-.5 -.6 0 -5" fill="#fff3ab"/>
+    <g id="staff" fill="none" stroke="#7de2db" stroke-width=".42">
+      <path d="M69 51C46 39 17 61 4 47 M64 51C45 44 22 61 9 51 M60 52C43 49 27 60 15 54"/>
+      <path d="M29 52v-6l6 -2v6M29 47l6 -2" stroke-width=".8"/>
+      <g fill="#7de2db"><ellipse cx="27.9" cy="52" rx="1.5" ry="1" transform="rotate(-25 28 52)"/>
+        <ellipse cx="33.9" cy="50" rx="1.5" ry="1" transform="rotate(-25 34 50)"/></g>
+      <use xlink:href="#star" transform="translate(8 47) scale(.55)"/>
+    </g>
+    <g id="lines" stroke="#8c5135" stroke-width=".32" opacity=".26">
+      <path d="M5 6H105M5 8.5H105M5 11H105M5 13.5H105M5 16H105M7 6V16M103 6V16"/>
+    </g>
+    <g id="focus">
+      <path d="M1 11 7 2H103L109 11 103 20H7Z" fill="url(#ink)" stroke="#86532d" stroke-width="1"/>
+      <path d="M3 11 8 3H102L107 11 102 19H8Z" stroke="url(#gold)" stroke-width=".65" fill="none"/>
+    </g>
+    <g id="labels" font-family="Georgia" font-size="9.7" font-weight="bold">
+      <text x="30" y="14.5">Играть</text>
+      <text x="30" y="36.5">Персонажи</text>
+      <text x="30" y="58.5">Настройки</text>
+      <text x="30" y="80.5">Выход</text>
+    </g>
+    <g id="icons" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M15 6L24 11 15 16Z" stroke-width="1.2" fill="currentColor"/>
+      <g fill="none" stroke-width="1.15">
+        <circle cx="17" cy="30.5" r="2.3"/>
+        <path d="M12.5 37q.4 -4 4.5 -4t4.5 4Z M21 29a2 2 0 0 1 0 4q3 .2 3.5 3.3h-1.6"/>
+        <circle cx="18.5" cy="55" r="4.1" stroke-width="1.7"/>
+        <circle cx="18.5" cy="55" r="1.2"/>
+        <path d="M18.5 49.6v1m0 8.8v1M13.1 55h1m8.8 0h1M14.6 51.1l.8 .8m6.2 6.2 .8 .8m0 -7.8 -.8 .8m-6.2 6.2 -.8 .8" stroke-width="2"/>
+        <path d="M19 74v-2h-6v10h6v-2M16.5 77h8l-2.7 -2.7M24.5 77l-2.7 2.7"/>
+      </g>
+    </g>
+    <linearGradient id="water" gradientUnits="userSpaceOnUse" x1="0" y1="10" x2="0" y2="43">
+      <stop stop-color="#e0fff4"/><stop offset=".42" stop-color="#79f5ef"/>
+      <stop offset=".75" stop-color="#27cddf"/><stop offset="1" stop-color="#60ffe2"/>
+    </linearGradient>
+    <text id="word" font-family="Palatino Linotype" font-size="28" y="39" letter-spacing=".35"><tspan font-size="39">P</tspan>ixel <tspan font-size="39">O</tspan>rchestra</text>
+  </defs>
+  <use xlink:href="#word" x="3" y="1.2" fill="#08102b" stroke="#08102b" stroke-width="1.6"/>
+  <use xlink:href="#word" x="3" fill="url(#water)" stroke="#63dfef" stroke-width=".28"/>
+  <use xlink:href="#staff" transform="translate(38)"/>
+  <use xlink:href="#staff" transform="translate(182) scale(-1 1)"/>
+  <use xlink:href="#star" transform="translate(110 51) scale(1.18)"/>
+  <g transform="translate(0 60)">
+    <use xlink:href="#lines"/><use xlink:href="#lines" y="22"/><use xlink:href="#lines" y="44"/><use xlink:href="#lines" y="66"/>
+    <use xlink:href="#labels" fill="#422333"/>
+    <use xlink:href="#icons" color="#984527" stroke="#883521"/>
+  </g>
+  <g transform="translate(110 60)">
+    <use xlink:href="#focus"/><use xlink:href="#focus" y="22"/><use xlink:href="#focus" y="44"/><use xlink:href="#focus" y="66"/>
+    <use xlink:href="#labels" y=".55" fill="#090e29"/><use xlink:href="#labels" fill="#ffefbd"/>
+    <use xlink:href="#icons" color="#ffdf80" stroke="#ffdf80"/>
+  </g>
+  <g transform="translate(190 44)">
+    <circle cx="8" cy="8" r="7.5" fill="#ffc83c" opacity=".12"/>
+    <path d="M9 11V2Q10 5 13 6L13 8Q11 7 10 6V11" fill="url(#gold)"/>
+    <ellipse cx="7" cy="11" rx="3.1" ry="2" transform="rotate(-24 7 11)" fill="url(#gold)"/>
+    <use xlink:href="#star" transform="translate(4 5) scale(.45)"/>
+  </g>
+</svg>

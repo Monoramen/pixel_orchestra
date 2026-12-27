@@ -1,6 +1,9 @@
 //! Плоские рисунки стен: их накладывают на грани объёмных зданий.
 //! Высота отсчитывается от цоколя вверх, рост героя — 32 точки.
-use crate::art::palette::TRANSPARENT;
+use bevy::math::IVec2;
+
+use super::buildings::Fill;
+use crate::{art::palette::TRANSPARENT, world::iso::shaded};
 
 pub(super) struct Facade {
     width: i32,
@@ -125,6 +128,87 @@ impl Facade {
         self.rect(x, y + h - 2, w, 2, 'ё');
     }
 
+    /// Оконный блок в белой раме на светлой стене, с подоконником. `y`, `w` и `h` вместе с рамой.
+    pub fn casement(&mut self, center: i32, y: i32, w: i32, h: i32) {
+        let x = center - w / 2;
+        self.rect(x - 1, y - 1, w + 2, h + 2, 'Ё');
+        self.rect(x, y, w, h, 'w');
+        self.pane(x + 2, y + 2, w - 4, h - 4, 'w');
+        // Фрамуга и стойки: по одной на каждые девять точек стекла.
+        self.rect(x + 2, y + h * 2 / 3, w - 4, 2, 'w');
+        for part in 1..(w - 4) / 9 {
+            self.rect(x + 2 + (w - 4) * part / ((w - 4) / 9), y + 2, 1, h - 4, 'w');
+        }
+        self.rect(x - 2, y - 3, w + 4, 2, 'ё');
+        self.rect(x - 2, y - 4, w + 4, 1, 'Ё');
+    }
+
+    /// Сруб: брёвна по пять точек, сверху на каждом свет, под ним щель.
+    pub fn logs(&mut self) {
+        let height = self.dots.len() as i32 / self.width;
+        for y in 0..height {
+            let color = ['B', 'Ф', 'Л', 'Л', 'Й'][(y % 5) as usize];
+            self.rect(0, y, self.width, 1, color);
+        }
+    }
+
+    /// Торцы брёвен, выпущенные из угла или из поперечной стены.
+    pub fn log_ends(&mut self, x: i32) {
+        let height = self.dots.len() as i32 / self.width;
+        for y in 0..height {
+            let row = ['B', 'Л', 'Г', 'Г', 'Л'][(y % 5) as usize];
+            self.rect(x, y, 6, 1, row);
+            self.dot(x, y, 'B');
+            self.dot(x + 5, y, 'B');
+            if y % 5 == 2 {
+                self.rect(x + 2, y, 2, 2, 'Я');
+            }
+        }
+    }
+
+    /// Окно в наличнике с высоким очельем и ромбом на подоконной доске. `y`, `w` и `h` — проём.
+    pub fn carved(&mut self, at: IVec2, size: IVec2, [frame, edge]: [char; 2], is_shut: bool) {
+        let (center, y, w, h) = (at.x, at.y, size.x, size.y);
+        let x = center - w / 2;
+        self.rect(x - 4, y - 2, w + 8, h + 5, edge);
+        self.rect(x - 3, y - 1, w + 6, h + 3, frame);
+        // Очелье шире стоек, над ним полка.
+        self.rect(x - 5, y + h + 2, w + 10, 5, frame);
+        self.rect(x - 5, y + h + 2, w + 10, 1, edge);
+        self.rect(x - 6, y + h + 7, w + 12, 2, frame);
+        // Доска под окном с ромбом.
+        self.rect(x - 4, y - 10, w + 8, 8, frame);
+        self.rect(x - 4, y - 11, w + 8, 1, edge);
+        for i in -3_i32..=3 {
+            let half = 3 - i.abs();
+            self.dot(center + i, y - 6 + half, edge);
+            self.dot(center + i, y - 6 - half, edge);
+        }
+        self.rect(x, y, w, h, 'w');
+        self.rect(x, y + h - 2, w, 2, 'l');
+        self.rect(center, y, 1, h, 'c');
+        for j in (h / 3..h - 2).step_by((h / 3).max(1) as usize) {
+            self.rect(x, y + j, w, 1, 'c');
+        }
+        if is_shut {
+            self.rect(x, y, w, h * 2 / 3, '#');
+            self.rect(center, y, 1, h * 2 / 3, '*');
+            self.rect(x, y + h * 2 / 3, w, 2, frame);
+            for i in (x..x + w).step_by(5) {
+                self.rect(i, y + h * 2 / 3 + 3, 3, h / 3 - 5, 'f');
+            }
+        }
+    }
+
+    /// Заложенная арка: обвод и кладка внутри. `at` — середина низа.
+    pub fn blind(&mut self, at: IVec2, size: IVec2, [fill, rim]: [char; 2]) {
+        self.round_top(at.x, at.y - 2, size.x + 6, size.y + 5, |_, _| rim);
+        self.round_top(at.x, at.y, size.x, size.y, |i, j| {
+            let is_seam = j % 4 == 0 || (i + j / 4 % 2 * 4) % 8 == 0;
+            if is_seam { shaded(fill) } else { fill }
+        });
+    }
+
     /// Белая бровка над окном: полка и два опущенных конца. `y` — её верх.
     pub fn hood(&mut self, center: i32, y: i32, w: i32) {
         let x = center - w / 2;
@@ -178,6 +262,146 @@ impl Facade {
         });
         self.rect(center - w / 2 - 3, y - 3, w + 6, 2, 'ё');
         self.rect(center - w / 2 - 2, y - 4, w + 5, 1, 'И');
+    }
+
+    /// Проём с полукруглым верхом под дугой из светлых клиньев, на уровне её пят — полочки.
+    pub fn round_arch(&mut self, center: i32, y: i32, w: i32, h: i32, fill: Fill) {
+        const RIM: i32 = 4;
+        let half = w / 2;
+        let spring = y + h - 1 - half;
+        for j in 0..=half + RIM + 1 {
+            for i in -half - RIM - 1..=half + RIM + 1 {
+                let far = ((i * i + j * j) as f32).sqrt();
+                let wedge = (f32::atan2(j as f32, i as f32) * (half + 2) as f32) as i32;
+                let color = match far - half as f32 {
+                    out if out <= 0.5 || out > RIM as f32 + 1.4 => continue,
+                    out if out > RIM as f32 + 0.5 => 'И',
+                    _ if wedge.rem_euclid(5) == 0 => 'Ь',
+                    out if out > RIM as f32 - 0.6 => 'ё',
+                    _ => 'Ы',
+                };
+                self.dot(center + i, spring + j, color);
+            }
+        }
+        for x in [center - half - RIM, center + half + 1] {
+            self.rect(x, spring - 3, RIM, 3, 'Ы');
+            self.rect(x, spring - 4, RIM, 1, 'И');
+        }
+        self.filled(center, y, w, h, fill);
+        self.rect(center - half - 2, y - 2, w + 4, 2, 'Ы');
+        self.rect(center - half - 2, y - 3, w + 4, 1, 'И');
+    }
+
+    /// То, чем закрыт проём с полукруглым верхом.
+    fn filled(&mut self, center: i32, y: i32, w: i32, h: i32, fill: Fill) {
+        let half = w / 2;
+        self.round_top(center, y, w, h, |i, j| {
+            let laid = match (j % 3, (i + half + j / 3 % 2 * 3) % 6) {
+                (2, _) | (_, 0) => 'Ж',
+                _ => 'Г',
+            };
+            let is_shadow = i == -half
+                || (j > h - half && i * i + (j - h + half + 1).pow(2) > (half - 1).pow(2));
+            match fill {
+                Fill::Empty => TRANSPARENT,
+                Fill::Bricks if is_shadow => 'И',
+                Fill::Bricks => laid,
+                Fill::HalfBricks if j < h * 3 / 5 => laid,
+                Fill::HalfBricks => 'z',
+                Fill::Glass if (i + half + 1) % 4 == 0 || j % 6 == 5 => '<',
+                Fill::Glass if (i + h - j).rem_euclid(17) < 3 => 'U',
+                Fill::Glass => 'J',
+                Fill::Niche if is_shadow => 'И',
+                Fill::Wall => brick(center + i, y + j),
+                // В нише темнее, чем на стене.
+                Fill::Niche if brick(center + i, y + j) == 'Б' => 'И',
+                Fill::Niche => 'Й',
+                Fill::Planks if is_shadow || i == 0 => 'B',
+                Fill::Planks if matches!(j, 6 | 7) || matches!(h - j, 11 | 12) => 'K',
+                Fill::Planks if (i + half) % 3 == 0 => 'B',
+                Fill::Planks if (i + half) % 3 == 1 => 't',
+                Fill::Planks => 'b',
+            }
+        });
+    }
+
+    /// Проём с полукруглым верхом в кирпичной дуге с белым замковым камнем. У узких она тоньше
+    /// и без камня.
+    pub fn brick_arch(&mut self, center: i32, y: i32, w: i32, h: i32, fill: Fill) {
+        let half = w / 2;
+        let rim = if w < 11 { 2 } else { 3 };
+        let spring = y + h - 1 - half;
+        for j in 0..=half + rim + 1 {
+            for i in -half - rim - 1..=half + rim + 1 {
+                let out = ((i * i + j * j) as f32).sqrt() - half as f32;
+                let wedge = (f32::atan2(j as f32, i as f32) * (half + 2) as f32) as i32;
+                let color = match out {
+                    _ if out <= 0.5 || out > rim as f32 + 1.4 => continue,
+                    _ if out > rim as f32 + 0.5 => 'И',
+                    _ if wedge.rem_euclid(3) == 0 => 'Б',
+                    _ => 'Г',
+                };
+                self.dot(center + i, spring + j, color);
+            }
+        }
+        self.filled(center, y, w, h, fill);
+        if rim > 2 {
+            // Замковый камень кверху шире.
+            self.rect(center - 1, y + h, 3, rim + 1, 'Ы');
+            self.rect(center - 2, y + h + rim - 1, 5, 3, 'Ы');
+            self.rect(center - 2, y + h + rim + 1, 5, 1, 'ё');
+        }
+        if !matches!(fill, Fill::Planks) {
+            self.rect(center - half - 1, y - 2, w + 2, 2, 'Ы');
+            self.rect(center - half - 1, y - 3, w + 2, 1, 'И');
+        }
+    }
+
+    /// Круглое окошко в кольце из кирпича. `y` — его середина.
+    pub fn oculus(&mut self, center: i32, y: i32, r: i32) {
+        const RIM: i32 = 3;
+        for j in -r - RIM - 1..=r + RIM + 1 {
+            for i in -r - RIM - 1..=r + RIM + 1 {
+                let out = ((i * i + j * j) as f32).sqrt() - r as f32;
+                let wedge = (f32::atan2(j as f32, i as f32) * (r + 2) as f32).floor() as i32;
+                let color = match out {
+                    _ if out > RIM as f32 + 1.4 => continue,
+                    _ if out > RIM as f32 + 0.5 => 'И',
+                    _ if out > 0.5 && wedge.rem_euclid(3) == 0 => 'Б',
+                    _ if out > 0.5 => 'Г',
+                    // Сверху на стекло падает тень стены.
+                    _ if j > r - 2 => 'z',
+                    _ if i + j == 0 || i + j == 1 => 'U',
+                    _ => 'J',
+                };
+                self.dot(center + i, y + j, color);
+            }
+        }
+    }
+
+    /// Узкое окно с острым верхом: над ним кирпичный щипец, под ним белый подоконник.
+    pub fn pointed(&mut self, center: i32, y: i32, w: i32, h: i32) {
+        let half = w / 2;
+        for i in -half - 1..=half + 1 {
+            let top = h - i.abs();
+            self.rect(center + i, y + top, 1, 2, 'Г');
+            self.rect(center + i, y + top + 2, 1, 1, 'И');
+            let color = if i.abs() > half { 'Б' } else { 'J' };
+            self.rect(center + i, y, 1, top, color);
+        }
+        self.rect(center - half, y, 1, h - half, 'z');
+        self.rect(center - half - 1, y - 2, w + 2, 2, 'Ы');
+        self.rect(center - half - 1, y - 3, w + 2, 1, 'И');
+    }
+
+    /// Кирпичные зубчики и полка над ними.
+    pub fn corbels(&mut self, y: i32) {
+        self.rect(0, y + 4, self.width, 2, 'Г');
+        for x in (0..self.width).step_by(5) {
+            self.rect(x, y, 3, 4, 'Ж');
+            self.rect(x + 3, y, 2, 4, 'Ц');
+            self.rect(x, y - 1, 3, 1, 'Ц');
+        }
     }
 
     /// Проём со стрельчатым верхом: сколько точек до края от середины на высоте `y`.

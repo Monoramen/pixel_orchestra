@@ -313,7 +313,8 @@ mod tests {
     use crate::{
         phrases::Phrases,
         synth::SOURCES,
-        world::{CHUNK_SIZE, TILE_SIZE, around_start, reachable},
+        synth::Source,
+        world::{CHUNK_SIZE, ItemSpot, TILE_SIZE, drawn_map::meadow, reachable},
     };
     use std::collections::HashSet;
 
@@ -460,22 +461,31 @@ mod tests {
         assert!(third(&Phrase::default(), 1).is_empty());
     }
 
-    /// Все прыжки и огоньки 150 миров: герой гонится с каждой из четырёх сторон.
+    /// Все прыжки и огоньки с каждого свободного тайла луга: герой гонится с каждой из четырёх сторон.
     #[test]
     fn jumps_and_lights_never_leave_the_reachable_ground() {
-        for seed in 0..150 {
-            // Обход вокруг озера бывает длиннее, поэтому загружено больше, чем проверяется.
-            let map = around_start(seed, 4);
-            let reached: HashSet<IVec2> = reachable(&map);
-            let near = map
-                .chunks()
-                .filter(|(coord, _)| coord.abs().max_element() <= 2);
-            for (coord, chunk) in near {
-                let origin = coord * CHUNK_SIZE;
-                let is_free = |local: IVec2| !chunk.is_taken(origin + local);
-                for spot in chunk.sources().chain(&chunk.hidden) {
+        let map = meadow(2);
+        let reached: HashSet<IVec2> = reachable(&map);
+        let sources = ["snare", "synth"].map(|id| Source::find(id).unwrap());
+        let near = map
+            .chunks()
+            .filter(|(coord, _)| coord.abs().max_element() <= 1);
+        for (coord, chunk) in near {
+            let origin = coord * CHUNK_SIZE;
+            let is_free = |local: IVec2| !chunk.is_taken(origin + local);
+            let open = chunk
+                .cells()
+                .map(|(local, _)| origin + local)
+                .filter(|tile| reached.contains(tile));
+            for tile in open {
+                for source in sources {
+                    let spot = ItemSpot {
+                        tile,
+                        source,
+                        phrase: 0,
+                    };
                     let home = spot.tile - origin;
-                    let place = format!("seed {seed}, {spot:?}");
+                    let place = format!("{spot:?}");
                     match SOURCES[spot.source].track() {
                         Track::Snare => {
                             for side in [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y] {

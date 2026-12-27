@@ -20,7 +20,7 @@ pub enum Ground {
     Sand,
     Shells,
     Water,
-    /// Брод: плоские камни на мелководье. По нему дорога идёт там, где воду не обойти.
+    /// Брод: плоские камни на мелководье.
     Ford,
     /// Скала: сверху дёрн, к югу каменный обрыв. На неё не забраться.
     Rock,
@@ -41,9 +41,7 @@ pub enum Object {
     Pine,
     Bush,
     Stone,
-    Cottage,
     Wall,
-    Fence,
 }
 
 impl Object {
@@ -106,12 +104,33 @@ pub fn chunk_of(tile: IVec2) -> IVec2 {
 /// Что внутри тайла загорожено, по точкам: ряды снизу вверх, в ряду бит — это столбец.
 pub type Dots = [u16; TILE_SIZE as usize];
 
+/// Мост над тайлом, по тем же точкам.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Deck {
+    /// Где под точкой экрана настил или то, что по бокам от него.
+    pub over: Dots,
+    /// Где по настилу ходят.
+    pub open: Dots,
+    /// Насыпь у моста: кто здесь стоит, может взойти на настил.
+    pub enter: Dots,
+}
+
+/// На чём стоит герой: на земле или на мосту над ней.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Level {
+    #[default]
+    Ground,
+    Bridge,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chunk {
     /// Ряды снизу вверх.
     cells: [Cell; CHUNK_CELLS],
     /// Тайлы, где преграда мельче клетки: перила лестниц. Ходьба смотрит сюда, а не на `cells`.
     pub dots: HashMap<IVec2, Dots>,
+    /// Тайлы, над которыми проходит мост.
+    pub decks: HashMap<IVec2, Deck>,
     /// Все источники, кроме фонаря.
     pub items: Vec<ItemSpot>,
     /// Фонарь — тоже источник. Пройти мимо него можно.
@@ -128,6 +147,7 @@ impl Chunk {
         Self {
             cells: std::array::from_fn(|index| cell(local_tile(index))),
             dots: HashMap::new(),
+            decks: HashMap::new(),
             items: Vec::new(),
             lantern: None,
             piles: Vec::new(),
@@ -274,6 +294,11 @@ impl WorldMap {
         self.felled.insert(tile);
     }
 
+    /// Всё срубленное.
+    pub fn felled(&self) -> impl Iterator<Item = IVec2> {
+        self.felled.iter().copied()
+    }
+
     pub fn is_felled(&self, tile: IVec2) -> bool {
         self.felled.contains(&tile)
     }
@@ -281,24 +306,63 @@ impl WorldMap {
     /// Задевает ли прямоугольник непроходимый тайл. Незагруженный чанк — стена.
     /// Касание границы тайла столкновением не считается.
     pub fn is_rect_blocked(&self, rect: Rect) -> bool {
-        let min = (rect.min / TILE_SIZE).floor().as_ivec2();
-        let max = (rect.max / TILE_SIZE).ceil().as_ivec2();
-        (min.y..max.y).any(|y| (min.x..max.x).any(|x| self.is_tile_in_way(IVec2::new(x, y), rect)))
+        self.is_blocked_at(Level::Ground, rect)
     }
 
-    fn is_tile_in_way(&self, tile: IVec2, rect: Rect) -> bool {
+    /// То же для того, кто стоит на этом ярусе.
+    pub fn is_blocked_at(&self, level: Level, rect: Rect) -> bool {
+        let min = (rect.min / TILE_SIZE).floor().as_ivec2();
+        let max = (rect.max / TILE_SIZE).ceil().as_ivec2();
+        (min.y..max.y)
+            .any(|y| (min.x..max.x).any(|x| self.is_tile_in_way(IVec2::new(x, y), level, rect)))
+    }
+
+    /// На каком ярусе оказался тот, кто был на `level` и ступил на точку `place`.
+    pub fn level_at(&self, place: Vec2, level: Level) -> Level {
+        let tile = tile_at(place);
+        let coord = chunk_of(tile);
+        let deck = self
+            .chunk(coord)
+            .and_then(|chunk| chunk.decks.get(&(tile - coord * CHUNK_SIZE)));
+        let Some(deck) = deck else {
+            return Level::Ground;
+        };
+        let dot = (place - tile.as_vec2() * TILE_SIZE).as_ivec2();
+        let is_in = |dots: &Dots| dots[dot.y as usize] >> dot.x & 1 == 1;
+        if is_in(&deck.enter) || level == Level::Bridge && is_in(&deck.over) {
+            Level::Bridge
+        } else {
+            Level::Ground
+        }
+    }
+
+    fn is_tile_in_way(&self, tile: IVec2, level: Level, rect: Rect) -> bool {
         let coord = chunk_of(tile);
         let Some(chunk) = self.chunk(coord) else {
             return true;
         };
-        let Some(dots) = chunk.dots.get(&(tile - coord * CHUNK_SIZE)) else {
-            return self.cell(tile).is_none_or(Cell::is_solid);
+        let local = tile - coord * CHUNK_SIZE;
+        let is_solid = || self.cell(tile).is_none_or(Cell::is_solid);
+        let deck = chunk.decks.get(&local).filter(|_| level == Level::Bridge);
+        let dots = match (chunk.dots.get(&local), deck) {
+            (None, None) => return is_solid(),
+            (Some(dots), None) => *dots,
+            (dots, Some(deck)) => {
+                let ground = |row: usize| match dots {
+                    Some(dots) => dots[row],
+                    None if is_solid() => u16::MAX,
+                    None => 0,
+                };
+                std::array::from_fn(|row| {
+                    ground(row) & !deck.over[row] | deck.over[row] & !deck.open[row]
+                })
+            }
         };
         let side = TILE_SIZE as i32;
         let low = (rect.min.floor().as_ivec2() - tile * side).max(IVec2::ZERO);
         let high = (rect.max.ceil().as_ivec2() - tile * side).min(IVec2::splat(side));
-        let columns = (low.x..high.x).fold(0, |columns, x| columns | 1 << x);
-        (low.y..high.y).any(|y| dots[y as usize] & columns != 0)
+        let columns = (low.x..high.x).fold(0_u32, |columns, x| columns | 1 << x);
+        (low.y..high.y).any(|y| u32::from(dots[y as usize]) & columns != 0)
     }
 }
 

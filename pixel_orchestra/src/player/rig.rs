@@ -212,7 +212,9 @@ impl Rig {
         self.landed[1] |= before < 0.5 && self.phase >= 0.5;
         self.phase = self.phase.fract();
 
-        let goal = motion.velocity / FULL_SPEED * RUN_LEAN + motion.acceleration * PUSH_LEAN;
+        // Бежит быстрее обычного — ноги чаще, а наклон тот же: голова не выйдет за край картинки.
+        let run = (motion.velocity / FULL_SPEED).clamp_length_max(1.0);
+        let goal = run * RUN_LEAN + motion.acceleration * PUSH_LEAN;
         let force = (goal - self.lean) * LEAN_STIFFNESS - self.lean_velocity * LEAN_DAMPING;
         self.lean_velocity += force * seconds;
         self.lean += self.lean_velocity * seconds;

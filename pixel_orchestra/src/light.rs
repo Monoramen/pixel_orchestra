@@ -5,6 +5,8 @@
 //! Темнота — одна полупрозрачная картинка размером с холст. У каждой ступени свой цвет:
 //! свет гаснет через оранжевый и бурый. Соседние ступени смешаны узором 4×4.
 
+mod hour;
+
 use std::sync::LazyLock;
 
 use bevy::prelude::*;
@@ -16,6 +18,8 @@ use crate::{
     weather::{Daylight, Shade, Sky},
     world::FLAME,
 };
+
+pub use hour::{Daytime, Hour};
 
 /// Выше всего мира, ниже интерфейса.
 pub const LIGHT_Z: f32 = 98.0;
@@ -163,7 +167,8 @@ pub struct LightPlugin;
 
 impl Plugin for LightPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnExit(GameState::Loading), spawn_darkness)
+        app.init_resource::<Daytime>()
+            .add_systems(OnExit(GameState::Loading), spawn_darkness)
             .add_systems(
                 PostUpdate,
                 light_up
@@ -184,8 +189,8 @@ fn spawn_darkness(
     });
 }
 
-/// С чем нарисована темнота: середина экрана, огни, облака и стиль.
-type Drawn = (IVec2, Vec<Light>, Shade, Style);
+/// С чем нарисована темнота: середина экрана, огни, облака, стиль и время суток.
+type Drawn = (IVec2, Vec<Light>, Shade, Style, Daytime);
 
 /// Перерисовывает темноту, только когда сдвинулись камера или облака либо изменился свет.
 #[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
@@ -195,10 +200,14 @@ fn light_up(
     camera: Single<&Transform, With<WorldCamera>>,
     glows: Query<(&Glow, &Transform)>,
     sky: Res<Sky>,
+    mut daytime: ResMut<Daytime>,
     darkness: Single<&Sprite, With<Darkness>>,
     mut images: ResMut<Assets<Image>>,
     mut drawn: Local<Option<Drawn>>,
 ) {
+    if daytime.is_changing() {
+        daytime.advance(time.delta_secs());
+    }
     let center = camera.translation.truncate();
     let beat = (time.elapsed_secs() / FLICKER_SECONDS) as i32;
     let lights: Vec<_> = glows
@@ -217,7 +226,13 @@ fn light_up(
         })
         .collect();
 
-    let now = (center.as_ivec2(), lights, sky.shade(), art.style);
+    let now = (
+        center.as_ivec2(),
+        lights,
+        sky.shade(),
+        art.style,
+        daytime.clone(),
+    );
     if drawn.as_ref() == Some(&now) {
         return;
     }
@@ -225,16 +240,22 @@ fn light_up(
         && let Some(rgba) = &mut image.data
     {
         match art.style {
-            Style::Classic => paint(rgba, now.0, &now.1, now.2),
-            Style::Painted => paint_softly(rgba, now.0, &now.1, now.2),
+            Style::Classic => paint(rgba, now.0, &now.1, now.2, &now.4),
+            Style::Painted => paint_softly(rgba, now.0, &now.1, now.2, &now.4),
         }
         *drawn = Some(now);
     }
 }
 
 /// Рисует темноту для экрана с серединой в `center`.
-pub(crate) fn paint(rgba: &mut [u8], center: IVec2, lights: &[Light], shade: Shade) {
-    let colors = colors();
+pub(crate) fn paint(
+    rgba: &mut [u8],
+    center: IVec2,
+    lights: &[Light],
+    shade: Shade,
+    daytime: &Daytime,
+) {
+    let colors = daytime.mix(&COLORS);
     let half = VIEW_SIZE.as_vec2() / 2.0;
     let width = VIEW_SIZE.x as usize;
     // Узор виден только у границ ступеней, остальное ровное.
@@ -255,7 +276,8 @@ pub(crate) fn paint(rgba: &mut [u8], center: IVec2, lights: &[Light], shade: Sha
                 let edge = (across * across + up * up) * 1.9 - 0.75;
                 let light = step(shine[row * width + column] * brightest, blend, LEVELS.len());
                 let edge = step(edge, blend, EDGES);
-                pixel.copy_from_slice(&colors[shade.at(world) as usize][edge][light]);
+                let place = (shade.at(world) as usize * EDGES + edge) * LEVELS.len() + light;
+                pixel.copy_from_slice(&colors[place]);
             }
         }
     });
@@ -287,7 +309,10 @@ const SOFT_EDGES: usize = 12;
 const SOFT_SKY: usize = 16;
 
 /// Цвет слоя: небо от луча до облака, край экрана, свет ламп.
-static SOFT_COLORS: LazyLock<Vec<[u8; 4]>> = LazyLock::new(|| {
+static SOFT_COLORS: LazyLock<[Vec<[u8; 4]>; Hour::ALL.len()]> =
+    LazyLock::new(|| Hour::ALL.map(soft_colors));
+
+fn soft_colors(hour: Hour) -> Vec<[u8; 4]> {
     let between = |(a, thick_a): ([u8; 3], f32), (b, thick_b): ([u8; 3], f32), part: f32| {
         let mix = |a: f32, b: f32| a + (b - a) * part;
         let color = std::array::from_fn(|channel| {
@@ -309,17 +334,25 @@ static SOFT_COLORS: LazyLock<Vec<[u8; 4]>> = LazyLock::new(|| {
                 let light = part(light, SOFT_LIGHTS);
                 let skies = SOFT_SKIES.map(|fade| along(fade, light));
                 let (color, alpha) = along(skies, part(sky, SOFT_SKY));
-                let dark = 0.24 * part(edge, SOFT_EDGES) * (1.0 - light);
+                let (color, alpha) = hour.tint((color, alpha), light);
+                let vignette = if hour == Hour::Day { 0.08 } else { 0.24 };
+                let dark = vignette * part(edge, SOFT_EDGES) * (1.0 - light);
                 colors.push(overlay(color, alpha + dark));
             }
         }
     }
     colors
-});
+}
 
 /// Темнота варианта 2: без узора, края экрана уходят в тень плавно.
-pub(crate) fn paint_softly(rgba: &mut [u8], center: IVec2, lights: &[Light], shade: Shade) {
-    let colors = &*SOFT_COLORS;
+pub(crate) fn paint_softly(
+    rgba: &mut [u8],
+    center: IVec2,
+    lights: &[Light],
+    shade: Shade,
+    daytime: &Daytime,
+) {
+    let colors = daytime.mix(&SOFT_COLORS);
     let half = VIEW_SIZE.as_vec2() / 2.0;
     let step = |value: f32, count: usize| {
         ((value.max(0.0) * (count - 1) as f32 + 0.5) as usize).min(count - 1)
@@ -369,23 +402,27 @@ fn shine(corner: IVec2, size: IVec2, lights: &[Light]) -> Vec<f32> {
     shine
 }
 
-type Colors = [[[u8; 4]; LEVELS.len()]; EDGES];
-
-/// Цвет слоя под каждым небом, в порядке [`Daylight`].
-fn colors() -> [Colors; Daylight::COUNT] {
-    [RAY_LEVELS, SUN_LEVELS, EDGE_LEVELS, LEVELS].map(|levels| colors_of(&levels))
-}
+/// Цвет слоя для каждого времени суток: небо в порядке [`Daylight`], край экрана, свет.
+static COLORS: LazyLock<[Vec<[u8; 4]>; Hour::ALL.len()]> = LazyLock::new(|| {
+    let skies: [_; Daylight::COUNT] = [RAY_LEVELS, SUN_LEVELS, EDGE_LEVELS, LEVELS];
+    Hour::ALL.map(|hour| skies.iter().flat_map(|sky| colors_of(sky, hour)).collect())
+});
 
 /// Цвет слоя для каждой ступени темноты у краёв и каждой ступени света.
-fn colors_of(levels: &[([u8; 3], f32); LEVELS.len()]) -> Colors {
-    std::array::from_fn(|edge| {
-        std::array::from_fn(|light| {
-            let (color, alpha) = levels[light];
-            // У огня край экрана не темнее середины.
-            let night = 1.0 - light as f32 / (levels.len() - 1) as f32;
-            overlay(color, alpha + EDGE_ALPHA * edge as f32 * night)
-        })
-    })
+fn colors_of(levels: &[([u8; 3], f32); LEVELS.len()], hour: Hour) -> Vec<[u8; 4]> {
+    let color = |edge: usize, light: usize| {
+        let lit = light as f32 / (levels.len() - 1) as f32;
+        let (color, alpha) = hour.tint(levels[light], lit);
+        let step = if hour == Hour::Day {
+            EDGE_ALPHA / 3.0
+        } else {
+            EDGE_ALPHA
+        };
+        // У огня край экрана не темнее середины.
+        overlay(color, alpha + step * edge as f32 * (1.0 - lit))
+    };
+    let places = (0..EDGES).flat_map(|edge| (0..levels.len()).map(move |light| (edge, light)));
+    places.map(|(edge, light)| color(edge, light)).collect()
 }
 
 #[cfg(test)]
@@ -400,7 +437,13 @@ mod tests {
 
     fn alpha(center: IVec2, lights: &[Light], away: IVec2) -> u8 {
         let mut rgba = vec![0; (VIEW_SIZE.x * VIEW_SIZE.y * 4) as usize];
-        paint(&mut rgba, center, lights, Shade::overcast());
+        paint(
+            &mut rgba,
+            center,
+            lights,
+            Shade::overcast(),
+            &Daytime::default(),
+        );
         at(&rgba, away)
     }
 
@@ -430,7 +473,8 @@ mod tests {
             radius: 30.0,
             power: 1.0,
         };
-        paint_softly(&mut rgba, IVec2::ZERO, &[lamp], Shade::overcast());
+        let daytime = Daytime::default();
+        paint_softly(&mut rgba, IVec2::ZERO, &[lamp], Shade::overcast(), &daytime);
         let night = at(&rgba, IVec2::new(-40, 0));
         assert!(at(&rgba, IVec2::new(40, 30)) < night);
         assert!((night + 1..220).contains(&at(&rgba, corner())));

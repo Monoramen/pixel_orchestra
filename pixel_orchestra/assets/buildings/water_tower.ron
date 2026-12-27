@@ -1,25 +1,106 @@
-// Кирпичная водонапорная башня: ствол с узкими окнами, широкий бак и шатёр.
+// Водонапорная башня: восемь граней, на углах контрфорсы уступами, пологий железный шатёр.
+// Образец — docs/ramon/pixel/estate/water-tower.png.
 (
-    size: (112, 112),
-    shadow: 60,
+    size: (120, 120),
+    shadow: 70,
     body: Parts([
-        RoundWalls(at: (10, 10, 0), side: 92, h: 128, width: 184, shift: 46, marks: [
-            Lancet(x: [20], y: 24, size: (10, 26)),
-            Lancet(x: [52], y: 62, size: (10, 26)),
-            Lancet(x: [20], y: 86, size: (10, 26)),
-            Band(56),
+        // Каменное основание.
+        Prism(at: (3, 3, 0), size: (114, 114, 8), cut: 33, skin: Stones),
+
+        Shaft(
+            at: (6, 6, 0),
+            size: (108, 108, 220),
+            cut: 32,
+            south: [
+                Bare,
+                RoundArch(x: [22], y: 14, size: (13, 34), fill: Niche, is_brick: true),
+                RoundArch(x: [22], y: 70, size: (13, 30), fill: Niche, is_brick: true),
+                Oculus(x: [22], y: 133, r: 4),
+                RoundArch(x: [22], y: 154, size: (21, 23), fill: Wall, is_brick: true),
+                RoundArch(x: [17, 27], y: 155, size: (7, 16), fill: Niche, is_brick: true),
+                Pointed(x: [11, 18, 26, 33], y: 188, size: (3, 15)),
+                Rect(x: [0], y: 60, size: (44, 1), color: 'И'),
+                Rect(x: [0], y: 109, size: (44, 1), color: 'И'),
+                Rect(x: [0], y: 149, size: (44, 1), color: 'И'),
+                Corbels(210),
+            ],
+            east: [
+                Bare,
+                RoundArch(x: [22], y: 14, size: (13, 34), fill: Niche, is_brick: true),
+                RoundArch(x: [22], y: 70, size: (13, 30), fill: Niche, is_brick: true),
+                Oculus(x: [22], y: 133, r: 4),
+                RoundArch(x: [22], y: 154, size: (21, 23), fill: Wall, is_brick: true),
+                RoundArch(x: [17, 27], y: 155, size: (7, 16), fill: Niche, is_brick: true),
+                Pointed(x: [11, 18, 26, 33], y: 188, size: (3, 15)),
+                Rect(x: [0], y: 60, size: (44, 1), color: 'И'),
+                Rect(x: [0], y: 109, size: (44, 1), color: 'И'),
+                Rect(x: [0], y: 149, size: (44, 1), color: 'И'),
+                Corbels(210),
+            ],
+            // Грань с дверью, она смотрит на дорогу.
+            front: [
+                Bare,
+                RoundArch(x: [32], y: 8, size: (17, 38), fill: Planks, is_brick: true),
+                Rect(x: [20, 41], y: 8, size: (4, 28), color: 'Ы'),
+                Rect(x: [19, 40], y: 34, size: (6, 3), color: 'ё'),
+                Rect(x: [36], y: 24, size: (1, 4), color: 'y'),
+                RoundArch(x: [32], y: 70, size: (17, 31), fill: Niche, is_brick: true),
+                Oculus(x: [32], y: 133, r: 5),
+                RoundArch(x: [32], y: 154, size: (33, 24), fill: Wall, is_brick: true),
+                RoundArch(x: [24, 40], y: 155, size: (9, 17), fill: Niche, is_brick: true),
+                Pointed(x: [17, 27, 37, 47], y: 188, size: (5, 16)),
+                Rect(x: [0], y: 60, size: (64, 1), color: 'И'),
+                Rect(x: [0], y: 109, size: (64, 1), color: 'И'),
+                Rect(x: [0], y: 149, size: (64, 1), color: 'И'),
+                Corbels(210),
+            ],
+        ),
+
+        // Кирпичные пояса между ярусами.
+        Prism(at: (4, 4, 61), size: (112, 112, 3), cut: 33, skin: Plain('&', 'Г', 'Л')),
+        Prism(at: (4, 4, 110), size: (112, 112, 3), cut: 33, skin: Plain('&', 'Г', 'Л')),
+        Prism(at: (4, 4, 150), size: (112, 112, 3), cut: 33, skin: Plain('&', 'Г', 'Л')),
+
+        // Контрфорсы кверху тоньше, на каждом уступе светлый камень. С дальних сторон их не видно.
+        Group(
+            at: [(38, 6, 0), (82, 6, 0), (114, 38, 0), (114, 82, 0)],
+            parts: [
+                Prism(at: (-6, -6, 14), size: (12, 12, 46), cut: 4, skin: Brick),
+                Prism(at: (-8, -8, 0), size: (16, 16, 12), cut: 5, skin: Stones),
+                Prism(at: (-7, -7, 12), size: (14, 14, 3), cut: 4, skin: Trim),
+                Prism(at: (-6, -6, 60), size: (12, 12, 49), cut: 4, skin: Brick),
+                Prism(at: (-8, -8, 59), size: (16, 16, 4), cut: 5, skin: Trim),
+                Prism(at: (-7, -7, 63), size: (14, 14, 2), cut: 5, skin: Trim),
+                Prism(at: (-6, -6, 109), size: (12, 12, 40), cut: 4, skin: Brick),
+                Prism(at: (-8, -8, 108), size: (16, 16, 4), cut: 5, skin: Trim),
+                Prism(at: (-7, -7, 112), size: (14, 14, 2), cut: 5, skin: Trim),
+                Prism(at: (-6, -6, 149), size: (12, 12, 32), cut: 4, skin: Brick),
+                Prism(at: (-8, -8, 148), size: (16, 16, 4), cut: 5, skin: Trim),
+                Prism(at: (-7, -7, 152), size: (14, 14, 2), cut: 5, skin: Trim),
+                Prism(at: (-5, -5, 180), size: (10, 10, 40), cut: 3, skin: Brick),
+                Prism(at: (-7, -7, 180), size: (14, 14, 4), cut: 4, skin: Trim),
+                Prism(at: (-6, -6, 184), size: (12, 12, 2), cut: 4, skin: Trim),
+            ],
+        ),
+
+        // Ступени к двери.
+        Turned(at: (98, 22, 0), degrees: 45, parts: [
+            Block(at: (-11, -9, 0), size: (22, 6, 4), skin: Trim),
+            Block(at: (-9, -6, 0), size: (18, 6, 8), skin: Trim),
         ]),
-        Drum(at: (5, 5, 128), size: (102, 102, 6), skin: Rim(step: 8, fill: 4, color: 'B', gap: 'Ы')),
-        // Бак с рядом окошек.
-        RoundWalls(at: (0, 0, 134), side: 112, h: 46, width: 224, shift: 0, marks: [
-            Bare,
-            Rect(x: [0], y: 0, size: (224, 3), color: 'Ы'),
-            Rect(x: [0], y: 42, size: (224, 4), color: 'Ы'),
-            Rect(x: [9, 39, 69, 99, 129, 159, 189], y: 10, size: (13, 24), color: 'Ы'),
-            Rect(x: [11, 41, 71, 101, 131, 161, 191], y: 12, size: (9, 20), color: 'J'),
+
+        // Карниз и шатёр.
+        Prism(at: (-1, -1, 219), size: (122, 122, 4), cut: 36, skin: Plain('~', '@', '<')),
+        Tent(at: (-2, -2, 223), side: 124, cut: 36, h: 34),
+
+        // Три трубы и мачта.
+        Group(at: [(57, 34, 238), (76, 78, 241), (96, 82, 233)], parts: [
+            Prism(at: (-5, -5, 0), size: (10, 10, 32), cut: 3, skin: Brick),
+            Prism(at: (-6, -6, 0), size: (12, 12, 9), cut: 4, skin: Trim),
+            Prism(at: (-6, -6, 27), size: (12, 12, 3), cut: 4, skin: Trim),
+            Prism(at: (-6, -6, 32), size: (12, 12, 2), cut: 4, skin: Trim),
+            Prism(at: (-3, -3, 34), size: (6, 6, 1), cut: 2, skin: Plain('B', 'B', 'B')),
         ]),
-        Dome(at: (56, 56, 180), radius: 61, rings: 28, tones: ('^', '~', '!', '@')),
-        Block(at: (55, 55, 232), size: (2, 2, 22), skin: Plain('d', 'q', 'K')),
-        Ball(at: (53, 53, 238), size: (6, 6, 6), skin: Plain('y', 'y', 'Y')),
+        Block(at: (87, 83, 230), size: (2, 1, 62), skin: Plain('^', '~', '~')),
     ]),
 )

@@ -6,7 +6,7 @@ use std::{collections::HashMap, sync::LazyLock};
 use bevy::math::{IVec2, Vec2};
 
 /// Обведённая область — овал: середина и полуоси в точках плана.
-const OVAL: Vec2 = Vec2::new(24.0, 87.0);
+pub const OVAL: Vec2 = Vec2::new(24.0, 87.0);
 const OVAL_HALF: Vec2 = Vec2::new(1764.0, 3276.0);
 
 pub static PLAN: LazyLock<Plan> =

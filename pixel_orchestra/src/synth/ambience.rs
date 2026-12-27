@@ -108,7 +108,7 @@ fn fade_waves(
     let (mut bus, mut node) = bus.into_inner();
     let is_quiet = matches!(
         state.get(),
-        GameState::Menu | GameState::Paused | GameState::Settings
+        GameState::Menu | GameState::Places | GameState::Paused | GameState::Settings
     );
     let is_heard = biome.0 == Biome::Beach && !is_quiet;
     let target = if is_heard { 1.0 } else { 0.0 };

@@ -1,14 +1,25 @@
-//! Значки инструментов и кнопок. Все различаются силуэтом, а не только цветом.
+//! Значки 16×16. Кнопки нарисованы здесь, а инструменты — уменьшенные картинки из `assets/instruments/`,
+//! их собирает `tools/instruments.py`. Все различаются силуэтом, а не только цветом.
 
-use super::pixels::{PixelSheet, Sprite16, build_sheet, soft_outline, symbols};
+use super::{
+    pixels::{PixelSheet, Sprite16, build_sheet, soft_outline, symbols},
+    sources::decode,
+};
 
-/// Место значка в листе. Порядок совпадает с порядком в `SPRITES`.
+/// Место значка в листе. Сначала инструменты в порядке `ROWS` из `tools/instruments.py`,
+/// за ними кнопки в порядке `SPRITES`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Kick,
+    Crash,
     Snare,
+    Cowbell,
     Hat,
-    Woodblock,
+    Ride,
+    Bass,
+    BassSynth,
+    Synth,
+    Guitar,
     Play,
     Stop,
     Turtle,
@@ -21,13 +32,7 @@ pub enum Icon {
     Backpack,
     Knob,
     Exit,
-    Bass,
-    Synth,
     Lantern,
-    Tom,
-    Maracas,
-    BassSynth,
-    Keytar,
     /// Карандаш: открыть синтезатор.
     Edit,
     /// Домик: на поляну.
@@ -37,92 +42,14 @@ pub enum Icon {
     Gear,
 }
 
+/// Столько первых значков — уменьшенные картинки инструментов.
+const INSTRUMENTS: usize = Icon::Play as usize;
+
 impl Icon {
     pub fn index(self) -> usize {
         self as usize
     }
-
-    /// Строки символов палитры.
-    pub fn pixels(self) -> &'static Sprite16 {
-        &SPRITES[self.index()]
-    }
 }
-
-const KICK: Sprite16 = [
-    "................",
-    ".....kkkkkk.....",
-    "...kkoooorrkk...",
-    "..koowwwwwsrrk..",
-    ".koowwwwwwssrrk.",
-    ".kowwwwwwwwssRk.",
-    "kowwwwooorwssrRk",
-    "kowwwoooorrssSRk",
-    "kowwwoooorrssSRk",
-    "kowwwworrrsssSRk",
-    ".kowwwwwwwssSRk.",
-    ".krowwwwsssSRRk.",
-    "..krrwssssSRRk..",
-    ".kkkRRrRRRRRkkk.",
-    "kmkkkkkkkkkkkkdk",
-    "kkk..........kkk",
-];
-
-const SNARE: Sprite16 = [
-    "kk............kk",
-    "kSkk........kkSk",
-    ".kkSkk....kkSkk.",
-    "...kkSkkkkSkk...",
-    "..kkwwStwSwskk..",
-    ".kwwwwwtSwwsssk.",
-    "kwwwwwStwSwsssSk",
-    "klwwwSwwwwSssSdk",
-    "kmmkkkkkkkkkkmdk",
-    "kpkmmmmmmmmmmkRk",
-    "kprrlrrrrrrlrRRk",
-    "kprrlrrrrrrlrRRk",
-    "kmmmlrrrrrrlmmdk",
-    ".kkkmmmmmmmmkkk.",
-    "..kmmkkmmkkddk..",
-    "..kkk..kk..kkk..",
-];
-
-const HAT: Sprite16 = [
-    ".......kk.......",
-    "......klmk......",
-    "....kkkkkkkk....",
-    "..kkyysyyyYYkk..",
-    ".kyswwyyyyyYYYk.",
-    "kyyswyyyyyyYYYbk",
-    ".kkyyyyyyYYYbkk.",
-    ".kYkkkkkkkkkkBk.",
-    "..kkYYYbbbbBkk..",
-    "....kkkkkkkk....",
-    "......klmk......",
-    "......klmk......",
-    ".....kklmkk.....",
-    "....klklmkmk....",
-    "..kklkklmkkmkk..",
-    "..kkk.kkkk.kkk..",
-];
-
-const WOODBLOCK: Sprite16 = [
-    "...........kkk..",
-    ".........kkStkk.",
-    "....kkkkkStkk...",
-    "...kswyYktkk....",
-    "...kwyyYkkkkkkk.",
-    "..kkyyYYkoooookk",
-    ".khhkkkkhhhhokRk",
-    "khhhhhhhhhhokRRk",
-    "kkkkkkkkkkkkrRRk",
-    "koooooooooookRRk",
-    "korkkkkkkkkrkRRk",
-    "korkzzzzzzkrkRk.",
-    "korroooooorrkk..",
-    "kRRRRRRRRRRRk...",
-    ".kkkkkkkkkkk....",
-    "................",
-];
 
 const PLAY: Sprite16 = [
     "................",
@@ -352,44 +279,6 @@ const EXIT: Sprite16 = [
     "................",
 ];
 
-const BASS: Sprite16 = [
-    ".............kk.",
-    "...........kktlk",
-    "..........klSttk",
-    "..........kkStkk",
-    ".........kbSkklk",
-    "...kk...kbSk.kk.",
-    "..keCk.kbSk.....",
-    ".keeekkbSk......",
-    ".keeeeBSkkkk....",
-    "..keeewSeeek....",
-    ".kCeewwweeenk...",
-    "keeemmwweeenk...",
-    "keeeemmkkkkk....",
-    "keyeeennk.......",
-    ".kennnnk........",
-    "..kkkkk.........",
-];
-
-const SYNTH: Sprite16 = [
-    "................",
-    "kkkkkkkkkkkkkkkk",
-    "kcccccccccccccuk",
-    "kuykokzzzzkpkjuk",
-    "kuukukzjjzkukuUk",
-    "kuuuuuuuuuuuuuUk",
-    "kkkkkkkkkkkkkkkk",
-    "kwkkwkwkkwkkwkwk",
-    "kwkkwkwkkwkkwkwk",
-    "kwwlwwlwwlwwlwlk",
-    "kUUUUUUUUUUUUUUk",
-    "kkkkkkkkkkkkkkkk",
-    "..kmmkk..kkmmk..",
-    "...kkmmkkmmkk...",
-    "...kkmmkkmmkk...",
-    "..kmmkk..kkmmk..",
-];
-
 const LANTERN: Sprite16 = [
     ".......kk.......",
     "......kBBk......",
@@ -407,82 +296,6 @@ const LANTERN: Sprite16 = [
     "......kbBk......",
     ".....kbbBBk.....",
     ".....kkkkkk.....",
-];
-
-const TOM: Sprite16 = [
-    "............kk..",
-    "...........kSk..",
-    "....kkkkkkkSkk..",
-    "..kkwwwwwwtsskk.",
-    "..kwwwwwrrwssSk.",
-    "..kwwwwwrrwssSk.",
-    "..klkkwwwssSkdk.",
-    "..kommkkkkkmmRk.",
-    "..koolmmmmmlrRk.",
-    "..koolooorrlrRk.",
-    "..koolooorrlrRk.",
-    "..koolooorrlrRk.",
-    "..kmmlooorrlmdk.",
-    "..kkkmmmmmmmkkk.",
-    "..kmkkkkkkkkkdk.",
-    "..kkk.......kkk.",
-];
-
-const MARACAS: Sprite16 = [
-    "...........kkk..",
-    "..kkk....kkyyYk.",
-    ".kooohk..kswyyYk",
-    "kohwoork.kywyyYk",
-    "kohoorrk.kyyyyYk",
-    "kwwwwwwk.keeeenk",
-    "krrrrRRk.kyyYYbk",
-    ".krrrRk..kYYYbk.",
-    "..krRkkk..kYbk..",
-    "...kkbtk.kStkk..",
-    "....kkbtkStk....",
-    ".....kkbStk.....",
-    "......kStbk.....",
-    ".....kStkkbk....",
-    "....kStk..kbk...",
-    "....kkk...kkk...",
-];
-
-const BASS_SYNTH: Sprite16 = [
-    "................",
-    "...kkkkkkkkkk...",
-    "..kCCCCCCCCCek..",
-    "..kewkewkewkek..",
-    "..kewwewwewwek..",
-    ".keeeeeeeeeeenk.",
-    ".keyerererereyk.",
-    ".keeeeeeeeeeenk.",
-    "keeeeeeeeeeeeenk",
-    "kwkwkwwkwkwkwwkk",
-    "kwkwkwwkwkwkwwkk",
-    "kwwwlwwwlwwwlwlk",
-    "kwwwlwwwlwwwlwlk",
-    "knnnnnnnnnnnnnnk",
-    ".kkkkkkkkkkkkkk.",
-    "................",
-];
-
-const KEYTAR: Sprite16 = [
-    ".............kk.",
-    "............kPPk",
-    "...........kcPPk",
-    "..........kclkk.",
-    ".........kclkk..",
-    "....kkk.kclUk...",
-    "...kccckclUk....",
-    "..kcyucckkkk....",
-    ".kcuuouuwwkUk...",
-    ".kcyuuuwkkwUk...",
-    "kcuouuwwkwwUk...",
-    "kcuuuwkkwwUk....",
-    "kuuuwwkwwUk.....",
-    ".kuuwwwwUk......",
-    "..kUUUUUk.......",
-    "...kkkkk........",
 ];
 
 const EDIT: Sprite16 = [
@@ -561,39 +374,58 @@ const GEAR: Sprite16 = [
     "......kkkk......",
 ];
 
-static SPRITES: [Sprite16; 27] = [
-    KICK, SNARE, HAT, WOODBLOCK, PLAY, STOP, TURTLE, HARE, UNDO, BROOM, YES, NO, NOTE, BACKPACK,
-    KNOB, EXIT, BASS, SYNTH, LANTERN, TOM, MARACAS, BASS_SYNTH, KEYTAR, EDIT, HOME, SPEAKER, GEAR,
+static SPRITES: [Sprite16; 17] = [
+    PLAY, STOP, TURTLE, HARE, UNDO, BROOM, YES, NO, NOTE, BACKPACK, KNOB, EXIT, LANTERN, EDIT,
+    HOME, SPEAKER, GEAR,
 ];
-pub const ICON_COLUMNS: usize = SPRITES.len();
+pub const ICON_COLUMNS: usize = INSTRUMENTS + SPRITES.len();
 
 pub fn sheet() -> PixelSheet {
-    build_sheet(
+    let instruments = decode(include_bytes!("../../assets/sources/icons.png"));
+    let buttons = build_sheet(
         &SPRITES.map(|sprite| soft_outline(&symbols(&sprite))),
-        ICON_COLUMNS,
-    )
+        SPRITES.len(),
+    );
+    let rows = |sheet: &PixelSheet| sheet.width * 4;
+    let rgba = instruments
+        .rgba
+        .chunks(rows(&instruments))
+        .zip(buttons.rgba.chunks(rows(&buttons)))
+        .flat_map(|(left, right)| [left, right].concat())
+        .collect();
+    PixelSheet {
+        width: instruments.width + buttons.width,
+        height: buttons.height,
+        rgba,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::art::pixels::SPRITE_SIZE;
 
     #[test]
     fn built_in_sheet_is_valid() {
         let sheet = sheet();
         assert_eq!((sheet.width, sheet.height), (432, 16));
+        assert_eq!(sheet.rgba.len(), 432 * 16 * 4);
+        let instruments = decode(include_bytes!("../../assets/sources/icons.png"));
+        assert_eq!(instruments.width, INSTRUMENTS * SPRITE_SIZE);
+        assert_eq!(instruments.height, SPRITE_SIZE);
     }
 
     #[test]
     fn enum_order_matches_the_sheet() {
-        assert_eq!(SPRITES[Icon::Woodblock.index()], WOODBLOCK);
-        assert_eq!(SPRITES[Icon::Hare.index()], HARE);
-        assert_eq!(SPRITES[Icon::Backpack.index()], BACKPACK);
-        assert_eq!(*Icon::Exit.pixels(), EXIT);
-        assert_eq!(*Icon::Lantern.pixels(), LANTERN);
-        assert_eq!(*Icon::Keytar.pixels(), KEYTAR);
-        assert_eq!(*Icon::Edit.pixels(), EDIT);
-        assert_eq!(*Icon::Speaker.pixels(), SPEAKER);
-        assert_eq!(*Icon::Gear.pixels(), GEAR);
+        let sprite = |icon: Icon| SPRITES[icon.index() - INSTRUMENTS];
+        assert_eq!(sprite(Icon::Play), PLAY);
+        assert_eq!(sprite(Icon::Hare), HARE);
+        assert_eq!(sprite(Icon::Backpack), BACKPACK);
+        assert_eq!(sprite(Icon::Exit), EXIT);
+        assert_eq!(sprite(Icon::Lantern), LANTERN);
+        assert_eq!(sprite(Icon::Edit), EDIT);
+        assert_eq!(sprite(Icon::Speaker), SPEAKER);
+        assert_eq!(sprite(Icon::Gear), GEAR);
+        assert_eq!(Icon::Gear.index() + 1, ICON_COLUMNS);
     }
 }

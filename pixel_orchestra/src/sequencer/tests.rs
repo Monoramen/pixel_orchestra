@@ -248,10 +248,10 @@ fn loudness_changes_from_any_cell_of_the_note() {
 
 #[test]
 fn pocket_puts_only_found_cards_and_turns_pages() {
-    let [synth, keytar] = ["synth", "keytar"].map(|id| Source::find(id).unwrap());
+    let [synth, guitar] = ["synth", "electric_guitar"].map(|id| Source::find(id).unwrap());
     let mut desk = Desk::with_notes();
     desk.backpack.add(synth, 0);
-    desk.backpack.add(keytar, 2);
+    desk.backpack.add(guitar, 2);
     let page = |forward| Target::Page { forward };
     assert_eq!(desk.sequencer.pocket(&desk.song), synth);
 
@@ -265,9 +265,9 @@ fn pocket_puts_only_found_cards_and_turns_pages() {
     assert_eq!(desk.sequencer.pocket(&desk.song), synth, "левее никого");
     desk.click(page(true));
     desk.click(page(true));
-    assert_eq!(desk.sequencer.pocket(&desk.song), keytar);
+    assert_eq!(desk.sequencer.pocket(&desk.song), guitar);
     assert_eq!(desk.click(Target::Card(2)), Some(Heard::track(LEAD)));
-    assert_eq!(desk.song.source(LEAD), Some(SOURCES[keytar].sound()));
+    assert_eq!(desk.song.source(LEAD), Some(SOURCES[guitar].sound()));
 
     desk.click(UNDO);
     assert_eq!(desk.song.source(LEAD), Some(SOURCES[synth].sound()));
@@ -276,7 +276,7 @@ fn pocket_puts_only_found_cards_and_turns_pages() {
     // Поверх играющей музыки звук карточки не повторяется.
     desk.sequencer.play(0.0);
     assert_eq!(desk.click(Target::Card(2)), None);
-    assert_eq!(desk.song.source(LEAD), Some(SOURCES[keytar].sound()));
+    assert_eq!(desk.song.source(LEAD), Some(SOURCES[guitar].sound()));
 
     // У другой дорожки карман начинается с её источника.
     desk.click(Target::Button(Button::Done));
@@ -300,7 +300,7 @@ fn opened_grid_shows_a_found_track() {
 fn instrument_in_the_pocket_changes_the_sound_but_not_the_notes() {
     let mut desk = Desk::with_notes();
     desk.click(note(3, 4));
-    let [synth, keytar] = ["synth", "keytar"].map(|id| Source::find(id).unwrap());
+    let [synth, guitar] = ["synth", "electric_guitar"].map(|id| Source::find(id).unwrap());
     let source = |desk: &Desk| desk.song.source(LEAD).unwrap();
     let start = source(&desk);
     // Второй ещё не найден: ни щелчок, ни его страница ничего не меняют.
@@ -310,13 +310,13 @@ fn instrument_in_the_pocket_changes_the_sound_but_not_the_notes() {
     assert_eq!(source(&desk), start);
 
     // Найденный ставится со своей страницы, а дальше они сменяют друг друга.
-    desk.backpack.add(keytar, 0);
+    desk.backpack.add(guitar, 0);
     desk.backpack.add(synth, 0);
     assert_eq!(desk.click(Target::Instrument), Some(Heard::track(LEAD)));
-    assert_eq!(source(&desk), SOURCES[keytar].sound());
+    assert_eq!(source(&desk), SOURCES[guitar].sound());
     assert_eq!(desk.count(LEAD), 1);
     desk.click(Target::Instrument);
     assert_eq!(source(&desk), start);
     desk.click(UNDO);
-    assert_eq!(source(&desk), SOURCES[keytar].sound());
+    assert_eq!(source(&desk), SOURCES[guitar].sound());
 }

@@ -1,24 +1,21 @@
-//! Показ чанков: земля одной картинкой, мелочи через `bevy_ecs_tilemap`,
-//! деревья и камни отдельными спрайтами, чтобы герой мог зайти за них.
-
-use std::collections::HashMap;
+//! Показ чанков: земля одной картинкой, деревья и кусты отдельными спрайтами,
+//! чтобы герой мог зайти за них.
 
 use bevy::{
     prelude::*,
     tasks::{ComputeTaskPool, TaskPool},
 };
-use bevy_ecs_tilemap::prelude::*;
 
 use super::{
-    Area, CHUNK_SIZE, Cell, Chunk, ChunkRoot, Ground, Lands, Object, TILE_SIZE, WorldMap, depth,
+    Area, CHUNK_SIZE, Chunk, ChunkRoot, Lands, TILE_SIZE, WorldMap, depth,
     ecology::{Dweller, Ecology, Spots},
     felling::{Shade, Standing},
     generator::Generator,
-    noise::{chance, hash, smooth},
-    painted_land,
+    noise::chance,
+    painted_land, ramon,
     stock::Pictures,
     terrain::Terrain,
-    tile_at, wildlife,
+    wildlife,
 };
 use crate::{
     art::{
@@ -29,7 +26,6 @@ use crate::{
         plants::{FLAME_HEIGHT, PLANT_SIZE, Plant},
         shrubs::{SHRUB_SIZE, Shrub},
         style::Style,
-        tiles::TileSprite,
     },
     player::Player,
     song::{Beats, Pulse},
@@ -37,7 +33,6 @@ use crate::{
 };
 
 const GROUND_Z: f32 = 0.0;
-const DETAILS_Z: f32 = 0.5;
 pub const SHADOWS_Z: f32 = 0.7;
 /// На видеокарте это выглядит как 0,42 из `docs/STYLES.md`, смотри `palette::overlay`.
 pub const SHADOW_OPACITY: f32 = 0.6;
@@ -49,8 +44,6 @@ pub(super) const FADED: f32 = 0.35;
 const FADE_SPEED: f32 = 4.0;
 /// Место кустика цветов в глубину: на сколько оно выше нижнего края картинки.
 pub(super) const SHRUB_DEPTH: f32 = 5.0;
-/// Размер рощ одной породы в тайлах.
-const GROVE: f32 = 11.0;
 
 /// Сколько секунд куст стоит сдвинутым после удара бочки.
 const SHAKE_SECONDS: f32 = 0.09;
@@ -62,10 +55,6 @@ pub struct WaterFrames([Handle<Image>; 2]);
 /// Земля чанка одной картинкой. Внутри — координаты чанка.
 #[derive(Component)]
 pub struct GroundPicture(pub(super) IVec2);
-
-/// Мелочи на земле тайлами. В варианте 2 они часть картинки земли.
-#[derive(Component)]
-pub struct Details;
 
 /// Высокое дерево. Внутри — место кроны в мире.
 #[derive(Component)]
@@ -85,10 +74,9 @@ pub(super) struct ChunkLife {
 impl ChunkLife {
     pub fn new(coord: IVec2, area: &Area, generator: &Generator) -> Self {
         let ecology = Ecology::new(generator.seed(), coord, area);
-        let grown = ecology.plants(area);
-        let plants = plants(coord, area, &grown);
+        let plants = plants(coord, area);
         Self {
-            animals: ecology.animals(area, &spots(coord, area, &plants)),
+            animals: ecology.animals(area, &spots(coord, &plants)),
             plants,
         }
     }
@@ -97,6 +85,10 @@ impl ChunkLife {
     pub fn forget(&mut self, is_felled: impl Fn(IVec2) -> bool) {
         self.plants.retain(|(tile, _)| !is_felled(*tile));
         self.animals.retain(|life| !is_felled(life.tile));
+        // Белке больше некуда забраться, но сама она никуда не делась.
+        for life in &mut self.animals {
+            life.tree = life.tree.filter(|(tile, _)| !is_felled(*tile));
+        }
     }
 }
 
@@ -105,10 +97,8 @@ pub(super) fn spawn_chunk(
     commands: &mut Commands,
     art: &GameArt,
     coord: IVec2,
-    chunk: &Chunk,
     pictures: &Pictures<Handle<Image>>,
     life: ChunkLife,
-    is_ramon: bool,
 ) -> Entity {
     let root = commands
         .spawn((
@@ -117,22 +107,7 @@ pub(super) fn spawn_chunk(
             Visibility::default(),
         ))
         .id();
-    let origin = coord * CHUNK_SIZE;
-    let corner = origin.as_vec2() * TILE_SIZE;
-
     spawn_ground(commands, root, coord, &pictures.ground);
-    // В усадьбе вместо цветов на тайлах объёмные кустики.
-    if !is_ramon {
-        spawn_details(commands, art, root, corner.extend(DETAILS_Z), chunk);
-    }
-    for (tile, picture) in &pictures.cottages {
-        let center = (tile.as_vec2() + Vec2::new(0.5, 1.0)) * TILE_SIZE;
-        commands.spawn((
-            ChildOf(root),
-            Sprite::from_image(picture.clone()),
-            Transform::from_translation(center.extend(depth(tile.y as f32 * TILE_SIZE))),
-        ));
-    }
     if let Some(paving) = &pictures.paving {
         super::ramon::spawn_paving(commands, root, coord, paving);
         super::ramon::spawn_lamps(commands, root, coord);
@@ -141,71 +116,39 @@ pub(super) fn spawn_chunk(
     for (place, shrub) in &pictures.flowers {
         spawn_flowers(commands, art, root, *place, *shrub);
     }
-    wildlife::spawn(commands, art, root, life.animals, is_ramon);
+    wildlife::spawn(commands, art, root, life.animals);
     for (tile, plant) in life.plants {
-        spawn_plant(commands, art, root, tile, plant, is_ramon);
+        spawn_plant(commands, art, root, tile, plant);
     }
     root
 }
 
 /// Где в чанке могут сидеть птицы и кормиться пчёлы.
-pub(super) fn spots(coord: IVec2, area: &Area, plants: &[(IVec2, Plant)]) -> Spots {
+pub(super) fn spots(coord: IVec2, plants: &[(IVec2, Plant)]) -> Spots {
     let tall = plants.iter().filter(|(_, plant)| plant.crown().is_some());
-    // Ель закрыта ветвями до земли, а у больших деревьев дупла и сучья выше, чем сидят птицы.
-    let is_open = |plant| !area.is_ramon && !matches!(plant, Plant::Spruce | Plant::SpruceSecond);
-    let blooms = if area.is_ramon {
-        let flowers = super::ramon::flowers(coord).into_iter();
-        flowers
-            .filter(|(_, shrub)| !shrub.is_mushroom())
-            .map(|(place, _)| tile_at(place))
-            .collect()
-    } else {
-        Default::default()
-    };
+    use ramon::haunts;
     Spots {
-        trunks: tall
-            .clone()
-            .filter(|(_, plant)| is_open(*plant))
-            .map(|(tile, _)| *tile)
-            .collect(),
+        // У больших деревьев дупла и сучья выше, чем сидят птицы.
+        trunks: Vec::new(),
         tops: tall.copied().collect(),
-        blooms,
+        blooms: haunts::blooms(coord),
+        dens: haunts::dens(coord),
+        roosts: haunts::roosts(coord),
+        pools: haunts::pools(coord),
     }
 }
 
-/// Что стоит в чанке и на каких тайлах мира. `grown` — что выросло по условиям места,
-/// остальные деревья, кусты и камни обычные.
-pub(super) fn plants(
-    coord: IVec2,
-    area: &Area,
-    grown: &HashMap<IVec2, Plant>,
-) -> Vec<(IVec2, Plant)> {
+/// Что стоит в чанке и на каких тайлах мира. За усадьбой ухаживают: ни пней, ни брёвен,
+/// только посаженные деревья и кусты.
+pub(super) fn plants(coord: IVec2, area: &Area) -> Vec<(IVec2, Plant)> {
     let origin = coord * CHUNK_SIZE;
     let chunk = area.chunk_at(origin);
-    let objects = chunk.cells().filter_map(|(local, cell)| {
+    let planted = chunk.cells().filter_map(|(local, _)| {
         let tile = origin + local;
-        let hides = |x, y| {
-            let near = tile + IVec2::new(x, y);
-            let road = matches!(
-                area.ground(near),
-                Ground::Path | Ground::Gravel | Ground::Ford
-            );
-            area.has_item(near) || (x == 0 && road)
-        };
-        // За усадьбой ухаживают: ни пней, ни брёвен, один газон, посаженные деревья и кусты.
-        if area.is_ramon {
-            return Some((tile, super::ramon::plant(tile)?));
-        }
-        if let Some(plant) = grown.get(&tile) {
-            return Some((tile, *plant));
-        }
-        let covers_something = || (-1..=1).any(|x| hides(x, 1) || hides(x, 2));
-        let object = cell.object?;
-        let covers = covers_something();
-        plant(area.seed, object, cell.ground, tile, covers).map(|plant| (tile, plant))
+        Some((tile, ramon::plant(tile)?))
     });
     let lantern = chunk.lantern.map(|spot| (spot.tile, Plant::Lantern));
-    objects.chain(lantern).collect()
+    planted.chain(lantern).collect()
 }
 
 fn spawn_ground(commands: &mut Commands, root: Entity, coord: IVec2, frames: &[Handle<Image>]) {
@@ -241,20 +184,12 @@ pub(super) fn ground_frames(
     }
 }
 
-fn details_visibility(style: Style) -> Visibility {
-    match style {
-        Style::Classic => Visibility::Inherited,
-        Style::Painted => Visibility::Hidden,
-    }
-}
-
 /// Перерисовывает землю загруженных чанков в новом стиле.
 pub fn repaint_ground(
     art: Res<GameArt>,
     map: Res<WorldMap>,
     lands: Res<Lands>,
     grounds: Query<(&GroundPicture, &Sprite, Option<&WaterFrames>)>,
-    mut details: Query<&mut Visibility, With<Details>>,
     mut images: ResMut<Assets<Image>>,
     mut shown: Local<Style>,
 ) {
@@ -286,92 +221,13 @@ pub fn repaint_ground(
             }
         }
     }
-    for mut visibility in &mut details {
-        *visibility = details_visibility(art.style);
-    }
 }
 
-/// Какое дерево здесь растёт. Берёзы, ели и липы стоят своими рощами, между ними лес смешанный.
-/// Высокое дерево не ставится там, где оно закрыло бы дорогу или звучащий предмет.
-fn tree(seed: u32, tile: IVec2, covers_something: bool) -> Plant {
-    // Высокие деревья рощи и молодые, которые ничего не закрывают.
-    let groves: [(u32, f32, [Plant; 2], Plant); 3] = [
-        (
-            42,
-            0.6,
-            [Plant::Birch, Plant::BirchSecond],
-            Plant::SmallTree,
-        ),
-        (
-            43,
-            0.54,
-            [Plant::Spruce, Plant::SpruceSecond],
-            Plant::SmallSpruce,
-        ),
-        (
-            44,
-            0.5,
-            [Plant::Linden, Plant::LindenSecond],
-            Plant::SmallLinden,
-        ),
-    ];
-    let look = hash(0, 40, tile) as usize;
-    let grove = groves
-        .into_iter()
-        .find(|(salt, edge, ..)| smooth(seed, *salt, tile, GROVE) > *edge);
-    match grove {
-        Some((.., small)) if covers_something => small,
-        Some((.., tall, small)) => [tall[0], tall[1], tall[0], tall[1], small][look % 5],
-        None if covers_something => [
-            Plant::SmallTree,
-            Plant::SmallTreeSecond,
-            Plant::SmallAutumnTree,
-            Plant::SmallSpruce,
-            Plant::SmallLinden,
-        ][look % 5],
-        None => [
-            Plant::BigTree,
-            Plant::BigTreeSecond,
-            Plant::BigTreeThird,
-            Plant::BigAutumnTree,
-            Plant::SmallTree,
-            Plant::Spruce,
-            Plant::Linden,
-        ][look % 7],
-    }
-}
-
-/// Какой картинкой показать предмет.
-fn plant(
-    seed: u32,
-    object: Object,
-    ground: Ground,
-    tile: IVec2,
-    covers_something: bool,
-) -> Option<Plant> {
-    let look = hash(0, 40, tile) as usize;
-    Some(match object {
-        Object::Tree => tree(seed, tile, covers_something),
-        Object::Pine => [Plant::Pine, Plant::PineSecond][look % 2],
-        Object::Bush => [Plant::Bush, Plant::BushSecond][look % 2],
-        Object::Stone if matches!(ground, Ground::Sand | Ground::Shells) => Plant::BeachStone,
-        Object::Stone => Plant::Stone,
-        Object::Cottage | Object::Wall | Object::Fence => return None,
-    })
-}
-
-/// Ставит растение на нижний край тайла вместе с тенью. В изометрии деревья большие.
-fn spawn_plant(
-    commands: &mut Commands,
-    art: &GameArt,
-    root: Entity,
-    tile: IVec2,
-    plant: Plant,
-    is_isometric: bool,
-) {
+/// Ставит растение на нижний край тайла вместе с тенью.
+fn spawn_plant(commands: &mut Commands, art: &GameArt, root: Entity, tile: IVec2, plant: Plant) {
     let bottom = plant_bottom(tile, plant);
-    let grand = grand::column(plant).filter(|_| is_isometric);
-    let shrub = Shrub::of(plant).filter(|_| is_isometric);
+    let grand = grand::column(plant);
+    let shrub = Shrub::of(plant);
     let (side, picture, shadow) = match (grand, shrub) {
         (Some(column), _) => (
             GRAND_SIZE,
@@ -547,89 +403,12 @@ pub fn animate_water(time: Res<Time>, mut waters: Query<(&WaterFrames, &mut Spri
     }
 }
 
-pub(super) fn detail_sprite(cell: Cell) -> Option<TileSprite> {
-    match cell.ground {
-        Ground::TallGrass => Some(TileSprite::TallGrass),
-        Ground::Flowers => Some(TileSprite::Flowers),
-        Ground::Shells => Some(TileSprite::Shells),
-        Ground::Grass | Ground::Path | Ground::Gravel | Ground::Sand => None,
-        Ground::Water | Ground::Ford | Ground::Rock => None,
-    }
-}
-
-fn spawn_details(
-    commands: &mut Commands,
-    art: &GameArt,
-    root: Entity,
-    corner: Vec3,
-    chunk: &Chunk,
-) {
-    let size = TilemapSize::from(UVec2::splat(CHUNK_SIZE as u32));
-    let layer = commands.spawn((ChildOf(root), Details)).id();
-    let mut storage = TileStorage::empty(size);
-
-    for (local, cell) in chunk.cells() {
-        let Some(sprite) = detail_sprite(cell) else {
-            continue;
-        };
-        let position = TilePos::from(local.as_uvec2());
-        // Тайлы — потомки слоя, поэтому исчезают вместе с чанком.
-        let tile = commands.spawn((
-            ChildOf(layer),
-            TileBundle {
-                position,
-                tilemap_id: TilemapId(layer),
-                texture_index: TileTextureIndex(sprite.index()),
-                ..default()
-            },
-        ));
-        storage.set(&position, tile.id());
-    }
-
-    let tile_size = TilemapTileSize {
-        x: TILE_SIZE,
-        y: TILE_SIZE,
-    };
-    commands.entity(layer).insert(TilemapBundle {
-        grid_size: tile_size.into(),
-        size,
-        storage,
-        texture: TilemapTexture::Single(art.tiles.clone()),
-        tile_size,
-        anchor: TilemapAnchor::BottomLeft,
-        transform: Transform::from_translation(corner),
-        visibility: details_visibility(art.style),
-        ..default()
-    });
-}
-
 /// Где у фонаря огонёк относительно центра его спрайта.
 pub const FLAME: Vec2 = Vec2::new(0.0, FLAME_HEIGHT - PLANT_SIZE as f32 / 2.0);
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn spruces_and_lindens_are_common_and_tall_trees_hide_nothing() {
-        let tiles = |index: i32| IVec2::new(index % 200, index / 200) - 100;
-        for seed in 0..10 {
-            let mut counts = [0; 4];
-            for tile in (0..200 * 200).map(tiles) {
-                let kind = match tree(seed, tile, false) {
-                    Plant::Birch | Plant::BirchSecond => 0,
-                    Plant::Spruce | Plant::SpruceSecond | Plant::SmallSpruce => 1,
-                    Plant::Linden | Plant::LindenSecond | Plant::SmallLinden => 2,
-                    _ => 3,
-                };
-                counts[kind] += 1;
-                assert_eq!(tree(seed, tile, true).crown(), None, "seed {seed}, {tile}");
-            }
-            let shares = counts.map(|count| count * 100 / (200 * 200));
-            println!("берёзы, ели, липы, остальные: {shares:?} %");
-            assert!(shares.iter().all(|share| *share >= 12), "{shares:?}");
-        }
-    }
 
     #[test]
     fn bush_shifts_by_one_dot_on_the_kick_and_returns() {

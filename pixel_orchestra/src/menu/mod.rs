@@ -10,13 +10,14 @@ use bevy::prelude::*;
 
 use crate::{
     items::Backpack,
-    synth::{SOURCES, Sounds, Source},
+    synth::{SOURCES, Sounds},
     ui::Choice,
 };
+pub use layout::STAGE_SHIFT;
 use layout::{Button, LETTERS, MUSICIANS, Spot};
 
 /// Ноты гаммы до мажор: на них звучат буквы.
-const SCALE: [u8; LETTERS] = [0, 2, 4, 5, 7, 9, 11];
+const SCALE: [u8; 7] = [0, 2, 4, 5, 7, 9, 11];
 
 /// Что должно прозвучать.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -25,6 +26,8 @@ enum Sound {
     Bell(u8),
     /// Номер в `SOURCES`.
     Musician(usize),
+    /// Нажали кнопку.
+    Press,
 }
 
 /// Состояние поляны. От рендера и звука не зависит.
@@ -57,9 +60,9 @@ impl Menu {
         }
     }
 
-    /// Выбирает кнопку. Правее — нота выше, левее — ниже.
+    /// Выбирает кнопку. Чем выше в списке, тем выше нота.
     fn focus_on(&mut self, button: Button) -> Option<Sound> {
-        let is_higher = button.center().x > self.choice.focus().center().x;
+        let is_higher = button.rect().min.y < self.choice.focus().rect().min.y;
         self.choice.move_to(button, is_higher).map(Sound::Bell)
     }
 
@@ -67,11 +70,11 @@ impl Menu {
         match spot {
             Spot::Button(button) => {
                 self.choice.press(button);
-                Source::find("woodblock").map(Sound::Musician)
+                Some(Sound::Press)
             }
             Spot::Letter(note) => {
                 self.since_letter[note] = 0.0;
-                Some(Sound::Bell(SCALE[note]))
+                Some(Sound::Bell(SCALE[note % SCALE.len()]))
             }
             // Силуэт молчит: источник ещё не найден.
             Spot::Musician(kind) => is_found(kind, backpack).then(|| {
@@ -96,6 +99,7 @@ impl Plugin for MenuPlugin {
             .init_resource::<Sounds>()
             .init_resource::<crate::art::skin::Skin>()
             .init_resource::<crate::camera::Screen>()
+            .init_resource::<crate::settings::Tab>()
             .add_plugins((input::InputPlugin, view::ViewPlugin));
     }
 }
@@ -103,8 +107,12 @@ impl Plugin for MenuPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::art::{icons, pixels::with_silhouettes};
-    use crate::transition::Transition;
+    use crate::{
+        art::{icons, pixels::with_silhouettes},
+        settings::Tab,
+        synth::Source,
+        transition::Transition,
+    };
 
     use crate::{
         art::GameArt,
@@ -166,26 +174,31 @@ mod tests {
     }
 
     #[test]
-    fn enter_opens_the_world_and_escape_does_nothing() {
+    fn enter_opens_the_places_over_the_glade_and_escape_does_nothing() {
         let mut app = glade();
         let state = |app: &App| *app.world().resource::<State<GameState>>().get();
         tap(&mut app, KeyCode::Escape);
         assert!(!app.world().resource::<Transition>().is_running());
         assert_eq!(app.should_exit(), None);
         tap(&mut app, KeyCode::Enter);
-        assert_eq!(state(&app), GameState::Menu, "сначала закрывается круг");
-        let start = std::time::Instant::now();
-        while state(&app) == GameState::Menu && start.elapsed().as_secs() < 5 {
-            app.update();
-        }
-        assert_eq!(state(&app), GameState::Explore);
+        app.update();
+        assert_eq!(state(&app), GameState::Places);
+        let mut glade = app.world_mut().query::<&Visibility>();
+        let is_shown = |visibility: &Visibility| *visibility == Visibility::Inherited;
+        assert!(glade.iter(app.world()).any(is_shown));
     }
 
     #[test]
-    fn gear_opens_the_settings_and_the_glade_stays_under_them() {
+    fn heroes_and_settings_open_their_tabs_and_the_glade_stays_under_them() {
         let mut app = glade();
-        tap(&mut app, KeyCode::ArrowLeft);
+        tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::Enter);
+        assert_eq!(*app.world().resource::<Tab>(), Tab::Hero);
+        let mut app = glade();
+        tap(&mut app, KeyCode::ArrowDown);
+        tap(&mut app, KeyCode::ArrowDown);
+        tap(&mut app, KeyCode::Enter);
+        assert_eq!(*app.world().resource::<Tab>(), Tab::Graphics);
         app.update();
         let state = app.world().resource::<State<GameState>>();
         assert_eq!(*state.get(), GameState::Settings);
@@ -207,7 +220,7 @@ mod tests {
             images.iter().any(|(_, image)| image.size() == size)
         };
         assert!(resize(&mut app, 1920, 1080));
-        tap(&mut app, KeyCode::ArrowLeft);
+        tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::Enter);
         app.update();
         let state = app.world().resource::<State<GameState>>();
@@ -216,9 +229,11 @@ mod tests {
     }
 
     #[test]
-    fn door_closes_the_game() {
+    fn exit_closes_the_game() {
         let mut app = glade();
-        tap(&mut app, KeyCode::ArrowRight);
+        for _ in 1..Button::ALL.len() {
+            tap(&mut app, KeyCode::ArrowDown);
+        }
         tap(&mut app, KeyCode::Enter);
         assert_eq!(app.should_exit(), Some(AppExit::Success));
     }
@@ -238,16 +253,16 @@ mod tests {
     }
 
     #[test]
-    fn moving_right_sounds_higher_than_moving_back() {
+    fn moving_down_sounds_lower_than_moving_back() {
         let mut menu = Menu::default();
-        let Some(Sound::Bell(right)) = menu.focus_on(Button::Exit) else {
+        let Some(Sound::Bell(down)) = menu.focus_on(Button::Exit) else {
             panic!("переход должен звучать");
         };
         assert_eq!(menu.focus_on(Button::Exit), None);
-        let Some(Sound::Bell(left)) = menu.focus_on(Button::Play) else {
+        let Some(Sound::Bell(up)) = menu.focus_on(Button::Play) else {
             panic!("переход должен звучать");
         };
-        assert!(right > left);
+        assert!(up > down);
     }
 
     #[test]

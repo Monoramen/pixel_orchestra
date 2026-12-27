@@ -19,6 +19,10 @@ impl Hall {
     /// # Panics
     /// Если частота вне диапазона.
     pub fn new(sample_rate: f32) -> Self {
+        Self::with_decay(sample_rate, 6.0)
+    }
+
+    pub(crate) fn with_decay(sample_rate: f32, decay: f32) -> Self {
         assert!((8000.0..=384_000.0).contains(&sample_rate));
         let lowpass = |hz| {
             let mut filter = OnePoleLp::new();
@@ -32,12 +36,22 @@ impl Hall {
                 delay: vec![0.0; len].into_boxed_slice(),
                 cursor: 0,
                 damping: lowpass(6800.0),
-                feedback: 0.001_f32.powf(len as f32 / (6.0 * sample_rate)),
+                feedback: 0.001_f32.powf(len as f32 / (decay * sample_rate)),
             }
         });
         Self {
             lines,
             bass: [lowpass(140.0), lowpass(140.0)],
+        }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        for line in &mut self.lines {
+            line.delay.fill(0.0);
+            line.damping.state = 0.0;
+        }
+        for filter in &mut self.bass {
+            filter.state = 0.0;
         }
     }
 

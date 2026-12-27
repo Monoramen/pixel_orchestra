@@ -133,6 +133,11 @@ impl Sequencer {
         self.transport.chosen_bpm()
     }
 
+    /// Темп партитуры до поправки игрока. Смена вступает с первого шага круга.
+    pub(crate) fn set_score_bpm(&mut self, bpm: Option<u32>) {
+        self.transport.set_score_bpm(bpm);
+    }
+
     /// Сдвиг высоты от местности, в полутонах.
     pub fn shift(&self) -> i8 {
         self.transport.current_shift()

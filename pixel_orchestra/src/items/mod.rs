@@ -33,8 +33,8 @@ use crate::{
     state::GameState,
     synth::{Drone, PREVIEW_GATE, SOURCES, Sounds, When, bank::Track},
     world::{
-        CHUNK_SIZE, ChunkRoot, ItemSpot, SHADOW_OPACITY, SHADOWS_Z, STARTER_RADIUS, StreamChunks,
-        TILE_SIZE, WorldMap, chunk_of, depth,
+        CHUNK_SIZE, ChunkRoot, ItemSpot, SHADOW_OPACITY, SHADOWS_Z, StreamChunks, TILE_SIZE,
+        WorldMap, chunk_of, depth,
     },
 };
 use flight::Flight;
@@ -52,6 +52,8 @@ const ANCHOR: Anchor = Anchor(Vec2::new(0.0, TILE_SIZE / 2.0 / SOURCE_SIZE as f3
 const SING_SECONDS: f32 = 0.7;
 /// Фонарь выше остальных источников.
 const LANTERN_HINT_HEIGHT: f32 = 34.0;
+/// Кто ждёт не дальше стольких тайлов от старта, того разбудить проще.
+const STARTER_RADIUS: i32 = 5;
 /// Карточка крупнее подсказки, поэтому её середина выше: источник под ней виден.
 const CARD_ABOVE_HINT: f32 = 16.0;
 /// Растение с фонарём нарисовано на тайл выше его места.

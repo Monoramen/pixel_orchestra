@@ -10,9 +10,8 @@ use bevy::{
 };
 
 use super::{
-    Area, CHUNK_SIZE, Chunk, KEEP_RADIUS, Land, Object, WorldMap, around, cottage,
+    Area, CHUNK_SIZE, Chunk, KEEP_RADIUS, Land, WorldMap, around,
     generator::Generator,
-    noise::hash,
     ramon::{self, dress::Look},
     view::{self, ChunkLife},
 };
@@ -29,8 +28,6 @@ const CAPACITY: usize = 64;
 pub(super) struct Pictures<T> {
     /// Две, если есть вода, иначе одна.
     pub ground: Vec<T>,
-    /// Домики и тайлы, на которых они стоят.
-    pub cottages: Vec<(IVec2, T)>,
     /// Мощение и куски построек с их номерами. Только в усадьбе.
     pub paving: Option<T>,
     pub buildings: Vec<(usize, T)>,
@@ -44,11 +41,6 @@ impl Pictures<PixelSheet> {
         let mut send = |sheet: PixelSheet| images.add(sheet.into_image());
         Pictures {
             ground: self.ground.into_iter().map(&mut send).collect(),
-            cottages: self
-                .cottages
-                .into_iter()
-                .map(|(tile, sheet)| (tile, send(sheet)))
-                .collect(),
             paving: self.paving.map(&mut send),
             buildings: self
                 .buildings
@@ -80,32 +72,15 @@ impl Ready<PixelSheet> {
     ) -> Self {
         let area = Area::around(coord, map, generator);
         let life = ChunkLife::new(coord, &area, generator);
-        let land = Land::new(coord, &area, generator, &life.plants);
-        let origin = coord * CHUNK_SIZE;
-        let chunk = area.chunk_at(origin).clone();
-        let cottages = chunk
-            .cells()
-            .filter(|(_, cell)| cell.object == Some(Object::Cottage))
-            .map(|(local, _)| origin + local)
-            .map(|tile| (tile, cottage::picture(hash(area.seed, 54, tile))))
-            .collect();
-        let is_ramon = generator.is_ramon();
-        let buildings = if is_ramon {
-            ramon::pieces(ramon::area_of(coord))
-        } else {
-            Vec::new()
-        };
+        let land = Land::new(coord, &area, &life.plants);
+        let chunk = area.chunk_at(coord * CHUNK_SIZE).clone();
+        let buildings = ramon::pieces(ramon::area_of(coord));
         let pictures = Pictures {
             ground: view::ground_frames(style, swatches, &land.terrain, &chunk),
-            cottages,
-            paving: is_ramon.then(|| ramon::ground(coord)),
+            paving: Some(ramon::ground(coord)),
             looks: vec![Look::default(); buildings.len()],
             buildings,
-            flowers: if is_ramon {
-                ramon::flowers(coord)
-            } else {
-                Vec::new()
-            },
+            flowers: ramon::flowers(coord),
         };
         Self {
             chunk,
@@ -235,8 +210,8 @@ mod tests {
         art,
         player::Player,
         world::{
-            ChunkRoot, LOAD_RADIUS, Lands, TILE_SIZE, WorldGenerator, chunk_of, missing_chunks,
-            stream_chunks, view::GroundPicture,
+            ChunkRoot, LOAD_RADIUS, Lands, Location, TILE_SIZE, WorldGenerator, chunk_of,
+            missing_chunks, stream_chunks, view::GroundPicture,
         },
     };
 
@@ -304,34 +279,33 @@ mod tests {
     #[test]
     fn passed_chunks_return_with_the_same_pictures() {
         let _turn = one_at_a_time();
-        for generator in [Generator::new(42), Generator::ramon(1)] {
-            let home = center(&generator);
-            let mut world = open(generator);
-            let side = (2 * LOAD_RADIUS + 1) as usize;
-            let first = grounds(&mut world);
-            assert_eq!(first.len(), side * side, "весь экран готов сразу");
+        let generator = Generator::new(Location::Ramon, 1);
+        let home = center(&generator);
+        let mut world = open(generator);
+        let side = (2 * LOAD_RADIUS + 1) as usize;
+        let first = grounds(&mut world);
+        assert_eq!(first.len(), side * side, "весь экран готов сразу");
 
-            // Так далеко, что от прежних чанков на экране ничего не остаётся.
-            walk_to(&mut world, home + IVec2::X * 8);
-            assert!(!grounds(&mut world).contains_key(&home));
-            assert!(!world.resource::<Lands>().0.contains_key(&home));
-            walk_to(&mut world, home);
-            let again = grounds(&mut world);
-            for (coord, picture) in first {
-                assert_eq!(again[&coord], picture, "{coord}");
-            }
-            let mut roots = world.query::<&ChunkRoot>();
-            let count = roots.iter(&world).count();
-            let map = world.resource::<WorldMap>();
-            assert_eq!(count, map.chunks().count());
-            assert_eq!(count, world.resource::<Lands>().0.len());
+        // Так далеко, что от прежних чанков на экране ничего не остаётся.
+        walk_to(&mut world, home + IVec2::X * 8);
+        assert!(!grounds(&mut world).contains_key(&home));
+        assert!(!world.resource::<Lands>().0.contains_key(&home));
+        walk_to(&mut world, home);
+        let again = grounds(&mut world);
+        for (coord, picture) in first {
+            assert_eq!(again[&coord], picture, "{coord}");
         }
+        let mut roots = world.query::<&ChunkRoot>();
+        let count = roots.iter(&world).count();
+        let map = world.resource::<WorldMap>();
+        assert_eq!(count, map.chunks().count());
+        assert_eq!(count, world.resource::<Lands>().0.len());
     }
 
     #[test]
     fn background_chunk_is_the_same_as_the_first_ones() {
         let _turn = one_at_a_time();
-        let generator = Generator::new(42);
+        let generator = Generator::new(Location::Ramon, 42);
         let home = center(&generator);
         let mut world = open(generator);
         walk_to(&mut world, home + IVec2::X);
@@ -343,7 +317,7 @@ mod tests {
     #[test]
     fn felled_tree_stays_felled_after_the_return() {
         let _turn = one_at_a_time();
-        let generator = Generator::new(42);
+        let generator = Generator::new(Location::Ramon, 42);
         let home = center(&generator);
         let mut world = open(generator);
         let tile = *world.resource::<Lands>().0[&home]
@@ -367,7 +341,7 @@ mod tests {
     #[test]
     fn stock_forgets_the_farthest_chunks_and_the_old_style() {
         let _turn = one_at_a_time();
-        let generator = Generator::new(42);
+        let generator = Generator::new(Location::Ramon, 42);
         let home = center(&generator);
         let mut world = open(generator);
         for step in 1..=4 {

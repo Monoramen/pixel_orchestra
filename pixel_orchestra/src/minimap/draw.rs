@@ -1,16 +1,16 @@
-//! Рисунок карты: круг ночного стекла в бронзовой оправе. Без ECS.
+//! Рисунок мини-карты: круг ночного стекла в бронзовой оправе. Без ECS.
 //!
-//! Оправа и значки нарисованы точками интерфейса, а земля мельче: тайл занимает целое число пикселей экрана,
-//! около половины точки. Поэтому картинка рисуется сразу в пикселях экрана.
-
-use std::f32::consts::FRAC_PI_4;
+//! Оправа и значки нарисованы точками интерфейса, а земля мельче: её точка занимает целое число пикселей
+//! экрана. Поэтому картинка рисуется сразу в пикселях экрана.
 
 use bevy::math::{IRect, IVec2, Vec2};
 
-use super::atlas::Atlas;
+use super::{
+    land::{Land, Scale},
+    marks::{FLAG_FOOT, Marks},
+};
 use crate::{
     art::{palette, pixels::PixelSheet},
-    groovebox::track_color,
     items::Pin,
     ui::{Canvas, rect},
 };
@@ -27,52 +27,31 @@ const FLAG_REACH: f32 = RADIUS as f32 - 3.5;
 /// Ближе этого к старту, в точках карты, флажок закрыл бы героя и ничего нового не показал.
 const FLAG_NEAR: i32 = 8;
 
-/// `#` — цвет значка, остальные символы — из палитры.
-const AWAKE: [&str; 5] = [".kkk.", "k###k", "k#w#k", "k###k", ".kkk."];
-const ASLEEP: [&str; 5] = [".....", "..k..", ".kPk.", "..k..", "....."];
-const FLAG: [&str; 7] = [
-    ".kkkk..", ".ksook.", ".ksoook", ".ksook.", ".kskk..", ".ksk...", "..k....",
-];
-/// Стрелка героя на север и на северо-восток, остальные получаются поворотом.
-const ARROWS: [[&str; 5]; 2] = [
-    ["..#..", ".###.", ".###.", "##.##", "....."],
-    [".####", "..###", "...##", "....#", "....."],
-];
-
-/// Сколько пикселей экрана занимают точка интерфейса и тайл.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Grain {
-    point: i32,
-    tile: i32,
-}
-
-impl Grain {
-    /// В точке интерфейса `point` пикселей. В ней не больше 2×2 тайлов: дальше герой не видел.
-    pub fn new(point: u32) -> Self {
-        let point = point as i32;
-        Self {
-            point,
-            tile: (point + 1) / 2,
-        }
-    }
-
-    /// Точка карты, в которую попадает тайл в `away` от героя. Ось Y мира вверх, а холста вниз.
-    fn on_map(self, away: IVec2) -> IVec2 {
-        let pixels = IVec2::new(away.x, -away.y) * self.tile;
-        pixels.div_euclid(IVec2::splat(self.point))
-    }
-}
-
 /// Всё, что меняется на карте от кадра к кадру.
 pub struct Scene<'a> {
-    pub grain: Grain,
-    pub atlas: &'a Atlas,
-    pub hero: IVec2,
-    /// Куда смотрит герой, ось Y вверх.
+    /// Сколько пикселей экрана занимает точка интерфейса.
+    pub point: i32,
+    pub land: Land<'a>,
+    /// Где на карте герой.
+    pub hero: Vec2,
+    /// Куда он смотрит на карте, ось Y вверх.
     pub facing: Vec2,
-    pub start: IVec2,
+    pub start: Vec2,
     /// Куда ведёт звёздочка.
-    pub guide: Option<IVec2>,
+    pub guide: Option<Vec2>,
+}
+
+impl Scene<'_> {
+    fn scale(&self) -> Scale {
+        self.land.small_scale(self.point)
+    }
+
+    /// На сколько точек интерфейса место карты отстоит от героя, ось Y вниз.
+    fn away(&self, place: Vec2) -> IVec2 {
+        let scale = self.scale();
+        let pixels = (scale.dot(place) - scale.dot(self.hero)) * scale.pixels;
+        pixels.div_euclid(IVec2::splat(self.point))
+    }
 }
 
 /// Картинка `AREA` в пикселях экрана.
@@ -84,9 +63,11 @@ pub fn draw(scene: &Scene, pins: impl Iterator<Item = Pin>) -> PixelSheet {
     frame.disc(center, RADIUS + 1, 'k');
     let marks = draw_marks(scene, pins);
 
-    let Grain { point, tile } = scene.grain;
+    let (point, scale) = (scene.point, scene.scale());
     let size = AREA.size() * point;
-    let hero = (center - AREA.min) * point;
+    let middle = (center - AREA.min) * point;
+    let hero = scale.dot(scene.hero);
+    let night = palette::rgba('z').expect("цвет ночи есть в палитре");
     let dot = |index: i32| -> [u8; 4] {
         let fine = IVec2::new(index % size.x, index / size.x);
         let coarse = fine / point;
@@ -99,10 +80,8 @@ pub fn draw(scene: &Scene, pins: impl Iterator<Item = Pin>) -> PixelSheet {
         if !is_inside(coarse + AREA.min - center) {
             return of(&frame);
         }
-        let away = (fine - hero).div_euclid(IVec2::splat(tile));
-        let tile = scene.hero + away * IVec2::new(1, -1);
-        let color = scene.atlas.at(tile).unwrap_or('z');
-        palette::rgba(color).expect("цвет есть в палитре")
+        let away = (fine - middle).div_euclid(IVec2::splat(scale.pixels));
+        scene.land.color(scale.level, hero + away).unwrap_or(night)
     };
     PixelSheet {
         width: size.x as usize,
@@ -114,31 +93,36 @@ pub fn draw(scene: &Scene, pins: impl Iterator<Item = Pin>) -> PixelSheet {
 /// Всё, что лежит поверх земли, на прозрачной картинке.
 fn draw_marks(scene: &Scene, pins: impl Iterator<Item = Pin>) -> Canvas {
     let mut canvas = Canvas::new(AREA);
+    let mut marks = Marks {
+        canvas: &mut canvas,
+        is_seen: |dot| is_inside(dot - middle()),
+    };
     // Проснувшиеся поверх спящих.
     let (awake, asleep): (Vec<_>, Vec<_>) = pins
-        .filter(|pin| scene.atlas.at(pin.tile).is_some())
-        .partition(|pin| pin.is_awake);
-    for pin in asleep.into_iter().chain(awake) {
-        let away = scene.grain.on_map(pin.tile - scene.hero);
-        let rows = if pin.is_awake { &AWAKE } else { &ASLEEP };
-        stamp(&mut canvas, away, rows, track_color(pin.track));
+        .map(|pin| (scene.land.place_of_tile(pin.tile), pin))
+        .filter(|(place, _)| scene.land.is_open(*place))
+        .partition(|(_, pin)| pin.is_awake);
+    for (place, pin) in asleep.into_iter().chain(awake) {
+        marks.source(middle() + scene.away(place), pin);
     }
-    flag(&mut canvas, scene.grain.on_map(scene.start - scene.hero));
-    arrow(&mut canvas, middle(), scene.facing);
-    if let Some(tile) = scene.guide {
-        star(&mut canvas, scene.grain.on_map(tile - scene.hero));
+    // Издалека флажок стоит у края круга и показывает, куда возвращаться.
+    let start = scene.away(scene.start);
+    if start.abs().max_element() >= FLAG_NEAR {
+        marks.flag(middle() + at_the_edge(start + FLAG_FOOT));
+    }
+    marks.arrow(middle(), scene.facing);
+    if let Some(place) = scene.guide {
+        let away = at_the_edge(scene.away(place));
+        if away.length_squared() > 16 {
+            marks.star(middle() + away);
+        }
     }
     canvas
 }
 
-fn star(canvas: &mut Canvas, away: IVec2) {
-    let away = away.as_vec2().clamp_length_max(FLAG_REACH).round();
-    if away.length_squared() > 16.0 {
-        let rows = [
-            "...k...", "..kyk..", ".kyyyk.", "kyy#yyk", ".kyyyk.", "..kyk..", "...k...",
-        ];
-        stamp(canvas, away.as_ivec2(), &rows, 'w');
-    }
+fn at_the_edge(away: IVec2) -> IVec2 {
+    let away = away.as_vec2().clamp_length_max(FLAG_REACH);
+    away.round().as_ivec2()
 }
 
 fn middle() -> IVec2 {
@@ -168,71 +152,30 @@ fn bronze(canvas: &mut Canvas, center: IVec2) {
     }
 }
 
-/// Значок с серединой в `away` от героя. Всё, что вышло за круг, обрезается.
-fn stamp(canvas: &mut Canvas, away: IVec2, rows: &[&str], main: char) {
-    let half = rows.len() as i32 / 2;
-    for (y, row) in rows.iter().enumerate() {
-        for (x, symbol) in row.chars().enumerate() {
-            let at = away + IVec2::new(x as i32, y as i32) - half;
-            if symbol != '.' && is_inside(at) {
-                canvas.dot(middle() + at, if symbol == '#' { main } else { symbol });
-            }
-        }
-    }
-}
-
-/// Издалека флажок стоит у края круга и показывает, куда возвращаться.
-fn flag(canvas: &mut Canvas, away: IVec2) {
-    if away.abs().max_element() < FLAG_NEAR {
-        return;
-    }
-    // Древко стоит на самом месте старта, поэтому рисунок сдвинут вверх и вправо.
-    let place = (away + IVec2::new(1, -3)).as_vec2();
-    let place = place.clamp_length_max(FLAG_REACH).round();
-    stamp(canvas, place.as_ivec2(), &FLAG, 'o');
-}
-
-fn arrow(canvas: &mut Canvas, center: IVec2, facing: Vec2) {
-    let dots: Vec<_> = arrow_dots(facing).map(|dot| center + dot).collect();
-    for dot in &dots {
-        for side in [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y] {
-            canvas.dot(dot + side, 'k');
-        }
-    }
-    for dot in dots {
-        canvas.dot(dot, 'w');
-    }
-}
-
-/// Точки стрелки вокруг середины, ось Y вниз.
-fn arrow_dots(facing: Vec2) -> impl Iterator<Item = IVec2> {
-    // Восьмые доли круга от севера по часовой стрелке.
-    let part = (facing.x.atan2(facing.y) / FRAC_PI_4).round() as i32;
-    let part = part.rem_euclid(8);
-    let turn = move |at: IVec2| (0..part / 2).fold(at, |at, _| IVec2::new(-at.y, at.x));
-    let rows = ARROWS[(part % 2) as usize];
-    rows.into_iter().enumerate().flat_map(move |(y, row)| {
-        row.match_indices('#')
-            .map(move |(x, _)| turn(IVec2::new(x as i32, y as i32) - 2))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
         camera::UI_SIZE,
-        groovebox, sequencer,
+        groovebox::{self, track_color},
+        minimap::{
+            atlas::Atlas,
+            land::{FOG_SIGHT, Fog},
+        },
+        sequencer,
         synth::{SOURCES, bank::Track},
-        world::around_start,
+        world::{
+            drawn_map::meadow,
+            survey::{Survey, landmarks},
+        },
     };
 
     /// Монитор 2560×1440: в точке ровно 2×2 тайла.
-    const GRAIN: Grain = Grain { point: 4, tile: 2 };
+    const POINT: i32 = 4;
 
     /// Цвет картинки в точке интерфейса `away` от середины.
     fn dot(picture: &PixelSheet, away: IVec2) -> &[u8] {
-        let at = (middle() + away - AREA.min) * GRAIN.point;
+        let at = (middle() + away - AREA.min) * POINT;
         let index = (at.y as usize * picture.width + at.x as usize) * 4;
         &picture.rgba[index..index + 4]
     }
@@ -242,19 +185,20 @@ mod tests {
     }
 
     fn scene(atlas: &Atlas, start: IVec2) -> Scene<'_> {
+        let land = Land::Tiles(atlas);
         Scene {
-            grain: GRAIN,
-            atlas,
-            hero: IVec2::ZERO,
+            point: POINT,
+            land,
+            hero: land.place_of_tile(IVec2::ZERO),
             facing: Vec2::Y,
-            start,
+            start: land.place_of_tile(start),
             guide: None,
         }
     }
 
     fn opened() -> Atlas {
         let mut atlas = Atlas::default();
-        atlas.look_around(&around_start(42, 3), IVec2::ZERO, |_| false);
+        atlas.look_around(&meadow(3), IVec2::ZERO, |_| false);
         atlas
     }
 
@@ -277,23 +221,23 @@ mod tests {
     fn every_mark_stands_on_its_tile_at_any_size() {
         let atlas = opened();
         for point in 1..=8 {
-            let grain = Grain::new(point);
-            assert!(
-                grain.tile * 2 >= grain.point,
-                "дальше 2×2 тайлов в точке герой не видел"
-            );
             let scene = Scene {
-                grain,
+                point,
                 ..scene(&atlas, IVec2::ZERO)
             };
+            let tile = scene.scale().pixels;
+            assert!(
+                tile * 2 >= point,
+                "дальше 2×2 тайлов в точке герой не видел"
+            );
             let picture = draw(&scene, std::iter::empty());
             assert_eq!(picture.width, AREA.width() as usize * point as usize);
             for away in [IVec2::new(9, 0), IVec2::new(-13, 7), IVec2::new(4, -16)] {
                 // Первый пиксель тайла лежит в той точке, куда встал бы значок.
-                let first = IVec2::new(away.x, -away.y) * grain.tile;
-                let center = (middle() - AREA.min) * grain.point;
-                let coarse = (center + first) / grain.point - (middle() - AREA.min);
-                assert_eq!(grain.on_map(away), coarse);
+                let first = IVec2::new(away.x, -away.y) * tile;
+                let center = (middle() - AREA.min) * point;
+                let coarse = (center + first) / point - (middle() - AREA.min);
+                assert_eq!(scene.away(scene.land.place_of_tile(away)), coarse);
                 let at = center + first;
                 let index = (at.y as usize * picture.width + at.x as usize) * 4;
                 let land = color(atlas.at(away).unwrap());
@@ -332,7 +276,7 @@ mod tests {
         for way in [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y, IVec2::ONE] {
             let canvas = draw(&scene(&atlas, way * 500), std::iter::empty());
             let orange = canvas.rgba.chunks(4).filter(|dot| *dot == color('o'));
-            let dots = 7 * (GRAIN.point * GRAIN.point) as usize;
+            let dots = 7 * (POINT * POINT) as usize;
             assert_eq!(orange.count(), dots, "{way}");
         }
         let near = draw(&scene(&atlas, IVec2::X), std::iter::empty());
@@ -340,16 +284,12 @@ mod tests {
     }
 
     #[test]
-    fn arrow_points_where_the_hero_looks() {
-        for part in 0..8 {
-            let angle = part as f32 * FRAC_PI_4;
-            let facing = Vec2::new(angle.sin(), angle.cos());
-            // У стрелки больше всего точек впереди середины, а острие дальше всех.
-            let screen = facing * Vec2::new(1.0, -1.0);
-            let tip = arrow_dots(facing)
-                .map(|dot| dot.as_vec2())
-                .max_by(|a, b| a.dot(screen).total_cmp(&b.dot(screen)));
-            assert!(tip.unwrap().normalize().dot(screen) > 0.99, "{part}");
+    fn small_map_of_the_estate_never_shows_the_fog() {
+        let fog = Fog::default();
+        for point in 2..=12 {
+            let zoom = Land::Estate(None, &fog).small_scale(point).zoom();
+            let reach = (RADIUS + 1) as f32 * point as f32 / zoom;
+            assert!((90.0..FOG_SIGHT).contains(&reach), "{point}: {reach}");
         }
     }
 
@@ -360,7 +300,7 @@ mod tests {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/minimap");
         std::fs::create_dir_all(&folder).unwrap();
         println!("{}", folder.canonicalize().unwrap().display());
-        let map = around_start(42, 6);
+        let map = meadow(6);
         let start = crate::world::tile_at(map.start_position());
         let pins = || {
             let spots = map.chunks().flat_map(|(_, chunk)| chunk.sources());
@@ -385,21 +325,45 @@ mod tests {
                 atlas.look_around(&map, start + way * part / 40, |_| false);
             }
             let hero = start + way;
+            let land = Land::Tiles(&atlas);
             let scene = Scene {
-                grain: Grain::new(3),
-                atlas: &atlas,
-                hero,
+                point: 3,
+                land,
+                hero: land.place_of_tile(hero),
                 facing,
-                start,
+                start: land.place_of_tile(start),
                 guide: None,
             };
-            let whole = rect(0, 0, 155, 155);
-            let mut screen = Canvas::new(whole);
-            screen.fill(whole, '2');
-            screen.paste(IVec2::splat(4), &draw(&scene, pins()));
-            let mut file = b"P6\n155 155\n255\n".to_vec();
-            file.extend(screen.rgba.chunks(4).flat_map(|dot| &dot[..3]));
-            std::fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
+            save(&folder, name, &draw(&scene, pins()));
         }
+        // Усадьба: у ворот, у дворца, в парке и у грота.
+        let survey = Survey::new();
+        let fog = Fog::default();
+        let land = Land::Estate(Some(&survey), &fog);
+        let names = landmarks().into_iter();
+        for (index, (place, _)) in names.enumerate() {
+            for point in [3, 4, 6] {
+                let scene = Scene {
+                    point,
+                    land,
+                    hero: place + Vec2::new(0.0, 30.0),
+                    facing: Vec2::ONE,
+                    start: landmarks()[1].0,
+                    guide: None,
+                };
+                let name = format!("ramon-{index}-{point}");
+                save(&folder, &name, &draw(&scene, std::iter::empty()));
+            }
+        }
+    }
+
+    fn save(folder: &std::path::Path, name: &str, sheet: &PixelSheet) {
+        let whole = rect(0, 0, sheet.width as i32 + 8, sheet.height as i32 + 8);
+        let mut screen = Canvas::new(whole);
+        screen.fill(whole, '2');
+        screen.paste(IVec2::splat(4), sheet);
+        let mut file = format!("P6 {} {} 255\n", whole.width(), whole.height()).into_bytes();
+        file.extend(screen.rgba.chunks(4).flat_map(|dot| &dot[..3]));
+        std::fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
     }
 }

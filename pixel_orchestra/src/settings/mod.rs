@@ -1,4 +1,4 @@
-//! Настройки: кем играть и какой кнопкой что делать. Открываются с поляны и с паузы
+//! Настройки по разделам: герой, графика, звук и управление. Открываются с поляны и с паузы
 //! и возвращают туда же. Мир под ними стоит.
 
 mod input;
@@ -8,11 +8,12 @@ mod view;
 use bevy::{prelude::*, state::state::PreviousState};
 
 use crate::{
-    art::skin::Skin,
+    art::{skin::Skin, style::Style},
+    camera::FullScreen,
     controls::{Action, Bindings, Input},
     state::GameState,
-    synth::Sounds,
-    ui::Choice,
+    synth::{Loudness, Sounds},
+    ui::{Choice, PENTATONIC},
 };
 use layout::Button;
 
@@ -22,8 +23,31 @@ enum Sound {
     /// Полутонов вверх от «до».
     Bell(u8),
     Press,
-    /// Глухой стук: эту кнопку назначить нельзя.
+    /// Глухой стук: эту кнопку назначить нельзя или громче уже некуда.
     Knock,
+}
+
+/// Открытый раздел. Кто открывает настройки, выбирает его заранее.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    Hero,
+    #[default]
+    Graphics,
+    Sound,
+    Controls,
+}
+
+impl Tab {
+    const ALL: [Self; 4] = [Self::Hero, Self::Graphics, Self::Sound, Self::Controls];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Hero => "ГЕРОЙ",
+            Self::Graphics => "ГРАФИКА",
+            Self::Sound => "ЗВУК",
+            Self::Controls => "УПРАВЛЕНИЕ",
+        }
+    }
 }
 
 /// Состояние экрана. От рендера и звука не зависит.
@@ -39,9 +63,13 @@ struct Settings {
 }
 
 impl Settings {
-    fn new(back: GameState, skin: Skin) -> Self {
+    fn new(back: GameState, tab: Tab, skin: Skin) -> Self {
+        let focus = match tab {
+            Tab::Hero => Button::Hero(skin),
+            tab => Button::Tab(tab),
+        };
         Self {
-            choice: Choice::new(Button::Hero(skin)),
+            choice: Choice::new(focus),
             waiting: None,
             clock: 0.0,
             back,
@@ -70,29 +98,56 @@ impl Settings {
     }
 }
 
+/// Ставит ступень громкости. Чем громче, тем выше нота, и слышна уже новая громкость.
+fn set_level(loudness: &mut Loudness, level: usize) -> Option<Sound> {
+    loudness
+        .set(level)
+        .then(|| Sound::Bell(PENTATONIC[loudness.level()]))
+}
+
+/// Громче или тише на ступень.
+fn change_level(loudness: &mut Loudness, louder: bool) -> Sound {
+    let level = loudness.level();
+    let wanted = if louder {
+        level + 1
+    } else {
+        level.saturating_sub(1)
+    };
+    set_level(loudness, wanted).unwrap_or(Sound::Knock)
+}
+
 pub struct SettingsPlugin;
 
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Settings::new(GameState::Menu, Skin::default()))
-            .init_resource::<Skin>()
-            .init_resource::<Bindings>()
-            .init_resource::<Sounds>()
-            .add_plugins((input::InputPlugin, view::ViewPlugin))
-            .add_systems(OnEnter(GameState::Settings), open)
-            .add_systems(OnExit(GameState::Settings), close);
+        app.insert_resource(Settings::new(
+            GameState::Menu,
+            Tab::default(),
+            Skin::default(),
+        ))
+        .init_resource::<Tab>()
+        .init_resource::<Skin>()
+        .init_resource::<Style>()
+        .init_resource::<Loudness>()
+        .init_resource::<FullScreen>()
+        .init_resource::<Bindings>()
+        .init_resource::<Sounds>()
+        .add_plugins((input::InputPlugin, view::ViewPlugin))
+        .add_systems(OnEnter(GameState::Settings), open)
+        .add_systems(OnExit(GameState::Settings), close);
     }
 }
 
 /// Пауза, закрываясь, пускает время, поэтому здесь его надо остановить снова.
 fn open(
     from: Option<Res<PreviousState<GameState>>>,
+    tab: Res<Tab>,
     skin: Res<Skin>,
     mut time: ResMut<Time<Virtual>>,
     mut settings: ResMut<Settings>,
 ) {
     let from = from.map_or(GameState::Menu, |state| *state.get());
-    *settings = Settings::new(from, *skin);
+    *settings = Settings::new(from, *tab, *skin);
     time.pause();
 }
 

@@ -1,7 +1,6 @@
 //! «Пиксельный Оркестр»: ретро-бродилка, где дети собирают музыку из найденных предметов.
 
 use bevy::prelude::*;
-use bevy_ecs_tilemap::TilemapPlugin;
 use bevy_seedling::prelude::{Audio, AudioTime};
 
 pub mod art;
@@ -17,10 +16,12 @@ pub mod minstrel;
 pub mod nature;
 pub mod pause;
 pub mod phrases;
+pub mod places;
 pub mod player;
 pub mod save;
 pub mod sequencer;
 pub mod settings;
+pub mod sidebar;
 pub mod song;
 pub mod state;
 pub mod synth;
@@ -31,11 +32,11 @@ pub mod world;
 
 /// Вся игра целиком. Окно и стандартные плагины Bevy подключает `main`.
 pub struct GamePlugin {
-    /// Номер мира: одинаковый номер даёт одинаковый мир.
+    /// От номера зависит, где поселились животные и какой будет погода.
     pub seed: u32,
     /// Все находки собраны, MIDI-фразы звучат по кругу с эмбиент-пресетами.
     pub all_found: bool,
-    /// Вместо обычного мира тестовая карта, на которой играет электропиано.
+    /// Вместо партии усадьбы играет электропиано.
     pub rhodes: bool,
     /// Погода, которая не меняется. Без неё погода меняется сама.
     pub weather: Option<weather::Weather>,
@@ -49,14 +50,15 @@ pub struct GamePlugin {
     pub save_folder: Option<std::path::PathBuf>,
 }
 
-/// С поляны в мир. Настройки, открытые с поляны, сюда не относятся.
+/// С выбора локации в мир. С паузы и из настроек в мир возвращаются иначе.
 const ENTER_WORLD: OnTransition<state::GameState> = OnTransition {
-    exited: state::GameState::Menu,
+    exited: state::GameState::Places,
     entered: state::GameState::Explore,
 };
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
+        app.insert_resource(world::Ramon);
         app.add_plugins(save::SavePlugin {
             folder: self.save_folder.clone(),
         });
@@ -78,21 +80,17 @@ impl Plugin for GamePlugin {
         }
         if self.rhodes {
             app.add_plugins(concert::ConcertPlugin);
-        } else if !self.all_found && app.world().contains_resource::<world::Ramon>() {
+        } else if !self.all_found {
             song::ramon::install(app);
         }
         // Дождь и ветер заглушали бы электропиано.
         let calm = self.rhodes.then_some(weather::Weather::Sun);
         app.add_plugins((
-            TilemapPlugin,
             state::StatePlugin,
             art::ArtPlugin,
             camera::PixelCameraPlugin,
             (
-                world::WorldGenPlugin {
-                    seed: self.seed,
-                    is_alley: self.rhodes,
-                },
+                world::WorldGenPlugin { seed: self.seed },
                 nature::NaturePlugin,
                 weather::WeatherPlugin {
                     seed: self.seed,
@@ -102,7 +100,11 @@ impl Plugin for GamePlugin {
             ),
             (player::PlayerPlugin, minstrel::MinstrelPlugin),
             items::ItemsPlugin,
-            (minimap::MinimapPlugin, light::LightPlugin),
+            (
+                minimap::MinimapPlugin,
+                light::LightPlugin,
+                sidebar::SidebarPlugin,
+            ),
             synth::SynthPlugin,
             phrases::PhrasesPlugin,
             sequencer::SequencerPlugin,
@@ -110,6 +112,7 @@ impl Plugin for GamePlugin {
             groovebox::GrooveboxPlugin,
             (
                 menu::MenuPlugin,
+                places::PlacesPlugin,
                 pause::PausePlugin,
                 settings::SettingsPlugin,
             ),

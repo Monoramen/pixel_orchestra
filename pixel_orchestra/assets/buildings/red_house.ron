@@ -1,0 +1,64 @@
+// Дом в красной обшивке рядом с кафе: четыре окна, тамбур под выгнутой крышей и волнистый шифер.
+// Образец — `assets/ramon/other/krasnoe-zdanie.png`.
+(
+    size: (200, 108),
+    shadow: 30,
+    body: Parts([
+        Walls(
+            at: (4, 26, 0),
+            size: (192, 78, 62),
+            south: [
+                Rect(x: [0], y: 0, size: (192, 62), color: 'r'),
+                Rect(x: [0], y: 9, size: (192, 1), color: 'И'),
+                Rect(x: [0], y: 14, size: (192, 1), color: 'И'),
+                Rect(x: [0], y: 19, size: (192, 1), color: 'И'),
+                Rect(x: [0], y: 24, size: (192, 1), color: 'И'),
+                Rect(x: [0], y: 29, size: (192, 1), color: 'И'),
+                Rect(x: [0], y: 34, size: (192, 1), color: 'И'),
+                Rect(x: [0], y: 39, size: (192, 1), color: 'И'),
+                Rect(x: [0], y: 44, size: (192, 1), color: 'И'),
+                Rect(x: [0], y: 49, size: (192, 1), color: 'И'),
+                Rect(x: [0], y: 0, size: (192, 5), color: 'R'),
+                Rect(x: [0, 46, 188], y: 0, size: (4, 55), color: 'R'),
+                Casement(x: [22, 56, 90, 124], y: 16, size: (20, 30)),
+                Rect(x: [17, 27, 51, 61, 85, 95, 119, 129], y: 19, size: (1, 24), color: '<'),
+                Rect(x: [0], y: 54, size: (192, 8), color: 'w'),
+                Rect(x: [0], y: 54, size: (192, 1), color: 'l'),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (78, 62), color: 'r'),
+                Rect(x: [0], y: 9, size: (78, 1), color: 'И'),
+                Rect(x: [0], y: 19, size: (78, 1), color: 'И'),
+                Rect(x: [0], y: 29, size: (78, 1), color: 'И'),
+                Rect(x: [0], y: 39, size: (78, 1), color: 'И'),
+                Rect(x: [0], y: 49, size: (78, 1), color: 'И'),
+                Rect(x: [0], y: 0, size: (78, 5), color: 'R'),
+                Rect(x: [0, 74], y: 0, size: (4, 62), color: 'R'),
+            ],
+        ),
+        Roof(
+            at: (0, 21, 62),
+            size: (200, 87, 30),
+            shape: Ridged,
+            skin: Gabled(gable: 'l', tones: ('l', 'm', 'x'), step: 5, is_rusty: true),
+        ),
+        // Тамбур у восточного конца.
+        Walls(
+            at: (142, 4, 0),
+            size: (50, 24, 44),
+            south: [
+                Rect(x: [0], y: 0, size: (50, 44), color: 'r'),
+                Rect(x: [0], y: 0, size: (50, 5), color: 'R'),
+                Rect(x: [0, 46], y: 0, size: (4, 44), color: 'R'),
+                Rect(x: [17], y: 0, size: (22, 36), color: 'w'),
+                Rect(x: [19], y: 0, size: (18, 34), color: 'b'),
+                Rect(x: [22], y: 15, size: (2, 3), color: 'l'),
+                Rect(x: [4], y: 30, size: (11, 9), color: 'y'),
+                Rect(x: [5], y: 31, size: (9, 7), color: 'R'),
+            ],
+            east: [Rect(x: [0], y: 0, size: (24, 44), color: 'r'), Rect(x: [0], y: 0, size: (24, 5), color: 'R')],
+        ),
+        Canopy(at: (140, 2, 44), size: (54, 26, 18), tones: ('m', 'x', 'd')),
+        Block(at: (156, -4, 0), size: (30, 8, 5), skin: Plain('a', 'i', 'x')),
+    ]),
+)

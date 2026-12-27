@@ -14,6 +14,17 @@ pub enum Season {
 }
 
 impl Season {
+    pub const ALL: [Self; 4] = [Self::Summer, Self::Autumn, Self::Winter, Self::Spring];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Summer => "ЛЕТО",
+            Self::Autumn => "ОСЕНЬ",
+            Self::Winter => "ЗИМА",
+            Self::Spring => "ВЕСНА",
+        }
+    }
+
     /// Слово из командной строки: `cargo run -- autumn`.
     pub fn from_word(word: &str) -> Option<Self> {
         match word {
@@ -60,6 +71,10 @@ impl Year {
 
     pub fn foliage(self) -> Foliage {
         Foliage::at(self.moment)
+    }
+
+    pub(super) fn is_winter(self) -> bool {
+        (2.0..3.0).contains(&self.moment)
     }
 
     /// Морозно ли: вместо дождя идёт снег, и он почти не тает.

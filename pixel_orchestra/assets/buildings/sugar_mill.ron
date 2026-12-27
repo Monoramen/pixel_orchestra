@@ -1,0 +1,142 @@
+// Руины сахарного завода у подножия склона: стены без крыши, над ними железные фермы,
+// с запада котельная с дырявой крышей и труба. Образец — docs/ramon/pixel/estate/sugar-mill.png.
+(
+    size: (434, 128),
+    shadow: 60,
+    body: Parts([
+        // Труба позади котельной.
+        Smokestack(at: (26, 86, 0), sides: (38, 26), h: 206),
+
+        // Котельная: этаж под железом.
+        Walls(
+            at: (0, 16, 0),
+            size: (94, 74, 46),
+            south: [
+                Plinth(11),
+                Plaster(share: 28, color: '('),
+                RoundArch(x: [25, 64], y: 17, size: (15, 21), fill: Glass),
+            ],
+        ),
+        Roof(
+            at: (-4, 12, 46),
+            size: (98, 82, 34),
+            shape: Ridged,
+            skin: TornMetal([(20, 12, 17, 14), (45, 5, 21, 12), (70, 18, 11, 10)]),
+        ),
+        Block(at: (-5, 11, 44), size: (98, 4, 4), skin: Plain('^', '~', '@')),
+        Pipe(at: (4, 13, 0), h: 40),
+
+        Group(at: [(90, 0, 0)], parts: [
+            // Пол зарос.
+            Block(at: (8, 8, 0), size: (328, 96, 3), skin: Lawn),
+
+            // Дальняя стена: изнутри видна штукатурка, к востоку стена осыпалась.
+            Ruin(
+                at: (0, 104, 0),
+                size: (344, 8, 122),
+                tops: [(0, 122), (258, 122), (276, 112), (300, 106), (320, 92), (344, 84)],
+                south: [
+                    Bare,
+                    Plaster(share: 74, color: 'Ь'),
+                    RoundArch(x: [48, 132, 216, 300], y: 16, size: (17, 32), fill: Glass),
+                    RoundArch(x: [27, 111, 195, 279], y: 62, size: (17, 34), fill: Empty),
+                    RoundArch(x: [69, 153, 237], y: 62, size: (17, 34), fill: Glass),
+                    Rect(x: [0], y: 54, size: (344, 2), color: 'Ц'),
+                    Corbels(108),
+                ],
+            ),
+            Group(at: [(0, 101, 0), (84, 101, 0), (168, 101, 0), (252, 101, 0)], parts: [
+                Block(at: (0, 0, 0), size: (12, 12, 126), skin: Brick),
+                Block(at: (-2, -2, 126), size: (16, 16, 6), skin: Trim),
+            ]),
+            Merlons(at: (14, 105, 122), size: (68, 6)),
+            Merlons(at: (98, 105, 122), size: (68, 6)),
+            Merlons(at: (182, 105, 122), size: (68, 6)),
+
+            // Западный щипец, видна его внутренняя сторона.
+            Ruin(
+                at: (0, 0, 0),
+                size: (8, 112, 146),
+                tops: [(0, 110), (16, 114), (44, 140), (62, 146), (80, 132), (98, 118), (112, 118)],
+                east: [Bare, Plaster(share: 62, color: 'Ы')],
+            ),
+
+            // Балки вдоль здания.
+            Block(at: (8, 34, 92), size: (300, 4, 4), skin: Plain('t', 'b', 'B')),
+            Block(at: (8, 72, 96), size: (322, 4, 4), skin: Plain('t', 'b', 'B')),
+            Block(at: (8, 98, 88), size: (320, 4, 5), skin: Plain('t', 'b', 'B')),
+            Group(at: [(40, 4, 96), (90, 4, 96), (172, 4, 96), (256, 4, 96), (306, 4, 90)], parts: [
+                Truss(at: (0, 0, 0), size: (4, 104, 32)),
+            ]),
+
+            // Торец обвалился вокруг большого окна.
+            Ruin(
+                at: (336, 0, 0),
+                size: (8, 112, 148),
+                tops: [(0, 110), (12, 110), (30, 128), (46, 146), (62, 144), (76, 130), (92, 112), (112, 104)],
+                east: [
+                    Plinth(11),
+                    Plaster(share: 52, color: '('),
+                    Rect(x: [0], y: 55, size: (112, 3), color: 'Ы'),
+                    Rect(x: [0], y: 54, size: (112, 1), color: 'И'),
+                    RoundArch(x: [30], y: 14, size: (19, 32), fill: Empty),
+                    RoundArch(x: [80], y: 14, size: (25, 34), fill: Empty),
+                    RoundArch(x: [27], y: 62, size: (17, 28), fill: Empty),
+                    RoundArch(x: [62], y: 64, size: (29, 52), fill: Empty),
+                ],
+            ),
+
+            // Фасад: два ряда арок, часть заложена.
+            Ruin(
+                at: (0, 0, 0),
+                size: (344, 8, 110),
+                tops: [(0, 110), (344, 110)],
+                south: [
+                    Plinth(11),
+                    Plaster(share: 42, color: '('),
+                    Rect(x: [0], y: 55, size: (344, 3), color: 'Ы'),
+                    Rect(x: [0], y: 54, size: (344, 1), color: 'И'),
+                    RoundArch(x: [25, 48, 109, 132, 193, 216, 279], y: 16, size: (15, 31), fill: Glass),
+                    RoundArch(x: [71], y: 16, size: (15, 31), fill: HalfBricks),
+                    RoundArch(x: [155, 239, 312], y: 16, size: (15, 31), fill: Bricks),
+                    RoundArch(x: [25, 71, 109, 132, 155, 193, 239, 279], y: 62, size: (15, 32), fill: Glass),
+                    RoundArch(x: [48, 216, 312], y: 62, size: (15, 32), fill: Bricks),
+                    Corbels(103),
+                ],
+            ),
+            Merlons(at: (14, 1, 110), size: (68, 6)),
+            Merlons(at: (182, 1, 110), size: (68, 6)),
+            Merlons(at: (266, 1, 110), size: (64, 6)),
+            // Щипец уступами над вторым пролётом.
+            Block(at: (96, 0, 110), size: (72, 8, 5), skin: Brick),
+            Block(at: (106, 0, 115), size: (52, 8, 5), skin: Brick),
+            Block(at: (117, 0, 120), size: (30, 8, 6), skin: Brick),
+            Block(at: (126, 0, 126), size: (12, 8, 5), skin: Brick),
+            Block(at: (124, -2, 131), size: (16, 12, 5), skin: Trim),
+            Group(at: [(97, 1, 115), (107, 1, 120), (118, 1, 126), (140, 1, 126), (151, 1, 120), (161, 1, 115)], parts: [
+                Block(at: (0, 0, 0), size: (6, 6, 3), skin: Brick),
+                Block(at: (0, -1, 3), size: (6, 8, 3), skin: Trim),
+            ]),
+            Block(at: (131, -1, 114), size: (2, 1, 10), skin: Plain('z', 'z', 'z')),
+
+            // Столбы между пролётами.
+            Group(at: [(0, -3, 0), (84, -3, 0), (168, -3, 0), (252, -3, 0), (332, -3, 0)], parts: [
+                Block(at: (0, 0, 11), size: (13, 12, 107), skin: Brick),
+                Block(at: (-1, -1, 0), size: (15, 13, 11), skin: Stones),
+                Block(at: (-1, -1, 54), size: (15, 13, 4), skin: Trim),
+                Block(at: (-2, -2, 118), size: (17, 16, 6), skin: Trim),
+            ]),
+            Block(at: (333, 101, 0), size: (12, 12, 104), skin: Brick),
+            Block(at: (331, 99, 104), size: (16, 16, 6), skin: Trim),
+
+            // Плющ на столбах и на торце.
+            Block(at: (-6, -5, 0), size: (24, 2, 66), skin: Ivy),
+            Block(at: (80, -5, 0), size: (22, 2, 58), skin: Ivy),
+            Block(at: (163, -5, 0), size: (24, 2, 46), skin: Ivy),
+            Block(at: (247, -5, 0), size: (22, 2, 52), skin: Ivy),
+            Block(at: (326, -5, 0), size: (20, 2, 84), skin: Ivy),
+            Block(at: (346, -4, 0), size: (2, 22, 88), skin: Ivy),
+            Block(at: (346, 92, 0), size: (2, 22, 74), skin: Ivy),
+        ]),
+    ]),
+)

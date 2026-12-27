@@ -1,4 +1,4 @@
-//! Кнопки шести дорожек: названия и цвета. Все подписи прибора.
+//! Кнопки шести дорожек: названия и цвета. Подписи ручек и их значения.
 
 use synth_engine::{Curve, Destination, MachineKind, ParamId, ParamId::*, ParamInfo, Unit};
 
@@ -50,23 +50,22 @@ pub const NOT_FOUND: &str = "НЕ НАЙДЕН";
 
 /// Надпись на корпусе.
 pub const TITLE: &str = "ГРУВБОКС";
-pub const TEMPO: &str = "ТЕМП";
 
 /// Название звука для окошка банка. `sound` — место в `BANK`.
 pub fn sound_name(sound: usize) -> &'static str {
     match BANK[sound].id {
         "kick" => "БОЧКА",
-        "tom" => "ТОМ",
-        "woodblock" => "КОРОБКА",
+        "crash" => "КРЭШ",
+        "cowbell" => "КОВБЕЛЛ",
         "snare" => "МАЛЫЙ",
         "hat" => "ХАЙ-ХЭТ",
-        "maracas" => "МАРАКАС",
+        "ride" => "РАЙД",
         "bass" => "БАС",
         "bass_synth" => "БАС СИНТ",
         "boulder" => "ВАЛУН",
         "horn" => "ТРУБА",
         "synth" => "СИНТ",
-        "keytar" => "КЕЙТАР",
+        "electric_guitar" => "ГИТАРА",
         "mushroom" => "ГРИБ",
         "lantern" => "ФОНАРЬ",
         "sea_lantern" => "ФОНАРЬ 2",
@@ -91,10 +90,11 @@ pub fn machine_name(machine: MachineKind) -> &'static str {
         MachineKind::Cymbal => "ТАРЕЛКА",
         MachineKind::Cowbell => "КОВБЕЛЛ",
         MachineKind::DualVco => "ДВА ТОНА",
-        MachineKind::Modal => "ПРЕДМЕТ",
+        MachineKind::Modal => "ЗВОН",
         MachineKind::Chip => "ЧИП",
         MachineKind::Air => "ВОЗДУХ",
         MachineKind::Rhodes => "РОДЕС",
+        MachineKind::Guitar => "ГИТАРА",
     }
 }
 
@@ -240,6 +240,16 @@ fn knob_names(machine: MachineKind) -> [&'static str; KNOBS] {
             "СТУК",
             "КАСАНИЕ",
         ],
+        MachineKind::Guitar => [
+            "СПАД",
+            "ЩИПОК",
+            "МЕСТО",
+            "ДАТЧИК",
+            "ЯРКО",
+            "ХРИП",
+            "ЛАДОНЬ",
+            "БЛЕСК",
+        ],
     }
 }
 
@@ -355,7 +365,7 @@ pub fn value_text(machine: MachineKind, param: ParamId, position: f32) -> String
 
 #[cfg(test)]
 mod tests {
-    use super::super::layout::{BANK_WINDOW, Page, Target};
+    use super::super::layout::{PADS, Page, Target};
     use super::*;
     use crate::art::palette;
     use crate::ui::font;
@@ -370,39 +380,46 @@ mod tests {
         }
     }
 
-    /// Звуки и дорожки подписаны словами: слова помещаются на кнопки и в окошко банка.
+    /// Звуки, модели и дорожки подписаны словами: слова помещаются на кнопки и на экран.
     #[test]
     fn every_sound_has_a_name_that_fits() {
         for (index, pad) in SOUNDS.iter().enumerate() {
-            assert!(font::width(pad.name) <= Target::Pad(index).rect().width() - 4);
+            assert!(font::width(pad.name) <= Target::Pad(index).rect().width() - 12);
         }
+        let room = |left: Target, right: Target| right.rect().min.x - left.rect().max.x;
+        let sound = room(Target::Sound(false), Target::Sound(true));
         for (index, preset) in BANK.iter().enumerate() {
             let name = sound_name(index);
             assert!(!name.is_empty(), "{}", preset.id);
-            assert!(font::width(name) <= BANK_WINDOW.width() - 4, "{name}");
+            assert!(font::width(name) <= sound, "{name}");
             assert!(name.chars().all(font::is_known), "{name}");
         }
-        for text in [TITLE, TEMPO] {
-            assert!(text.chars().all(font::is_known), "{text}");
+        assert!(TITLE.chars().all(font::is_known));
+        let model = room(Target::Machine(false), Target::Machine(true));
+        for machine in MachineKind::ALL {
+            assert!(font::width(machine_name(machine)) <= model, "{machine:?}");
+        }
+        for (index, machine) in PADS.into_iter().enumerate() {
+            let pad = Target::Model(index).rect();
+            assert!(font::width(machine_name(machine)) <= pad.width() - 2);
         }
     }
 
-    /// Все надписи помещаются на свои места, и для каждой есть буквы.
+    /// Все надписи помещаются под свои ручки, и для каждой есть буквы.
     #[test]
-    fn every_label_and_value_fits_the_screen() {
+    fn every_label_and_value_fits_under_its_knob() {
         for page in Page::ALL {
             assert!(page.name().chars().all(font::is_known), "{}", page.name());
         }
-        assert!(font::width(NOT_FOUND) <= 70);
+        let cell = Target::Knob(0).rect().width() + 1;
         for machine in MachineKind::ALL {
-            assert!(font::width(machine_name(machine)) <= 70);
             for param in ParamId::ALL {
                 let name = label(machine, param);
-                assert!((1..=36).contains(&font::width(name)), "{param:?}: {name}");
+                assert!((1..=cell).contains(&font::width(name)), "{param:?}: {name}");
                 for step in 0..=40 {
                     let value = value_text(machine, param, step as f32 / 40.0);
-                    let width = font::width(name) + font::width(&value);
-                    assert!(!value.is_empty() && width <= 92, "{name} {value}");
+                    let width = font::width(&value);
+                    assert!((1..=cell).contains(&width), "{name} {value}: {width}");
                     assert!(value.chars().all(font::is_known), "{value}");
                 }
             }

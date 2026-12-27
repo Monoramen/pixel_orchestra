@@ -253,9 +253,13 @@ fn dress_estate(
 /// Ветер и дождь звучат в движке синтезатора. В меню и на паузе тихо.
 fn sound(sky: Res<Sky>, state: Res<State<GameState>>, mut sounds: ResMut<Sounds>) {
     let volume = match state.get() {
-        GameState::Loading | GameState::Menu | GameState::Paused | GameState::Settings => 0.0,
+        GameState::Loading
+        | GameState::Menu
+        | GameState::Places
+        | GameState::Paused
+        | GameState::Settings => 0.0,
         GameState::Explore => 1.0,
-        GameState::Sequencer | GameState::Groovebox => BEHIND_THE_GRID,
+        GameState::Sequencer | GameState::Groovebox | GameState::Map => BEHIND_THE_GRID,
     };
     // Обычный ветерок не слышен, а порыв слышен и виден одновременно.
     let wind = ((sky.wind().length() - 0.1) / 0.9).max(0.0);
