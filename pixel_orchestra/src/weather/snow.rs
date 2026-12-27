@@ -7,11 +7,12 @@ use bevy::math::{IVec2, ivec2};
 use crate::{
     art::{
         band_area,
+        foliage::Foliage,
         grand::{self, GRAND_COLUMNS, GRAND_SIZE},
         in_bands, palette,
         pixels::{SPRITE_SIZE, dither},
         plants::{PLANT_COLUMNS, PLANT_SIZE, Plant},
-        shrubs::{SHRUB_COLUMNS, SHRUB_SIZE, Shrub},
+        shrubs::{self, SHRUB_COLUMNS, SHRUB_SIZE, Shrub},
         tiles::{self, TileSprite},
     },
     camera::VIEW_SIZE,
@@ -99,6 +100,16 @@ pub fn lies(ground: Ground, material: Material, at: IVec2, lying: f32) -> bool {
     !blades[inside.y as usize * SPRITE_SIZE + inside.x as usize]
 }
 
+/// Снег в этом пикселе мира: сколько его должно выпасть и какого он цвета.
+pub fn drift(at: IVec2) -> (f32, [u8; 4]) {
+    (depth(at), DRIFTS.colors[place(at)])
+}
+
+/// Сколько снега должно выпасть, чтобы он скрыл лист в этой точке травы или дорожки.
+pub fn hides_from(is_path: bool, at: IVec2) -> f32 {
+    depth(at) / if is_path { ON_PATH } else { 1.0 }
+}
+
 /// Рисует снег на земле экрана с серединой в `center`.
 pub fn paint(map: &WorldMap, lands: &Lands, lying: f32, center: IVec2, rgba: &mut [u8]) {
     in_bands(rgba, VIEW_SIZE.x as usize, |first, band| {
@@ -164,6 +175,8 @@ pub struct Dress {
     snow: u8,
     /// На сколько точек ветер отклонил верх каждого растения.
     leans: [u8; PLANT_COLUMNS],
+    /// На голых ветвях снега меньше, чем на листьях.
+    foliage: Foliage,
 }
 
 const MOST_SNOW: u8 = 6;
@@ -176,6 +189,7 @@ impl Default for Dress {
         Self {
             snow: 0,
             leans: [0; PLANT_COLUMNS],
+            foliage: Foliage::default(),
         }
     }
 }
@@ -194,7 +208,13 @@ impl Dress {
         Self {
             snow: (lying * f32::from(MOST_SNOW)).round() as u8,
             leans,
+            foliage: Foliage::default(),
         }
+    }
+
+    /// Те же снег и ветер, но листва по времени года.
+    pub fn with_foliage(self, foliage: Foliage) -> Self {
+        Self { foliage, ..self }
     }
 
     /// На сколько пикселей ветер сдвинул точку дерева на высоте `height`.
@@ -211,19 +231,41 @@ impl Dress {
     /// Лист растений в снегу и на ветру. `base` — лист, каким он нарисован,
     /// `detail` — во сколько раз он плотнее мира.
     pub fn draw(&self, base: &[u8], detail: usize) -> Vec<u8> {
-        self.draw_frames(base, PLANT_SIZE * detail, PLANT_COLUMNS, detail, |_| false)
+        self.draw_frames(
+            base,
+            PLANT_SIZE * detail,
+            PLANT_COLUMNS,
+            detail,
+            |_| false,
+            |_| false,
+        )
     }
 
     /// То же для листа больших деревьев: снега на них вдвое больше, и гнутся они сильнее.
     pub fn draw_grand(&self, base: &[u8]) -> Vec<u8> {
-        self.draw_frames(base, GRAND_SIZE, GRAND_COLUMNS, GRAND_DETAIL, |index| {
-            index == grand::shadow_column()
-        })
+        let is_shadow = |index| index == grand::shadow_column();
+        let is_bare = |index| grand::is_bare(index, self.foliage);
+        self.draw_frames(
+            base,
+            GRAND_SIZE,
+            GRAND_COLUMNS,
+            GRAND_DETAIL,
+            is_shadow,
+            is_bare,
+        )
     }
 
     /// То же для кустов и цветов изометрии.
     pub fn draw_shrubs(&self, base: &[u8]) -> Vec<u8> {
-        self.draw_frames(base, SHRUB_SIZE, SHRUB_COLUMNS, 1, Shrub::is_shadow)
+        let is_bare = |index| shrubs::is_bare(index, self.foliage);
+        self.draw_frames(
+            base,
+            SHRUB_SIZE,
+            SHRUB_COLUMNS,
+            1,
+            Shrub::is_shadow,
+            is_bare,
+        )
     }
 
     /// `is_shadow` отвечает, тень ли в этой колонке: её ни снег, ни ветер не трогают.
@@ -234,11 +276,12 @@ impl Dress {
         columns: usize,
         detail: usize,
         is_shadow: impl Fn(usize) -> bool,
+        is_bare: impl Fn(usize) -> bool,
     ) -> Vec<u8> {
         let width = side * columns;
         let mut sheet = vec![0; base.len()];
         for index in 0..columns {
-            let is_shadow = is_shadow(index);
+            let (is_shadow, is_bare) = (is_shadow(index), is_bare(index));
             let lean = if is_shadow { 0 } else { self.leans[index] };
             for y in 0..side {
                 // Корни стоят на месте, верхушка уходит дальше всего.
@@ -250,7 +293,9 @@ impl Dress {
                     let pixel = &base[from..from + 4];
                     if pixel[3] > 0 {
                         let snowy = (!is_shadow)
-                            .then(|| self.snowy(base, (side, columns), detail, index, x, y))
+                            .then(|| {
+                                self.snowy(base, (side, columns), detail, is_bare, index, x, y)
+                            })
                             .flatten();
                         let to = from + shift * 4;
                         sheet[to..to + 4].copy_from_slice(
@@ -264,11 +309,13 @@ impl Dress {
     }
 
     /// Цвет снега на этой точке растения, если он там лежит.
+    #[expect(clippy::too_many_arguments, reason = "место точки в листе")]
     fn snowy(
         &self,
         base: &[u8],
         (side, columns): (usize, usize),
         detail: usize,
+        is_bare: bool,
         index: usize,
         x: usize,
         y: usize,
@@ -286,6 +333,11 @@ impl Dress {
             .take_while(|up| y >= *up && pixel(y - up)[3] > 0)
             .count();
         let noise = noise::chance(0, 102, ivec2((index * side + x) as i32, y as i32 / 2));
+        // На голых ветвях снег лежит только сверху и не везде: иначе они были бы белыми целиком.
+        if is_bare {
+            let is_top = covered == 0 && noise < thick * 0.85;
+            return is_top.then(|| palette::rgba('w')).flatten();
+        }
         // На мелочи снега тонкий край: иначе её не видно на белой земле.
         let is_leafy = index <= Plant::BushSecond.index();
         let most = if is_leafy { 2.2 } else { 0.7 };

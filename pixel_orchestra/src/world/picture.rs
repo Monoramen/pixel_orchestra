@@ -33,7 +33,7 @@ use crate::{
     player::Player,
     synth::{SOURCES, bank::Track},
     weather::{
-        Sky, Weather,
+        Sky, Weather, Year,
         falling::Falling,
         snow::{self, Dress},
     },
@@ -188,6 +188,7 @@ fn draw_glade(
     let mut nature = Nature::default();
     let mut player = Player::new(middle);
     nature.set_weather(sky.wind(), sky.lying());
+    nature.set_foliage(sky.foliage());
     player.set_wind(sky.wind());
     story(&mut nature, &mut player, place);
     let middle = player.pixel_position();
@@ -195,6 +196,7 @@ fn draw_glade(
     // Сначала погода: круги от капель рисует природа.
     let biome = generator.biome(tile_at(middle));
     let mut falling = Falling::default();
+    falling.set_foliage(sky.foliage());
     // Щепки и ветки за это время улеглись бы, а на поляне нужны в полёте.
     let settling = if glade > 0.0 { 0 } else { 240 };
     for _ in 0..settling {
@@ -206,6 +208,7 @@ fn draw_glade(
         nature.walk(&mut player, place, Vec2::ZERO, 1);
     }
 
+    println!("листьев в воздухе: {:?}", nature.falling_leaves());
     let mut frame = Frame::in_style(middle, style);
     // Слои размером с холст рисуются точками мира, а в варианте 2 сглаживаются.
     let dense = |layer: &PixelSheet| match style {
@@ -218,7 +221,8 @@ fn draw_glade(
     };
     let (swatches, details, mut plants) =
         (ground::sheet(), tiles::sheet(), art::plants_sheet(style));
-    let dress = Dress::new(sky.lying(), sky.wind().length(), sky.time());
+    let dress =
+        Dress::new(sky.lying(), sky.wind().length(), sky.time()).with_foliage(sky.foliage());
     plants.rgba = dress.draw(&plants.rgba, style.detail());
     let sources = single_frames(&art::sources_sheet(style), SOURCE_SIZE * style.detail());
     let creatures = single_frames(&art::animals_sheet(style), SPRITE_SIZE * style.detail());
@@ -229,13 +233,13 @@ fn draw_glade(
     let mut shadows = Vec::new();
     let mut source_shadows = Vec::new();
     let grand_trees = PixelSheet {
-        rgba: dress.draw_grand(&grand::sheet().rgba),
+        rgba: dress.draw_grand(&grand::sheet_in(sky.foliage()).rgba),
         ..grand::sheet()
     };
     let grand_trees = dense_twin(grand_trees, style);
     let shrubs = dense_twin(
         PixelSheet {
-            rgba: dress.draw_shrubs(&shrubs::sheet().rgba),
+            rgba: dress.draw_shrubs(&shrubs::sheet_in(sky.foliage()).rgba),
             ..shrubs::sheet()
         },
         style,
@@ -458,7 +462,8 @@ fn draw_glade(
         let pictures = super::ramon::pictures().iter();
         landmarks = pictures
             .map(|picture| {
-                let mut sheet = picture.sheet().clone();
+                let look = super::ramon::dress::Look::new(sky.foliage(), sky.lying());
+                let mut sheet = picture.whole(look);
                 if picture.hides(player.sprite_rect()) {
                     let alphas = sheet.rgba.iter_mut().skip(3).step_by(4);
                     alphas.for_each(|alpha| *alpha = (f32::from(*alpha) * view::FADED) as u8);
@@ -487,6 +492,7 @@ fn draw_glade(
 
     let started = std::time::Instant::now();
     falling.paint(middle.as_ivec2(), &mut layer.rgba);
+    nature::paint_high(&nature, middle.as_ivec2(), &mut layer.rgba);
     println!("осадки: {:?}", started.elapsed());
     frame.sprite(&dense(&layer), size.x, 0, top_left, 1.0);
 
@@ -677,6 +683,65 @@ fn save_ramon_pictures() {
         draw_world(&sky, style, Generator::ramon(42), middle, stand)
             .save(&folder.join(format!("{name}.ppm")));
     }
+}
+
+/// Усадьба и лист деревьев по временам года: `cargo test save_season_pictures -- --ignored`.
+#[test]
+#[ignore = "пишет файлы"]
+fn save_season_pictures() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/seasons");
+    std::fs::create_dir_all(&folder).unwrap();
+    let days = [
+        ("1-summer", 0.5, Weather::Sun),
+        ("2-turning", 1.3, Weather::Sun),
+        ("3-falling", 1.65, Weather::Sun),
+        ("3-windy", 1.65, Weather::Wind),
+        ("4-bare", 2.2, Weather::Sun),
+        ("5-snow", 2.2, Weather::Snow),
+        ("6-buds", 3.25, Weather::Sun),
+        ("7-fresh", 3.55, Weather::Sun),
+    ];
+    std::thread::scope(|scope| {
+        for (name, moment, weather) in days {
+            let folder = &folder;
+            scope.spawn(move || {
+                let sky = Sky::settled(weather).with_year(Year::at(moment));
+                for (place, x, y) in [
+                    ("park", 110, -1381),
+                    ("forest", 1100, 1500),
+                    ("alley", 136, -640),
+                    ("palace", 136, 700),
+                    ("gate", 136, 30),
+                ] {
+                    let middle = super::ramon::on_screen(Vec2::new(x as f32, y as f32));
+                    draw_world(&sky, Style::Classic, Generator::ramon(42), middle, stand)
+                        .save(&folder.join(format!("{place}-{name}.ppm")));
+                }
+                let started = std::time::Instant::now();
+                let (trees, bushes) = (
+                    grand::sheet_in(sky.foliage()),
+                    shrubs::sheet_in(sky.foliage()),
+                );
+                println!("листва {name}: {:?}", started.elapsed());
+                let dress = Dress::new(sky.lying(), 0.0, 0.0).with_foliage(sky.foliage());
+                for (sheet, rgba, file) in [
+                    (&trees, dress.draw_grand(&trees.rgba), "trees"),
+                    (&bushes, dress.draw_shrubs(&bushes.rgba), "bushes"),
+                ] {
+                    let mut out =
+                        format!("P6\n{} {}\n255\n", sheet.width, sheet.height).into_bytes();
+                    for dot in rgba.chunks_exact(4) {
+                        out.extend(if dot[3] == 0 {
+                            [109, 144, 88]
+                        } else {
+                            [dot[0], dot[1], dot[2]]
+                        });
+                    }
+                    std::fs::write(folder.join(format!("{file}-{name}.ppm")), out).unwrap();
+                }
+            });
+        }
+    });
 }
 
 fn fell_and_wait(nature: &mut Nature, player: &mut Player, place: Place, frames: usize) {

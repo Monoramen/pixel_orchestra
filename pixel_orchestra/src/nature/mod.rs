@@ -8,6 +8,7 @@ mod branches;
 mod brooks;
 mod chop;
 mod draw;
+mod leaf_fall;
 mod leaves;
 mod marks;
 mod shape;
@@ -20,7 +21,10 @@ use bevy::prelude::*;
 use bevy_seedling::prelude::{Audio, AudioTime};
 
 use crate::{
-    art::plants::{Plant, Wood},
+    art::{
+        foliage::Foliage,
+        plants::{Plant, Wood},
+    },
     controls::Bindings,
     items::{ActionButton, Touched},
     player::{MovePlayer, Player},
@@ -36,9 +40,10 @@ use crate::{
 use branches::Branches;
 use brooks::Brooks;
 use chop::Fall;
-use leaves::{Bed, Leaves, Walker};
+use leaves::{Bed, Leaf, Leaves, Walker};
 use marks::Marks;
 
+pub(crate) use draw::paint_high;
 #[cfg(test)]
 pub(crate) use draw::{paint_front, paint_ground};
 
@@ -160,6 +165,7 @@ pub struct Nature {
     /// Ветер погоды и сколько снега лежит, от 0 до 1.
     wind: Vec2,
     snow: f32,
+    foliage: Foliage,
     /// Что герой рубит: удар придётся сюда.
     aimed: Option<(IVec2, (Plant, Wood))>,
     /// Сколько раз ударили по дереву или кусту, который ещё стоит.
@@ -195,6 +201,25 @@ impl Nature {
     pub fn set_weather(&mut self, wind: Vec2, snow: f32) {
         self.wind = wind;
         self.snow = snow;
+    }
+
+    pub fn set_foliage(&mut self, foliage: Foliage) {
+        self.foliage = foliage;
+    }
+
+    /// Сколько листьев листопада летит: у крон и ниже.
+    #[cfg(test)]
+    pub fn falling_leaves(&self) -> (usize, usize) {
+        let count = |is_high| {
+            let leaves = self.leaves.iter().filter(|leaf| leaf.is_falling());
+            leaves.filter(|leaf| leaf.is_high() == is_high).count()
+        };
+        (count(true), count(false))
+    }
+
+    /// Летит ли что-нибудь у самых крон.
+    pub fn has_high(&self) -> bool {
+        self.leaves.iter().any(Leaf::is_high)
     }
 
     /// Упала капля дождя. Возвращает, попала ли она в воду.
@@ -275,6 +300,7 @@ impl Nature {
             self.step(foot, player, place);
         }
         self.touch_stones(player.ground(), place);
+        self.shed_leaves(seconds, player.ground(), place);
         self.move_leaves(seconds, player, place);
 
         let mut marks = std::mem::take(&mut self.marks);
@@ -339,6 +365,10 @@ impl Nature {
             self.marks
                 .spray(foot, back, 30.0, 2, &['w', 'a'], &mut self.dice);
             self.hear(Foley::Snow, tile, QUIET);
+            return;
+        }
+        if self.kick_litter(foot, velocity, place) {
+            self.hear(Foley::Leaves, tile, QUIET);
             return;
         }
         match cell.ground {

@@ -75,6 +75,7 @@ fn main() -> AppExit {
             seed: number.unwrap_or(1),
             all_found: false,
             rhodes: false,
+            season: None,
             weather: std::env::args()
                 .find_map(|word| Weather::from_word(&word))
                 .or(Some(Weather::Clouds)),

@@ -91,6 +91,7 @@ fn paint_ground_on(nature: &Nature, place: Place, hero: f32, mut canvas: Canvas)
         paint_pit(nature, tile, &mut canvas);
         paint_brook(nature, place, tile, &mut canvas);
     }
+    paint_litter(nature, place, &mut canvas);
     for print in &nature.marks.prints {
         if canvas.can_see(print.at.as_vec2(), PRINT_REACH as f32) {
             paint_print(print, &mut canvas);
@@ -146,7 +147,7 @@ pub fn has_front(nature: &Nature, hero: f32) -> bool {
     let mut leaves = nature.leaves.iter();
     let mut branches = nature.branches.iter();
     let mut drops = nature.marks.drops.iter();
-    leaves.any(|leaf| is_front(leaf.place.y, leaf.place.z))
+    leaves.any(|leaf| !leaf.is_high() && is_front(leaf.place.y, leaf.place.z))
         || branches.any(|branch| is_front(branch.middle().y, branch.top()))
         || drops.any(|drop| is_front(drop.place.y, drop.place.z))
 }
@@ -157,6 +158,29 @@ pub fn paint_front(nature: &Nature, center: IVec2, hero: f32, rgba: &mut [u8]) {
         let mut canvas = Canvas::new(band, center, first);
         paint_flying(nature, &mut canvas, |bottom| bottom < hero);
     });
+}
+
+/// Листья у самых крон. Они ложатся поверх того, что уже есть на картинке размером с холст.
+pub fn paint_high(nature: &Nature, center: IVec2, rgba: &mut [u8]) {
+    let (corner, size) = band_area(center, 0, rgba);
+    let mut canvas = Canvas { rgba, corner, size };
+    for leaf in nature.leaves.iter().filter(|leaf| leaf.is_high()) {
+        paint_leaf(leaf, &mut canvas);
+    }
+}
+
+/// Опавшая листва под деревьями.
+fn paint_litter(nature: &Nature, place: Place, canvas: &mut Canvas) {
+    for patch in place.lands.0.values().flat_map(|land| &land.litter) {
+        if !canvas.can_see(patch.center, patch.reach) {
+            continue;
+        }
+        for leaf in patch.lying(nature.foliage, nature.snow) {
+            for (x, y) in leaf_shape(leaf.turn.into()) {
+                canvas.put(leaf.at + IVec2::new(*x, *y), leaf.color);
+            }
+        }
+    }
 }
 
 /// Лежащие листья всегда под ногами, их рисует только нижний слой.
@@ -172,7 +196,7 @@ fn paint_flying(nature: &Nature, canvas: &mut Canvas, fits: impl Fn(f32) -> bool
             fits(bottom)
         }
     };
-    for leaf in nature.leaves.iter() {
+    for leaf in nature.leaves.iter().filter(|leaf| !leaf.is_high()) {
         if fits(leaf.place.y, leaf.place.z) {
             paint_leaf(leaf, canvas);
         }
@@ -235,18 +259,21 @@ fn paint_branch(branch: &Branch, canvas: &mut Canvas) {
 
 /// Лист из двух-трёх точек: по повороту он виден плашмя, наискось или ребром.
 fn paint_leaf(leaf: &Leaf, canvas: &mut Canvas) {
-    if leaf.place.z > 2.0 {
+    if leaf.place.z > 2.0 && !leaf.is_high() {
         canvas.shade(pixel(leaf.place.xy()), 'z', 70);
     }
     let at = pixel(leaf.place.xy() + Vec2::Y * leaf.place.z);
-    let shape: &[(i32, i32)] = match (leaf.turn * 2.0) as i32 % 4 {
+    for (x, y) in leaf_shape((leaf.turn * 2.0) as i32) {
+        canvas.dot(at + IVec2::new(*x, *y), leaf.color);
+    }
+}
+
+fn leaf_shape(turn: i32) -> &'static [(i32, i32)] {
+    match turn % 4 {
         0 => &[(0, 0), (1, 0), (2, 0)],
         1 => &[(0, 0), (1, 0), (1, 1), (2, 1)],
         2 => &[(0, 0), (0, 1)],
         _ => &[(0, 1), (1, 1), (1, 0), (2, 0)],
-    };
-    for (x, y) in shape {
-        canvas.dot(at + IVec2::new(*x, *y), leaf.color);
     }
 }
 

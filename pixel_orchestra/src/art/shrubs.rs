@@ -4,6 +4,7 @@
 use bevy::math::{IVec2, Vec2};
 
 use super::{
+    foliage::{Crown, Foliage, Shed, speck},
     grand::OAK,
     pixels::{PixelSheet, Symbols, build_sheet},
     plants::{Frame, LIGHT, Plant, step},
@@ -34,6 +35,13 @@ pub enum Shrub {
 
 const MIDDLE: f32 = SHRUB_SIZE as f32 / 2.0;
 const FLOOR: f32 = SHRUB_SIZE as f32 - 4.0;
+
+/// Осенью кусты желтеют, рыжеют и краснеют, каждый по-своему.
+const YELLOW: [char; 6] = ['[', ']', '{', '}', '}', '|'];
+const RUST: [char; 6] = ['B', '[', 'ю', '%', 'я', '&'];
+const CRIMSON: [char; 6] = ['B', 'Z', 'ю', 'ю', '%', 'я'];
+/// На какую долю времени года позже берёзы желтеют кусты.
+const LATE: f32 = 0.08;
 
 /// Пучков листвы в кусте.
 const TUFTS: i32 = 44;
@@ -66,12 +74,47 @@ impl Shrub {
     }
 }
 
+/// Чем и когда опадает куст.
+pub fn shed(plant: Plant) -> Option<Shed> {
+    let colors: &[char] = match Shrub::of(plant)? {
+        Shrub::Broad => &RUST,
+        Shrub::Snowball => &CRIMSON,
+        _ => &YELLOW,
+    };
+    Some(Shed { late: LATE, colors })
+}
+
+/// Стоит ли сейчас куст из этой колонки голым.
+pub fn is_bare(column: usize, foliage: Foliage) -> bool {
+    column <= Shrub::Snowball.index() && foliage.leaves(LATE).fallen > 0.5
+}
+
+/// Кусты и цветы летом.
 pub fn sheet() -> PixelSheet {
+    sheet_in(Foliage::default())
+}
+
+pub fn sheet_in(foliage: Foliage) -> PixelSheet {
+    let crown = |autumn| Crown {
+        summer: &OAK,
+        autumn,
+        leaves: foliage.leaves(LATE),
+    };
     let frames: [Symbols; SHRUB_COLUMNS] = [
-        bush(31, Vec2::new(13.0, 11.0), None),
-        bush(32, Vec2::new(16.0, 11.5), None),
-        bush(33, Vec2::new(14.5, 12.0), Some(['%', '&', 'S'])),
-        bush(34, Vec2::new(14.0, 12.5), Some(['l', 'w', 'w'])),
+        bush(31, Vec2::new(13.0, 11.0), None, &crown(&YELLOW)),
+        bush(32, Vec2::new(16.0, 11.5), None, &crown(&RUST)),
+        bush(
+            33,
+            Vec2::new(14.5, 12.0),
+            Some(['%', '&', 'S']),
+            &crown(&YELLOW),
+        ),
+        bush(
+            34,
+            Vec2::new(14.0, 12.5),
+            Some(['l', 'w', 'w']),
+            &crown(&CRIMSON),
+        ),
         flowers(41, ['a', 'w', 'Y']),
         flowers(42, ['P', 'p', 's']),
         flowers(43, ['&', 'Y', 's']),
@@ -83,10 +126,23 @@ pub fn sheet() -> PixelSheet {
 }
 
 /// Круглый куст: шар листвы, приплюснутый снизу. `bloom` — тень, лепесток и блик цветов.
-fn bush(seed: u32, size: Vec2, bloom: Option<[char; 3]>) -> Symbols {
+/// Кто летом цвёл, осенью стоит в красных ягодах.
+fn bush(seed: u32, size: Vec2, bloom: Option<[char; 3]>, crown: &Crown) -> Symbols {
     let mut frame = Frame::sized(SHRUB_SIZE);
     let center = Vec2::new(MIDDLE, FLOOR - size.y);
-    frame.ellipse(center, size * 0.92, |_| OAK[0]);
+    let mut twigs = Frame::sized(SHRUB_SIZE);
+    if crown.is_thin() {
+        // Прутья расходятся от корня веером и не выходят за летнюю крону.
+        for index in 0..7 {
+            let across = (index - 3) as f32 / 3.0;
+            let luck = chance(seed, 117, IVec2::new(index, 0));
+            let up = (1.0 - across * across * 0.8).sqrt() * (0.75 + 0.2 * luck);
+            let from = Vec2::new(MIDDLE + across * 2.0, FLOOR - 1.0);
+            let to = center + Vec2::new(across * 0.86, 0.5 - up * 1.4) * size;
+            twigs.spray(seed * 9 + index as u32, (from, to), 2, ['b', 'B']);
+        }
+    }
+    frame.depth(seed, center, size * 0.92, crown);
     let mut tufts: Vec<_> = (0..TUFTS)
         .map(|index| {
             let part = Vec2::from_angle(index as f32 * 2.4) * (index as f32 / TUFTS as f32).sqrt();
@@ -97,7 +153,7 @@ fn bush(seed: u32, size: Vec2, bloom: Option<[char; 3]>) -> Symbols {
     tufts.sort_by(|(a, _), (b, _)| a.y.total_cmp(&b.y));
     for (part, luck) in tufts {
         let bright = 2.1 + 1.1 * part.dot(LIGHT) + 0.9 * luck - 0.45;
-        frame.tuft(seed, center + part * size * 0.84, 3.4 + luck, bright);
+        frame.tuft(seed, center + part * size * 0.84, 3.4 + luck, bright, crown);
     }
     if let Some(bloom) = bloom {
         for index in 0..26 {
@@ -105,26 +161,35 @@ fn bush(seed: u32, size: Vec2, bloom: Option<[char; 3]>) -> Symbols {
             let part = Vec2::from_angle(index as f32 * 2.4) * (index as f32 / 26.0).sqrt() * 0.86;
             let shift = chance(seed, 87, IVec2::new(index, 0)) * 2.0 - 1.0;
             let at = (center + part * size + shift).floor().as_ivec2();
-            if part.dot(LIGHT) > -0.62 {
+            let luck = chance(seed, 118, IVec2::new(index, 0));
+            if luck < crown.leaves.berries && index % 2 == 0 {
+                frame.put(at.x, at.y, 'r');
+                frame.put(at.x + 1, at.y, 'r');
+                frame.put(at.x, at.y + 1, 'R');
+                frame.put(at.x + 1, at.y + 1, 'R');
+            }
+            if part.dot(LIGHT) > -0.62 && crown.leaves.blooms(luck) {
                 frame.blossom(at, bloom, index % 3 != 0);
             }
         }
     }
-    frame.outlined('z')
+    frame.finished(seed, Frame::sized(SHRUB_SIZE), &twigs, crown)
 }
 
 impl Frame {
     /// Пучок листвы: сверху слева светлый, снизу тёмный, край неровный.
-    fn tuft(&mut self, seed: u32, center: Vec2, radius: f32, bright: f32) {
+    fn tuft(&mut self, seed: u32, center: Vec2, radius: f32, bright: f32, crown: &Crown) {
         let corner = (center - radius).floor().as_ivec2();
         let side = (radius * 2.0).ceil() as i32 + 1;
         for index in 0..side * side {
             let at = corner + IVec2::new(index % side, index / side);
             let part = (at.as_vec2() + 0.5 - center) / Vec2::new(radius, radius * 0.85);
             let luck = chance(seed, 85, at);
-            if part.length() < 0.8 + 0.3 * luck {
-                let tone = bright + 1.5 * part.dot(LIGHT) + 0.9 * luck - 0.45;
-                self.put(at.x, at.y, step(&OAK, tone));
+            if part.length() < 0.8 + 0.3 * luck
+                && let Some((ramp, light)) = crown.leaf(speck(seed, at))
+            {
+                let tone = light + bright + 1.5 * part.dot(LIGHT) + 0.9 * luck - 0.45;
+                self.put(at.x, at.y, step(ramp, tone));
             }
         }
     }
@@ -159,7 +224,13 @@ fn flowers(seed: u32, bloom: [char; 3]) -> Symbols {
     {
         let luck = random(88, index as i32);
         let at = base + Vec2::new(x as f32, -up as f32);
-        frame.tuft(seed, at, 3.2 + luck * 0.8, 1.7 + luck - x as f32 / 9.0);
+        frame.tuft(
+            seed,
+            at,
+            3.2 + luck * 0.8,
+            1.7 + luck - x as f32 / 9.0,
+            &Crown::evergreen(&OAK),
+        );
     }
     for (index, (x, up)) in [
         (-4, 6),

@@ -9,7 +9,7 @@ use pixel_orchestra::{
     art::{skin::Skin, style::Style},
     camera::{MIN_WINDOW_SIZE, WINDOW_SIZE},
     save,
-    weather::Weather,
+    weather::{Season, Weather},
 };
 
 fn main() -> AppExit {
@@ -42,6 +42,8 @@ fn main() -> AppExit {
         rhodes: std::env::args().any(|word| word == "rhodes"),
         // `cargo run -- 42 rain`
         weather: std::env::args().find_map(|word| Weather::from_word(&word)),
+        // `cargo run -- autumn`
+        season: std::env::args().find_map(|word| Season::from_word(&word)),
         // `cargo run -- 42 painted`
         style: std::env::args().find_map(|word| Style::from_word(&word)),
         // `cargo run -- 42 minstrel`

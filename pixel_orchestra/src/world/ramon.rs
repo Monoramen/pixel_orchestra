@@ -6,8 +6,10 @@
 //! заселены. Контуры © участники OpenStreetMap (ODbL). <https://www.openstreetmap.org/copyright>
 //! Масштаб 10,5 точки на метр: герой ростом 32 точки, в дверь и в ворота он проходит.
 mod buildings;
+pub(super) mod dress;
 mod facade;
 mod footing;
+pub mod litter;
 mod park;
 mod plan;
 mod relief;
@@ -17,7 +19,7 @@ use std::{collections::HashMap, sync::LazyLock};
 
 use super::{
     CHUNK_SIZE, Cell, Chunk, Ground, Object, TILE_SIZE, depth,
-    iso::{STRIP, shaded, to_screen},
+    iso::{STRIP, Up, shaded, to_screen},
     noise::{chance, hash},
     tile_at,
     view::{FADED, fade},
@@ -76,6 +78,9 @@ pub(super) struct Picture {
     site: Site,
     corner: IVec2,
     sheet: PixelSheet,
+    /// Куда ложится снег, точка в точку с картинкой.
+    ups: Vec<Up>,
+    leaves: Option<dress::Leaves>,
     /// Глубина всей картинки, если она не зависит от столбца: у кусков перил из `stairs`.
     floor: Option<f32>,
 }
@@ -103,6 +108,8 @@ static PICTURES: LazyLock<Vec<Picture>> = LazyLock::new(|| {
         },
         corner: piece.corner,
         sheet: piece.sheet.clone(),
+        ups: piece.ups.clone(),
+        leaves: None,
         floor: Some(piece.floor),
     });
     let sites = SITES.iter().copied().map(Site::picture);
@@ -376,11 +383,13 @@ impl Site {
             0 => model,
             turn => model.turned(self.size.as_vec2() / 2.0, turn),
         };
-        let (sheet, low) = model.draw();
+        let drawn = model.draw_deep();
         Picture {
-            corner: self.corner().as_ivec2() + low,
+            corner: self.corner().as_ivec2() + drawn.low,
             site: self,
-            sheet,
+            leaves: dress::Leaves::new(self.building, &drawn),
+            sheet: drawn.sheet,
+            ups: drawn.ups,
             floor: None,
         }
     }
@@ -442,9 +451,10 @@ impl Picture {
         self.floor.unwrap_or_else(|| self.site.floor(x))
     }
 
+    /// Картинка целиком для кадра без окна.
     #[cfg(test)]
-    pub fn sheet(&self) -> &PixelSheet {
-        &self.sheet
+    pub fn whole(&self, look: dress::Look) -> PixelSheet {
+        self.dressed(self.rect(), look)
     }
 
     /// Закрывает ли здание большую часть героя.
@@ -1413,7 +1423,7 @@ mod tests {
             Palace, ClockTower, GateTower, GateArch, Wing, Suite, Workshop, Utility, Services,
             Fountain, WaterTower,
         ] {
-            let sheet = find(building).sheet();
+            let sheet = &find(building).sheet;
             let size = format!("{} {}", sheet.width, sheet.height);
             let mut file = format!("P6 {size} 255\n").into_bytes();
             for dot in sheet.rgba.chunks(4) {

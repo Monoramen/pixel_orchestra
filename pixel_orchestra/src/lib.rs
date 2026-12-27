@@ -39,6 +39,8 @@ pub struct GamePlugin {
     pub rhodes: bool,
     /// Погода, которая не меняется. Без неё погода меняется сама.
     pub weather: Option<weather::Weather>,
+    /// С какого времени года начать. Без него — с лета.
+    pub season: Option<weather::Season>,
     /// Каким рисунком начать. Без него — как в прошлый раз. На ходу его меняют `V` и кнопка на паузе.
     pub style: Option<art::style::Style>,
     /// Кем начать. Без него — как в прошлый раз. На ходу героя меняют `C` и кнопки на паузе и в настройках.
@@ -95,6 +97,7 @@ impl Plugin for GamePlugin {
                 weather::WeatherPlugin {
                     seed: self.seed,
                     fixed: self.weather.or(calm),
+                    season: self.season,
                 },
             ),
             (player::PlayerPlugin, minstrel::MinstrelPlugin),

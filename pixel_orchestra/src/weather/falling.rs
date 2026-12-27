@@ -5,7 +5,15 @@
 
 use bevy::math::{IVec2, Vec2, Vec3, Vec3Swizzles};
 
-use crate::{art::palette, camera::VIEW_SIZE, nature::Dice, world::Biome};
+use crate::{
+    art::{
+        foliage::{Foliage, Leaves},
+        palette,
+    },
+    camera::VIEW_SIZE,
+    nature::Dice,
+    world::Biome,
+};
 
 use super::sky::Air;
 
@@ -68,9 +76,15 @@ pub struct Falling {
     /// Доли ещё не появившихся частиц: дождь, снег, листья, песок, завитки.
     owed: [f32; 5],
     dice: Dice,
+    /// Что с листвой вокруг: зимой ветру нечего нести.
+    leaves: Leaves,
 }
 
 impl Falling {
+    pub fn set_foliage(&mut self, foliage: Foliage) {
+        self.leaves = foliage.leaves(0.1);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.pieces.is_empty()
     }
@@ -152,7 +166,7 @@ impl Falling {
         let rates = [
             DROPS * SQUARES * air.rain,
             FLAKES * SQUARES * air.snow,
-            leaves * STRETCHES * gale,
+            leaves * STRETCHES * gale * (1.0 - self.leaves.fallen),
             grains * STRETCHES * gale,
             CURLS * SQUARES * gale,
         ];
@@ -181,7 +195,11 @@ impl Falling {
                         );
                     }
                     2 => {
-                        let color = self.dice.pick(&['%', '&', '%', 'Z', 'W', 'X']);
+                        let color = self.dice.pick(if self.leaves.turned > 0.5 {
+                            &['%', '&', '{', ']', '}', '|']
+                        } else {
+                            &['%', '&', '%', 'Z', 'W', 'X']
+                        });
                         let velocity = Vec3::new(70.0 + 40.0 * height, -10.0, 0.0);
                         let place = upwind.extend(8.0 + 30.0 * height);
                         self.push(Kind::Leaf(color), place, velocity);

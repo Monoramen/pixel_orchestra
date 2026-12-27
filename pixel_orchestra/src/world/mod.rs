@@ -27,6 +27,7 @@ pub use map::{
     CHUNK_SIZE, Cell, Chunk, Ground, ItemSpot, Object, TILE_SIZE, WorldMap, chunk_of, tile_at,
 };
 pub(crate) use ramon::along_ground;
+use ramon::litter::Patch;
 
 #[cfg(test)]
 pub use {generator::around_start, map::reachable};
@@ -67,6 +68,8 @@ pub struct Land {
     pub wood: HashMap<IVec2, Plant>,
     /// Во сколько раз деревья здесь выше обычных.
     pub tree_scale: f32,
+    /// Опавшая листва. Она бывает только в усадьбе.
+    pub litter: Vec<Patch>,
 }
 
 impl Land {
@@ -75,8 +78,14 @@ impl Land {
         let can_chop = |(tile, plant): &&(IVec2, Plant)| {
             plant.wood().is_some() && area.ground(*tile) != Ground::Rock
         };
+        let wood: HashMap<_, _> = plants.iter().filter(can_chop).copied().collect();
         Self {
-            wood: plants.iter().filter(can_chop).copied().collect(),
+            litter: if area.is_ramon {
+                ramon::litter::patches(coord, wood.iter())
+            } else {
+                Vec::new()
+            },
+            wood,
             terrain: Terrain::new(coord, |tile| area.ground(tile)),
             // В усадьбе ручьёв нет.
             valley: (!area.is_ramon)
@@ -124,6 +133,7 @@ impl Lands {
             terrain: Terrain::new(coord, ground),
             valley: None,
             tree_scale: 1.0,
+            litter: Vec::new(),
             wood: wood(coord, chunk),
         };
         Self(
@@ -184,7 +194,8 @@ impl Plugin for WorldGenPlugin {
                     (view::repaint_ground, stream_chunks.in_set(StreamChunks)).chain(),
                     notice_biome,
                     view::fade_trees,
-                    ramon::fade_buildings.run_if(resource_exists::<Ramon>),
+                    (ramon::fade_buildings, ramon::dress::dress_buildings)
+                        .run_if(resource_exists::<Ramon>),
                     view::animate_water,
                     (
                         view::shake_bushes.after(PlaySong),

@@ -2,8 +2,11 @@
 
 use bevy::{math::Vec2, prelude::Resource};
 
-use super::clouds::Shade;
-use crate::world::{Biome, noise};
+use super::{clouds::Shade, season::Year};
+use crate::{
+    art::foliage::Foliage,
+    world::{Biome, noise},
+};
 
 /// Сколько секунд держится погода: от и до.
 const SHORTEST: f32 = 50.0;
@@ -18,6 +21,8 @@ const SNOW_LIES: f32 = 40.0;
 const SNOW_MELTS: f32 = 90.0;
 const RAIN_MELTS: f32 = 15.0;
 const SUN_MELTS: f32 = 45.0;
+/// На морозе снег почти не тает.
+const FROST_KEEPS: f32 = 0.1;
 /// Куда дует ветер: вправо и немного к зрителю.
 const WAY: Vec2 = Vec2::new(0.98, -0.2);
 /// Скорость теней от облаков в тихую погоду и прибавка от сильного ветра, пикселей в секунду.
@@ -101,6 +106,8 @@ pub struct Sky {
     left: f32,
     /// Погоду выбрали при запуске, сама она не меняется.
     fixed: bool,
+    /// Без года всегда лето, а снег идёт и летом: так в мире с лесом и пляжем.
+    year: Option<Year>,
     air: Air,
     /// Сколько снега лежит на земле, от 0 до 1.
     lying: f32,
@@ -118,11 +125,34 @@ impl Sky {
             changes: 0,
             left: FIRST,
             fixed: fixed.is_some(),
+            year: None,
             air: Weather::Sun.air(),
             lying: 0.0,
             drift: Vec2::ZERO,
             time: 0.0,
         }
+    }
+
+    pub fn with_year(mut self, year: Year) -> Self {
+        self.year = Some(year);
+        self
+    }
+
+    pub fn foliage(&self) -> Foliage {
+        self.year.map(Year::foliage).unwrap_or_default()
+    }
+
+    /// Эта погода здесь и сейчас. Выбранную при запуске время года не меняет.
+    fn in_season(&self, weather: Weather, biome: Biome) -> Weather {
+        let weather = match self.year.filter(|_| !self.fixed) {
+            Some(year) => match (weather, year.is_frosty()) {
+                (Weather::Rain, true) => Weather::Snow,
+                (Weather::Snow, false) => Weather::Rain,
+                _ => weather,
+            },
+            None => weather,
+        };
+        weather.at(biome)
     }
 
     pub fn air(&self) -> Air {
@@ -155,13 +185,16 @@ impl Sky {
 
     pub fn advance(&mut self, seconds: f32, biome: Biome) {
         self.time += seconds;
+        if let Some(year) = &mut self.year {
+            year.advance(seconds);
+        }
         if !self.fixed {
             self.left -= seconds;
             if self.left <= 0.0 {
                 self.change(biome);
             }
         }
-        let goal = self.weather.at(biome).air();
+        let goal = self.in_season(self.weather, biome).air();
         let air = &mut self.air;
         let falling = air.rain.max(air.snow);
         if goal.cover > air.cover || falling < LAST_DROPS {
@@ -179,13 +212,17 @@ impl Sky {
         approach(&mut air.snow, snow, seconds / 8.0);
         approach(&mut air.wind, goal.wind, seconds / 5.0);
 
+        let warmth = match self.year {
+            Some(year) if year.is_frosty() => FROST_KEEPS,
+            _ => 1.0,
+        };
         let melting = if air.snow > 0.1 {
             0.0
         } else {
             1.0 / SNOW_MELTS
         };
-        let change =
-            air.snow / SNOW_LIES - melting - air.rain / RAIN_MELTS - (1.0 - air.cover) / SUN_MELTS;
+        let change = melting + air.rain / RAIN_MELTS + (1.0 - air.cover) / SUN_MELTS;
+        let change = air.snow / SNOW_LIES - change * warmth;
         self.lying = (self.lying + change * seconds).clamp(0.0, 1.0);
 
         let speed = CLOUD_SPEED + CLOUD_RUSH * self.air.wind;
@@ -196,10 +233,10 @@ impl Sky {
     fn change(&mut self, biome: Biome) {
         self.changes += 1;
         let at = (self.changes, 0).into();
-        let now = self.weather.at(biome);
+        let now = self.in_season(self.weather, biome);
         let others = Weather::ALL
             .into_iter()
-            .filter(|next| next.at(biome) != now);
+            .filter(|next| self.in_season(*next, biome) != now);
         let total: f32 = others.clone().map(Weather::weight).sum();
         let mut dice = noise::chance(self.seed, 93, at) * total;
         self.weather = others
