@@ -19,15 +19,15 @@ const fn source(id: &'static str, icon: Icon, home: Biome) -> Source {
 /// По дорожкам, в порядке `Track::ALL`: сначала лесной, потом пляжный.
 pub const SOURCES: [Source; 12] = [
     source("kick", Icon::Kick, Biome::Forest),
-    source("tom", Icon::Tom, Biome::Beach),
-    source("woodblock", Icon::Woodblock, Biome::Forest),
+    source("crash", Icon::Crash, Biome::Beach),
+    source("cowbell", Icon::Cowbell, Biome::Forest),
     source("snare", Icon::Snare, Biome::Beach),
     source("hat", Icon::Hat, Biome::Forest),
-    source("maracas", Icon::Maracas, Biome::Beach),
+    source("ride", Icon::Ride, Biome::Beach),
     source("bass", Icon::Bass, Biome::Forest),
     source("bass_synth", Icon::BassSynth, Biome::Beach),
     source("synth", Icon::Synth, Biome::Forest),
-    source("keytar", Icon::Keytar, Biome::Beach),
+    source("electric_guitar", Icon::Guitar, Biome::Beach),
     source("lantern", Icon::Lantern, Biome::Forest),
     source("sea_lantern", Icon::Lantern, Biome::Beach),
 ];

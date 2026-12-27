@@ -1,14 +1,15 @@
-//! Где можно ступить у грота и лестниц. Без ECS.
+//! Где можно ступить у грота, лестниц, моста и водонапорной башни. Без ECS.
 //!
 //! Марш, который уходит от зрителя, на экране уже клетки: по клеткам на нём не разойтись с перилами.
 //! Поэтому здесь преграды считаются по точкам экрана и совпадают с тем, что нарисовано.
+//! У башни грани косые: по клеткам герой не дошёл бы до её двери.
 
 use std::{collections::HashMap, sync::LazyLock};
 
 use bevy::math::{IVec2, Vec2};
 
 use super::{
-    PLANTED, SITES_NEAR,
+    Building, PLANTED, SITES_NEAR, TOWER, bridge,
     relief::{self, Seen},
     stairs,
 };
@@ -24,7 +25,8 @@ const STEP: f32 = 6.0;
 
 static DOTS: LazyLock<HashMap<IVec2, Dots>> = LazyLock::new(|| {
     let mut all = HashMap::new();
-    for area in stairs::areas() {
+    let around = |low: Vec2, high: Vec2| (low - AROUND, high + AROUND);
+    let stairs = stairs::areas().map(|area| {
         let corners = [
             area.low,
             area.high,
@@ -32,8 +34,15 @@ static DOTS: LazyLock<HashMap<IVec2, Dots>> = LazyLock::new(|| {
             Vec2::new(area.high.x, area.low.y),
         ]
         .map(to_screen);
-        let low = corners.into_iter().fold(Vec2::MAX, Vec2::min) + Vec2::Y * area.bottom - AROUND;
-        let high = corners.into_iter().fold(Vec2::MIN, Vec2::max) + Vec2::Y * area.top + AROUND;
+        let low = corners.into_iter().fold(Vec2::MAX, Vec2::min) + Vec2::Y * area.bottom;
+        let high = corners.into_iter().fold(Vec2::MIN, Vec2::max) + Vec2::Y * area.top;
+        around(low, high)
+    });
+    let bridge = bridge::on_screen();
+    let tower = relief::on_screen(TOWER.as_vec2());
+    let half = Vec2::new(1.0, 0.5) * Building::WaterTower.size().as_vec2();
+    let tower = around(tower - half, tower + half);
+    for (low, high) in stairs.chain([around(bridge.min, bridge.max), tower]) {
         let low = (low / TILE_SIZE).floor().as_ivec2();
         let high = (high / TILE_SIZE).ceil().as_ivec2();
         for y in low.y..high.y {
@@ -51,7 +60,13 @@ static DOTS: LazyLock<HashMap<IVec2, Dots>> = LazyLock::new(|| {
     all
 });
 
-/// Точки одного тайла, если лестница рядом.
+/// Рядом ли водонапорная башня.
+fn is_by_tower(plan: Vec2) -> bool {
+    let half = Building::WaterTower.size().x as f32 / 2.0;
+    (plan - TOWER.as_vec2()).abs().max_element() < half + AROUND
+}
+
+/// Точки одного тайла, если лестница, мост или башня рядом.
 fn look(tile: IVec2) -> Option<Dots> {
     // На точку больше справа и сверху: высота сверяется с соседями.
     const ROW: i32 = SIDE + 1;
@@ -61,7 +76,11 @@ fn look(tile: IVec2) -> Option<Dots> {
             relief::seen(dot.as_vec2() + 0.5)
         })
         .collect();
-    if !seen.iter().any(|seen| stairs::is_near(seen.plan, AROUND)) {
+    if !seen.iter().any(|seen| {
+        stairs::is_near(seen.plan, AROUND)
+            || bridge::is_near(seen.plan, AROUND)
+            || is_by_tower(seen.plan)
+    }) {
         return None;
     }
     let mut dots = Dots::default();
@@ -86,6 +105,7 @@ fn is_blocked(seen: &Seen) -> bool {
     seen.wall.is_some_and(|wall| wall.up + wall.down > STEP)
         || sites.any(|site| site.stops(plan, GAP as f32))
         || stairs::is_taken(plan, GAP)
+        || bridge::is_taken(plan, GAP as f32)
 }
 
 pub fn dots(tile: IVec2) -> Option<&'static Dots> {

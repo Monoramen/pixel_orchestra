@@ -1,12 +1,16 @@
 //! Дорожка: ручки, LFO, голоса, громкость и панорама.
 
+mod cabinet;
+mod guitar_fx;
+
+use cabinet::Cabinet;
 use std::array::from_fn;
 use std::f32::consts::FRAC_PI_4;
 
 use crate::dsp::drive::saturate_at;
 use crate::dsp::smooth::Smooth;
 use crate::lfo::{Destination, Lfo, LfoSettings, choose};
-use crate::machine::VOICES;
+use crate::machine::{VOICES, string_of};
 use crate::params::level_gain;
 use crate::voice::Voice;
 use crate::{BASE_KEY, CONTROL_INTERVAL, MachineKind, ParamId, TrackKit};
@@ -16,6 +20,8 @@ pub(crate) type Units = [f32; ParamId::COUNT];
 
 /// Потолок суммы голосов: аккорд плавно сжимается, а не хрипит.
 const HEADROOM: f32 = 2.0;
+/// Ноты, взятые за это время, — один аккорд: они ложатся на разные струны.
+const ONE_STRUM: f32 = 0.09;
 /// Полутонов при полной глубине LFO.
 const LFO_PITCH: f32 = 12.0;
 /// Первая ручка каждого LFO.
@@ -47,6 +53,8 @@ pub(crate) struct Track {
     seed: u32,
     kind: MachineKind,
     voices: [Voice; VOICES],
+    cabinet: Cabinet,
+    fx: guitar_fx::GuitarFx,
     lfos: [Lfo; 2],
     /// Положения ручек от 0 до 1.
     params: [f32; ParamId::COUNT],
@@ -72,6 +80,8 @@ impl Track {
             seed,
             kind: kit.machine,
             voices: voices(kit.machine, sample_rate, seed),
+            cabinet: Cabinet::new(sample_rate),
+            fx: guitar_fx::GuitarFx::new(sample_rate),
             lfos: [Lfo::new(seed), Lfo::new(!seed)],
             params: kit.params,
             locks: [None; ParamId::COUNT],
@@ -105,9 +115,18 @@ impl Track {
 
     fn set_kind(&mut self, kind: MachineKind) {
         if self.kind != kind {
+            if self.kind == MachineKind::Guitar {
+                self.cabinet.reset();
+                self.fx.reset();
+            }
             self.kind = kind;
             self.voices = voices(kind, self.sample_rate, self.seed);
         }
+    }
+
+    pub fn set_guitar_fx(&mut self, chorus: f32, reverb: f32) {
+        self.fx.set(chorus, reverb);
+        self.changed = true;
     }
 
     pub fn active_voices(&self) -> usize {
@@ -116,7 +135,7 @@ impl Track {
 
     /// `crowded` — во всём движке звучит слишком много: новый голос занимать нельзя.
     pub fn note_on(&mut self, key: u8, velocity: f32, crowded: bool) {
-        if self.active_voices() == 0 {
+        if self.active_voices() == 0 && self.cabinet.is_silent() && self.fx.is_silent() {
             self.left.reset();
             self.right.reset();
         }
@@ -126,11 +145,35 @@ impl Track {
         self.locks = [None; ParamId::COUNT];
         self.lfos.iter_mut().for_each(Lfo::note);
 
-        let index = self.free_voice(key, crowded);
+        let (string, taken) = self.free_string(key);
+        let index = taken.unwrap_or_else(|| self.free_voice(key, crowded));
         let voice = &mut self.voices[index];
+        voice.string = string;
         voice.started = self.notes;
         voice.start(key, f32::from(from), velocity);
         self.changed = true;
+    }
+
+    /// На какой струне гитары взять ноту и голос, который на ней ещё звенит: одна струна — одна нота.
+    /// Если эту струну только что ударили в том же аккорде, нота берётся на соседней, толще.
+    fn free_string(&self, key: u8) -> (Option<usize>, Option<usize>) {
+        if self.kind != MachineKind::Guitar {
+            return (None, None);
+        }
+        let voices = &self.voices;
+        if let Some(same) = voices.iter().position(|voice| voice.plays(key)) {
+            return (voices[same].string, Some(same));
+        }
+        for string in (0..=string_of(f32::from(key))).rev() {
+            let ringing = voices
+                .iter()
+                .position(|voice| voice.is_active() && voice.string == Some(string));
+            match ringing {
+                Some(voice) if voices[voice].age < ONE_STRUM => {}
+                _ => return (Some(string), ringing),
+            }
+        }
+        (None, None)
     }
 
     /// Тот же звук повторяет свой голос, иначе берётся молчащий, потом отпущенный, потом старый.
@@ -238,6 +281,9 @@ impl Track {
             voice.update(&units, semitones, passed as f32);
         }
         let gain = level_gain(moved[ParamId::Level.index()]);
+        if self.kind == MachineKind::Guitar {
+            self.fx.update(units[ParamId::Knob6.index()]);
+        }
         // Равная мощность: в центре оба канала тише на 3 дБ.
         let (right, left) = ((units[ParamId::Pan.index()] + 1.0) * FRAC_PI_4).sin_cos();
         self.left.set(left * gain);
@@ -254,7 +300,8 @@ impl Track {
             };
             self.update(tempo, passed);
         }
-        if self.active_voices() == 0 {
+        let silent = self.active_voices() == 0 && self.cabinet.is_silent();
+        if silent && self.fx.is_silent() {
             // У одноголосых машин шум и генераторы не останавливаются никогда.
             if self.kind.voices() == 1 {
                 left.iter().for_each(|_| self.voices[0].idle());
@@ -269,10 +316,18 @@ impl Track {
                 *sample += voice.next();
             }
         }
+        if self.kind == MachineKind::Guitar && !silent {
+            self.cabinet.process(sum);
+        }
         for ((left, right), sample) in left.iter_mut().zip(right).zip(sum) {
             let sample = saturate_at(*sample, HEADROOM);
-            *left += sample * self.left.next();
-            *right += sample * self.right.next();
+            let (l, r) = if self.kind == MachineKind::Guitar {
+                self.fx.process(sample)
+            } else {
+                (sample, sample)
+            };
+            *left += l * self.left.next();
+            *right += r * self.right.next();
         }
     }
 }

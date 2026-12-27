@@ -4,20 +4,26 @@
 
 mod canvas;
 mod choice;
+mod face;
 pub mod font;
 mod glass;
 mod letters;
 mod medallion;
 mod notes;
+mod plank;
 
 pub use canvas::Canvas;
-pub use choice::{Choice, MenuKeys, PENTATONIC, uses};
+pub use choice::{Choice, MenuKeys, PENTATONIC, confirm, uses};
+pub use face::draw_hero_face;
 pub use glass::{Group, flourish, mark, panel, ribbon, slab};
 pub use letters::{LETTER_SIZE, letter};
 pub use medallion::{Look, Medallion, play_sign, spark, wand};
 pub use notes::{
     CARD_SIZE, CellLook, NoteLook, bar, card, card_notes, card_step, cell, empty_card, flying_note,
     note_name, ramp, step_notes,
+};
+pub use plank::{
+    ICON_ROOM, Tone, big_text, big_text_centered, big_width, board, plank, point_at_plank,
 };
 
 use bevy::{math::IRect, prelude::*};

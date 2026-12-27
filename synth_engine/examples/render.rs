@@ -3,6 +3,7 @@
 //! `machines.wav` — все машины по очереди, у каждой четыре удара: обычный, тихий, короткий, долгий.
 //! `song.wav` — бит, бас, аккорды с LFO и маримба.
 //! `ambient.wav` — медленные слои, электропиано и дождь в стереозале.
+//! `guitar.wav` — электрогитара: нота от тихой к громкой, чистые аккорды, фраза с хрипом, глушение ладонью.
 //! `rhodes.wav` — электропиано: нота от тихой к громкой, потом аккорды с педалью и стереотремоло.
 
 use std::error::Error;
@@ -23,6 +24,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("machines", machines()),
         ("song", song()),
         ("rhodes", rhodes()),
+        ("guitar", guitar()),
         ("ambient", ambient_demo()),
     ] {
         let (mut left, mut right) = song.render();
@@ -231,6 +233,46 @@ fn song() -> Song {
                 0.6 + if place % 4 == 0 { 0.3 } else { 0.0 },
             );
         }
+    }
+    song
+}
+
+fn guitar() -> Song {
+    let clean = TrackKit::new(MachineKind::Guitar).with(AmpRelease, 0.15);
+    let mut kit = Kit::default();
+    // Чистая с обоими датчиками, хриплая с датчиком у порожка, та же под ладонью.
+    kit.tracks[0] = clean;
+    kit.tracks[1] = clean.with(Knob4, 0.1).with(Knob6, 0.5);
+    kit.tracks[2] = kit.tracks[1].with(Knob7, 0.6);
+    let mut song = Song {
+        kit,
+        events: Vec::new(),
+        seconds: 21.0,
+    };
+    for index in 0..5_u8 {
+        let velocity = 0.2 + 0.2 * f32::from(index);
+        song.note(0, 52, f32::from(index) * 0.8, 0.7, velocity);
+    }
+    // Ми минор, до, соль, ре — перебором струн.
+    let chords: [&[u8]; 4] = [
+        &[40, 47, 52, 55, 59, 64],
+        &[48, 52, 55, 60, 64],
+        &[43, 47, 50, 55, 59, 67],
+        &[50, 57, 62, 66],
+    ];
+    for (bar, chord) in chords.into_iter().enumerate() {
+        for (index, key) in chord.iter().enumerate() {
+            let start = 4.5 + bar as f32 * 2.0 + index as f32 * 0.018;
+            song.note(0, *key, start, 1.85, 0.8);
+        }
+    }
+    let lick = [64, 67, 69, 67, 64, 62, 64, 57, 60, 62, 64, 64];
+    for (index, key) in lick.into_iter().enumerate() {
+        song.note(1, key, 13.0 + index as f32 * 0.25, 0.23, 0.9);
+    }
+    for index in 0..12_u8 {
+        let key = [40, 40, 52, 40][usize::from(index % 4)];
+        song.note(2, key, 16.5 + f32::from(index) * 0.18, 0.16, 0.9);
     }
     song
 }

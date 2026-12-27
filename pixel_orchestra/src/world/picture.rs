@@ -1,12 +1,12 @@
 //! Кадр мира без окна и видеокарты: по нему удобно проверять графику.
-//! `cargo test save_world_pictures -- --ignored`, картинки лежат в `target/world/`.
+//! `cargo test save_ramon_pictures -- --ignored`, картинки лежат в `target/ramon/`.
 
 use std::path::Path;
 
 use bevy::prelude::*;
 
 use super::{
-    Area, Biome, CHUNK_SIZE, Edit, LOAD_RADIUS, Land, Lands, TILE_SIZE, WorldMap, chunk_of,
+    Area, Biome, CHUNK_SIZE, LOAD_RADIUS, Land, Lands, Location, TILE_SIZE, WorldMap, chunk_of,
     painted_land, tile_at, view, wildlife,
 };
 use crate::{
@@ -24,10 +24,9 @@ use crate::{
         skin::Skin,
         sources::{self, SOURCE_SIZE, View},
         style::Style,
-        tiles,
     },
     camera::VIEW_SIZE,
-    light::{self, Glow},
+    light::{self, Daytime, Glow},
     minstrel::{Minstrel, aura},
     nature::{self, Nature, Place},
     player::Player,
@@ -130,18 +129,8 @@ fn stand(nature: &mut Nature, player: &mut Player, place: Place) {
     nature.walk(player, place, Vec2::ZERO, 100);
 }
 
-fn draw(seed: u32, middle: Vec2, story: Story) -> Frame {
-    draw_under(
-        &Sky::settled(Weather::Sun),
-        Style::Classic,
-        seed,
-        middle,
-        story,
-    )
-}
-
-fn draw_under(sky: &Sky, style: Style, seed: u32, middle: Vec2, story: Story) -> Frame {
-    draw_world(sky, style, Generator::new(seed), middle, story)
+fn estate() -> Generator {
+    Generator::new(Location::Ramon, 42)
 }
 
 fn draw_world(sky: &Sky, style: Style, generator: Generator, middle: Vec2, story: Story) -> Frame {
@@ -171,9 +160,7 @@ fn draw_glade(
     for coord in &coords {
         let area = Area::around(*coord, &map, &generator);
         let plants = view::ChunkLife::new(*coord, &area, &generator).plants;
-        lands
-            .0
-            .insert(*coord, Land::new(*coord, &area, &generator, &plants));
+        lands.0.insert(*coord, Land::new(*coord, &area, &plants));
     }
     let wood = lands.0.values().flat_map(|land| land.wood.keys());
     for tile in wood {
@@ -195,13 +182,12 @@ fn draw_glade(
     let middle = player.pixel_position();
 
     // Сначала погода: круги от капель рисует природа.
-    let biome = generator.biome(tile_at(middle));
     let mut falling = Falling::default();
     falling.set_foliage(sky.foliage());
     // Щепки и ветки за это время улеглись бы, а на поляне нужны в полёте.
     let settling = if glade > 0.0 { 0 } else { 240 };
     for _ in 0..settling {
-        for drop in falling.advance(1.0 / 60.0, sky.air(), sky.wind(), biome, middle) {
+        for drop in falling.advance(1.0 / 60.0, sky.air(), sky.wind(), Biome::Forest, middle) {
             if !nature.rain_on(drop, place) {
                 falling.splash(drop);
             }
@@ -220,8 +206,7 @@ fn draw_glade(
             painted::enlarge(&layer)
         }
     };
-    let (swatches, details, mut plants) =
-        (ground::sheet(), tiles::sheet(), art::plants_sheet(style));
+    let (swatches, mut plants) = (ground::sheet(), art::plants_sheet(style));
     let dress =
         Dress::new(sky.lying(), sky.wind().length(), sky.time()).with_foliage(sky.foliage());
     plants.rgba = dress.draw(&plants.rgba, style.detail());
@@ -229,7 +214,6 @@ fn draw_glade(
     let creatures = single_frames(&art::animals_sheet(style), SPRITE_SIZE * style.detail());
     let mut lights = vec![Glow::HERO.shine(middle)];
     // Всё, что стоит на земле: низ, лист, сторона кадра, номер кадра, левый верхний угол.
-    let mut cottages = Vec::new();
     let mut standing = Vec::new();
     let mut shadows = Vec::new();
     let mut source_shadows = Vec::new();
@@ -265,37 +249,16 @@ fn draw_glade(
         println!("земля чанка: {:?}", started.elapsed());
         let top_left = (origin + IVec2::Y * CHUNK_SIZE).as_vec2() * TILE_SIZE;
         frame.sprite(&picture, picture.width / style.detail(), 0, top_left, 1.0);
-        if generator.is_ramon() {
-            let started = std::time::Instant::now();
-            let paving = dense(&super::ramon::ground(coord));
-            println!("мощение чанка: {:?}", started.elapsed());
-            frame.sprite(&paving, picture.width / style.detail(), 0, top_left, 1.0);
-        }
+        let started = std::time::Instant::now();
+        let paving = dense(&super::ramon::ground(coord));
+        println!("мощение чанка: {:?}", started.elapsed());
+        frame.sprite(&paving, picture.width / style.detail(), 0, top_left, 1.0);
         let chunk = area.chunk_at(origin);
-        for (local, cell) in chunk.cells() {
-            if cell.object == Some(super::Object::Cottage) {
-                let tile = origin + local;
-                let sheet = super::cottage::picture(super::noise::hash(area.seed, 54, tile));
-                let corner = (tile + IVec2::new(-2, 3)).as_vec2() * TILE_SIZE;
-                let sheet = match style {
-                    Style::Classic => sheet,
-                    Style::Painted => painted::enlarge(&sheet),
-                };
-                cottages.push((tile.y as f32 * TILE_SIZE, sheet, corner));
-            }
-            if let Some(detail) = view::detail_sprite(cell)
-                && style == Style::Classic
-                && !generator.is_ramon()
-            {
-                let place = (origin + local + IVec2::Y).as_vec2() * TILE_SIZE;
-                frame.sprite(&details, SPRITE_SIZE, detail.index() as usize, place, 1.0);
-            }
-        }
         let mut life = view::ChunkLife::new(coord, &area, &generator);
         life.forget(|tile| map.is_felled(tile));
         for dweller in life.animals {
             let kind = dweller.kind;
-            let mut animal = wildlife::settle(&dweller, generator.is_ramon());
+            let mut animal = wildlife::settle(&dweller, true);
             if animal.has_flowers() {
                 // Пчёлы успевают долететь до цветов.
                 let far = Vec2::splat(1e6);
@@ -305,9 +268,7 @@ fn draw_glade(
                 continue;
             }
             let middle = wildlife::middle(&animal).truncate();
-            if let Some([index, shadow]) = wildlife::beast_frames(&animal)
-                && generator.is_ramon()
-            {
+            if let Some([index, shadow]) = wildlife::beast_frames(&animal) {
                 let half = Vec2::new(-0.5, 0.5) * BEAST_SIZE as f32;
                 let below = wildlife::shadow_middle(&animal).truncate() + half;
                 flat_shadows.push((&beasts[shadow], BEAST_SIZE, 0, below));
@@ -328,31 +289,25 @@ fn draw_glade(
         }
         let half = SHRUB_SIZE as f32 / 2.0;
         let shrub_corner = |bottom: Vec2| bottom + Vec2::new(-half, 2.0 * half);
-        if generator.is_ramon() {
-            lights.extend(super::ramon::lamps(coord).map(|place| Glow::LAMP.shine(place)));
-            for (bottom, shrub) in super::ramon::flowers(coord) {
-                let corner = shrub_corner(bottom);
-                if !shrub.is_low() {
-                    flat_shadows.push((&shrubs, SHRUB_SIZE, shrub.shadow().index(), corner));
-                }
-                let floor = bottom.y + view::SHRUB_DEPTH;
-                standing.push((floor, &shrubs, SHRUB_SIZE, shrub.index(), corner));
+        lights.extend(super::ramon::lamps(coord).map(|place| Glow::LAMP.shine(place)));
+        for (bottom, shrub) in super::ramon::flowers(coord) {
+            let corner = shrub_corner(bottom);
+            if !shrub.is_low() {
+                flat_shadows.push((&shrubs, SHRUB_SIZE, shrub.shadow().index(), corner));
             }
+            let floor = bottom.y + view::SHRUB_DEPTH;
+            standing.push((floor, &shrubs, SHRUB_SIZE, shrub.index(), corner));
         }
         for (tile, plant) in life.plants {
             let bottom = view::plant_bottom(tile, plant);
-            if generator.is_ramon()
-                && let Some(column) = grand::column(plant)
-            {
+            if let Some(column) = grand::column(plant) {
                 let side = GRAND_SIZE as f32;
                 let corner = bottom + Vec2::new(-side / 2.0, side);
                 grand_shadows.push(corner);
                 standing.push((bottom.y + 2.0, &grand_trees, GRAND_SIZE, column, corner));
                 continue;
             }
-            if generator.is_ramon()
-                && let Some(shrub) = Shrub::of(plant)
-            {
+            if let Some(shrub) = Shrub::of(plant) {
                 let corner = shrub_corner(bottom);
                 flat_shadows.push((&shrubs, SHRUB_SIZE, shrub.shadow().index(), corner));
                 standing.push((bottom.y + 2.0, &shrubs, SHRUB_SIZE, shrub.index(), corner));
@@ -380,7 +335,7 @@ fn draw_glade(
             };
             let side = SOURCE_SIZE as f32;
             let top_left = place + Vec2::new(-side / 2.0, side - TILE_SIZE / 2.0);
-            // Спящих хай-хэта и маракасов в траве и ракушках не видно.
+            // Спящих хай-хэта и райда в траве и ракушках не видно.
             let hides = SOURCES[item.source].track() == Track::Hat;
             if !hides || !area.ground(item.tile).hides() {
                 source_shadows.push((picture(View::Shadow), top_left));
@@ -457,20 +412,20 @@ fn draw_glade(
     let half = hero::HERO_SIZE as f32 / 2.0;
     let feet = player.sprite_position().truncate();
     standing.push((
-        middle.y - 6.0,
+        player.floor(),
         &hero,
         hero::HERO_SIZE,
         0,
         feet + Vec2::new(-half, half),
     ));
     let landmarks;
-    if generator.is_ramon() {
+    {
         let pictures = super::ramon::pictures().iter();
         landmarks = pictures
             .map(|picture| {
                 let look = super::ramon::dress::Look::new(sky.foliage(), sky.lying());
                 let mut sheet = picture.whole(look);
-                if picture.hides(player.sprite_rect()) {
+                if picture.hides_player(&player) {
                     let alphas = sheet.rgba.iter_mut().skip(3).step_by(4);
                     alphas.for_each(|alpha| *alpha = (f32::from(*alpha) * view::FADED) as u8);
                 }
@@ -483,9 +438,6 @@ fn draw_glade(
                 standing.push((floor, sheet, strip.width() as usize, index, corner));
             }
         }
-    }
-    for (bottom, sheet, corner) in &cottages {
-        standing.push((*bottom, sheet, 80, 0, *corner));
     }
     standing.sort_by(|a, b| b.0.total_cmp(&a.0));
     for (_, sheet, size, index, place) in standing {
@@ -509,9 +461,21 @@ fn draw_glade(
     };
     let started = std::time::Instant::now();
     match style {
-        Style::Classic => light::paint(&mut night.rgba, middle.as_ivec2(), &lights, sky.shade()),
+        Style::Classic => light::paint(
+            &mut night.rgba,
+            middle.as_ivec2(),
+            &lights,
+            sky.shade(),
+            &Daytime::default(),
+        ),
         Style::Painted => {
-            light::paint_softly(&mut night.rgba, middle.as_ivec2(), &lights, sky.shade());
+            light::paint_softly(
+                &mut night.rgba,
+                middle.as_ivec2(),
+                &lights,
+                sky.shade(),
+                &Daytime::default(),
+            );
         }
     }
     println!("свет: {:?}", started.elapsed());
@@ -539,69 +503,13 @@ fn dense_twin(sheet: PixelSheet, style: Style) -> PixelSheet {
     }
 }
 
-/// Ближайший ручей: сначала как есть, потом с плотиной и ямками.
-fn save_brook(seed: u32, generator: &Generator, folder: &Path) {
-    let map = WorldMap::new(generator.start());
-    let mut coords: Vec<_> = (0..49)
-        .map(|index| IVec2::new(index % 7, index / 7) - 3)
-        .collect();
-    coords.sort_by_key(|coord| coord.length_squared());
-    let tiles = coords.into_iter().find_map(|coord| {
-        let area = Area::around(coord, &map, generator);
-        let valley = super::Valley::find(coord, &area, generator)?;
-        Some(valley.flood(&Default::default()).tiles)
-    });
-    let tiles = tiles.expect("рядом есть ручей");
-    let middle = |index: usize| (tiles[index].0.as_vec2() + 0.5) * TILE_SIZE;
-    let half = middle(tiles.len() / 2);
-    draw(seed, half, stand).save(&folder.join(format!("{seed}_brook.ppm")));
-    draw(seed, half, |nature, player, place| {
-        nature.walk(player, place, Vec2::X, 20);
-        let tile = tile_at(player.ground());
-        for y in -1..=1 {
-            nature.shape(tile + IVec2::new(1, y), Edit::Heap, place);
-            nature.shape(tile + IVec2::new(-3, y), Edit::Pit, place);
-        }
-        nature.walk(player, place, Vec2::NEG_X, 240);
-    })
-    .save(&folder.join(format!("{seed}_dam.ppm")));
-}
-
-#[test]
-#[ignore = "пишет файлы"]
-fn save_world_pictures() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/world");
-    std::fs::create_dir_all(&folder).unwrap();
-    println!("{}", folder.canonicalize().unwrap().display());
-    for seed in [1, 42] {
-        let generator = Generator::new(seed);
-        let start = WorldMap::new(generator.start()).start_position();
-        draw(seed, start, stand).save(&folder.join(format!("{seed}_start.ppm")));
-        // Лес в стороне от поляны и берег: ближайшая граница пляжа.
-        let far = (1..60)
-            .flat_map(|step| [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y].map(|d| d * step));
-        let beach = far
-            .map(|step| generator.start() + step)
-            .find(|tile| generator.biome(*tile) == Biome::Beach)
-            .unwrap();
-        let place = (beach.as_vec2() + 0.5) * TILE_SIZE;
-        draw(seed, place, |nature, player, place| {
-            nature.walk(player, place, Vec2::new(0.8, -0.5), 60);
-        })
-        .save(&folder.join(format!("{seed}_beach.ppm")));
-        save_brook(seed, &generator, &folder);
-        let grove = start + Vec2::new(-230.0, 150.0);
-        draw(seed, grove, stand).save(&folder.join(format!("{seed}_forest.ppm")));
-    }
-}
-
 /// Музыкант играет на старте: `cargo test save_minstrel -- --ignored`.
 #[test]
 #[ignore = "пишет файлы"]
 fn save_minstrel_world() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/minstrel");
     std::fs::create_dir_all(&folder).unwrap();
-    let generator = Generator::new(42);
+    let generator = estate();
     let start = WorldMap::new(generator.start()).start_position();
     let minstrel = Minstrel::playing();
     let sky = Sky::settled(Weather::Sun);
@@ -611,19 +519,33 @@ fn save_minstrel_world() {
     }
 }
 
-/// Тестовая карта в двух рисунках: `cargo test save_alley_pictures -- --ignored`.
+/// Герой на мосту, под ним и на его ступенях: `cargo test save_bridge_pictures -- --ignored`.
 #[test]
 #[ignore = "пишет файлы"]
-fn save_alley_pictures() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/concert");
+fn save_bridge_pictures() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ramon");
     std::fs::create_dir_all(&folder).unwrap();
-    let generator = Generator::alley(1);
-    let start = WorldMap::new(generator.start()).start_position();
-    for (name, style) in [("classic", Style::Classic), ("painted", Style::Painted)] {
-        let sky = Sky::settled(Weather::Sun);
-        draw_world(&sky, style, generator, start, stand)
-            .save(&folder.join(format!("alley_{name}.ppm")));
-    }
+    let cross: Story = |_, player, place| {
+        for _ in 0..70 {
+            player.walk(place.map, player.along(Vec2::X), 1.0 / 60.0);
+        }
+    };
+    let sky = Sky::settled(Weather::Sun);
+    std::thread::scope(|scope| {
+        for (name, x, y, story) in [
+            ("bridge-over", 1210, 928, cross),
+            ("bridge-under", 1290, 935, stand as Story),
+            ("bridge-behind", 1270, 965, stand),
+            ("bridge-stair", 1385, 928, stand),
+        ] {
+            let (sky, folder) = (&sky, &folder);
+            scope.spawn(move || {
+                let middle = super::ramon::on_screen(Vec2::new(x as f32, y as f32));
+                draw_world(sky, Style::Classic, estate(), middle, story)
+                    .save(&folder.join(format!("{name}.ppm")));
+            });
+        }
+    });
 }
 
 #[test]
@@ -660,10 +582,15 @@ fn save_ramon_pictures() {
         ("west-street", -640, -700),
         ("alley", 136, -640),
         ("school-street", 1200, -300),
+        ("january-13", -860, -450),
+        ("first-school", 1090, -1270),
+        ("cafe", -1250, -1000),
+        ("education-center", 1560, -1650),
         ("square", -1000, 700),
         ("water-tower", -1350, -1000),
         ("ravine", -300, 1700),
-        ("factory", 60, 2950),
+        ("factory", 20, 2840),
+        ("bridge", 1300, 880),
         ("forest", 1100, 1500),
         ("border", 136, -3150),
     ];
@@ -675,7 +602,7 @@ fn save_ramon_pictures() {
                 for (name, x, y) in part {
                     let plan = Vec2::new(*x as f32, *y as f32);
                     let middle = super::ramon::on_screen(plan);
-                    draw_world(sky, Style::Classic, Generator::ramon(42), middle, stand)
+                    draw_world(sky, Style::Classic, estate(), middle, stand)
                         .save(&folder.join(format!("{name}.ppm")));
                 }
             });
@@ -688,8 +615,7 @@ fn save_ramon_pictures() {
         ("arch", Style::Classic, 7.5),
     ] {
         let middle = super::iso::to_screen(Vec2::new(8.5, y) * TILE_SIZE);
-        draw_world(&sky, style, Generator::ramon(42), middle, stand)
-            .save(&folder.join(format!("{name}.ppm")));
+        draw_world(&sky, style, estate(), middle, stand).save(&folder.join(format!("{name}.ppm")));
     }
 }
 
@@ -723,9 +649,10 @@ fn save_season_pictures() {
                     ("palace", 136, 700),
                     ("gate", 136, 30),
                     ("ring", ring.x, ring.y),
+                    ("tower", -1366, -1010),
                 ] {
                     let middle = super::ramon::on_screen(Vec2::new(x as f32, y as f32));
-                    draw_world(&sky, Style::Classic, Generator::ramon(42), middle, stand)
+                    draw_world(&sky, Style::Classic, estate(), middle, stand)
                         .save(&folder.join(format!("{place}-{name}.ppm")));
                 }
                 let started = std::time::Instant::now();
@@ -786,7 +713,7 @@ fn save_puddle_pictures() {
                     ("palace", 136, 620, walk),
                 ] {
                     let middle = super::ramon::on_screen(Vec2::new(x as f32, y as f32));
-                    draw_world(&sky, Style::Classic, Generator::ramon(42), middle, story)
+                    draw_world(&sky, Style::Classic, estate(), middle, story)
                         .save(&folder.join(format!("{place}-{name}.ppm")));
                 }
             });
@@ -854,9 +781,8 @@ fn save_axe_pictures() {
 fn save_felling_pictures() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/world");
     std::fs::create_dir_all(&folder).unwrap();
-    let generator = Generator::new(42);
-    let start = WorldMap::new(generator.start()).start_position();
-    let forest = start + Vec2::new(-230.0, 150.0);
+    let generator = estate();
+    let forest = super::ramon::on_screen(Vec2::new(1100.0, 1500.0));
     for style in Style::ALL {
         let sky = Sky::settled(Weather::Sun);
         let frame = draw_glade(&sky, style, generator, forest, stand, 70.0, None);
@@ -921,7 +847,7 @@ fn save_wildlife() {
             nature.walk(player, place, way, 50);
         }
     };
-    let estate = Generator::ramon(42);
+    let estate = estate();
     let map = WorldMap::new(estate.start());
     let start = chunk_of(estate.start());
     let near = (0..400).map(|index| start + IVec2::new(index % 20, index / 20) - 10);
@@ -972,29 +898,10 @@ fn save_wildlife() {
         }
     });
     let lawn = super::ramon::on_screen(Vec2::new(136.0, -430.0));
-    let forest = Generator::new(42);
-    let start = WorldMap::new(forest.start()).start_position();
-    let shore = (0..60 * 60)
-        .map(|index| forest.start() + IVec2::new(index % 60, index / 60) - 30)
-        .find(|tile| {
-            let map = WorldMap::new(forest.start());
-            let area = Area::around(chunk_of(*tile), &map, &forest);
-            (-3..=3).all(|x| {
-                (-3..=3).all(|y| area.ground(*tile + IVec2::new(x, y)) == super::Ground::Sand)
-            })
-        });
     let shots = [
         ("tops", Weather::Sun, &estate, on_top, stand as Story),
         ("lawn", Weather::Sun, &estate, lawn, walk),
         ("snow", Weather::Snow, &estate, lawn, walk),
-        ("forest", Weather::Sun, &forest, start, walk),
-        (
-            "sand",
-            Weather::Sun,
-            &forest,
-            shore.map_or(start, |tile| tile.as_vec2() * TILE_SIZE),
-            walk,
-        ),
     ];
     std::thread::scope(|scope| {
         for (name, weather, generator, middle, story) in shots {
@@ -1008,32 +915,23 @@ fn save_wildlife() {
     });
 }
 
-/// Лес, берег и ручей под каждой погодой: `cargo test save_weather_pictures -- --ignored`.
+/// Ворота, аллея и лес под каждой погодой: `cargo test save_weather_pictures -- --ignored`.
 #[test]
 #[ignore = "пишет файлы"]
 fn save_weather_pictures() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/weather");
     std::fs::create_dir_all(&folder).unwrap();
     println!("{}", folder.canonicalize().unwrap().display());
-    let seed = 42;
-    let generator = Generator::new(seed);
-    let start = WorldMap::new(generator.start()).start_position();
-    let far =
-        (1..60).flat_map(|step| [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y].map(|d| d * step));
-    let beach = far
-        .map(|step| generator.start() + step)
-        .find(|tile| generator.biome(*tile) == Biome::Beach)
-        .unwrap();
-    let beach = (beach.as_vec2() + 0.5) * TILE_SIZE;
-    let forest = start + Vec2::new(-230.0, 150.0);
+    let [gate, alley, forest] = [(136.0, 30.0), (136.0, -640.0), (1100.0, 1500.0)]
+        .map(|(x, y)| super::ramon::on_screen(Vec2::new(x, y)));
     for weather in Weather::ALL {
         let sky = Sky::settled(weather);
-        for (name, place) in [("start", start), ("beach", beach), ("forest", forest)] {
+        for (name, place) in [("gate", gate), ("alley", alley), ("forest", forest)] {
             let story: Story = |nature, player, place| {
                 nature.walk(player, place, Vec2::new(0.9, -0.4), 60);
             };
             for style in Style::ALL {
-                let frame = draw_under(&sky, style, seed, place, story);
+                let frame = draw_world(&sky, style, estate(), place, story);
                 let file = format!("{style:?}_{weather:?}_{name}.ppm").to_lowercase();
                 frame.save(&folder.join(file));
             }
@@ -1214,153 +1112,4 @@ fn save_painted_sheets() {
         heroes.push(player.picture(Skin::Wizard, Style::Painted));
     }
     save("hero", 8, &heroes);
-}
-
-/// Одни и те же места двух миров в варианте 2: `cargo test save_painted_world -- --ignored`.
-#[test]
-#[ignore = "пишет файлы"]
-fn save_painted_world() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/painted");
-    std::fs::create_dir_all(&folder).unwrap();
-    println!("{}", folder.canonicalize().unwrap().display());
-    let sky = Sky::settled(Weather::Sun);
-    for seed in [1, 42] {
-        let generator = Generator::new(seed);
-        let start = WorldMap::new(generator.start()).start_position();
-        let beach = (1..60)
-            .flat_map(|step| [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y].map(|d| d * step))
-            .map(|step| generator.start() + step)
-            .find(|tile| generator.biome(*tile) == Biome::Beach)
-            .unwrap();
-        let beach = (beach.as_vec2() + 0.5) * TILE_SIZE;
-        let forest = start + Vec2::new(-230.0, 150.0);
-        for (name, place, way) in [
-            ("start", start, Vec2::ZERO),
-            ("beach", beach, Vec2::new(0.8, -0.5)),
-            ("forest", forest, Vec2::ZERO),
-        ] {
-            let story: Story = if way == Vec2::ZERO {
-                stand
-            } else {
-                |nature, player, place| nature.walk(player, place, Vec2::new(0.8, -0.5), 60)
-            };
-            let frame = draw_under(&sky, Style::Painted, seed, place, story);
-            frame.save(&folder.join(format!("{seed}_{name}.ppm")));
-        }
-    }
-}
-
-/// Скалы, обрыв у воды и брод в обоих вариантах: `cargo test save_cliff_pictures -- --ignored`.
-#[test]
-#[ignore = "пишет файлы"]
-fn save_cliff_pictures() {
-    use super::{Ground, generator::around_start};
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/cliffs");
-    std::fs::create_dir_all(&folder).unwrap();
-    println!("{}", folder.canonicalize().unwrap().display());
-    std::thread::scope(|scope| {
-        for seed in [1, 3, 42] {
-            let folder = &folder;
-            scope.spawn(move || {
-                let map = around_start(seed, 4);
-                let ground = |tile| map.cell(tile).map(|cell| cell.ground);
-                let mut tiles: Vec<_> = (0..97 * 97)
-                    .map(|index| IVec2::new(index % 97, index / 97) - 48)
-                    .collect();
-                tiles.sort_by_key(|tile| (map.from_start(*tile), tile.x, tile.y));
-                let find = |wanted: &dyn Fn(IVec2) -> bool| {
-                    tiles.iter().copied().find(|tile| wanted(*tile))
-                };
-                // Герой стоит под обрывом, на берегу рядом с ним и посреди брода.
-                let is_foot = |tile: IVec2| {
-                    let above = |x| ground(tile + IVec2::new(x, 1)) == Some(Ground::Rock);
-                    let free = map.cell(tile).is_some_and(|cell| !cell.is_solid());
-                    free && (-2..=2).all(above)
-                };
-                let near = |tile: IVec2, wanted, far: i32| {
-                    (0..(2 * far + 1).pow(2)).any(|index| {
-                        let side = 2 * far + 1;
-                        ground(tile + IVec2::new(index % side, index / side) - far) == Some(wanted)
-                    })
-                };
-                let sea = |tile: IVec2| {
-                    let free = map.cell(tile).is_some_and(|cell| !cell.is_solid());
-                    free && near(tile, Ground::Water, 1) && near(tile, Ground::Rock, 2)
-                };
-                let ford = |tile: IVec2| {
-                    (-1..=1).all(|x| ground(tile + IVec2::X * x) == Some(Ground::Ford))
-                        || (-1..=1).all(|y| ground(tile + IVec2::Y * y) == Some(Ground::Ford))
-                };
-                let places = [
-                    ("rock", find(&is_foot)),
-                    ("sea", find(&sea)),
-                    ("ford", find(&ford)),
-                ];
-                for (name, tile) in places {
-                    let Some(tile) = tile else { continue };
-                    let place = (tile.as_vec2() + 0.5) * TILE_SIZE;
-                    for style in Style::ALL {
-                        let sky = Sky::settled(Weather::Sun);
-                        let frame = draw_under(&sky, style, seed, place, stand);
-                        let file = format!("{style:?}_{seed}_{name}.ppm").to_lowercase();
-                        frame.save(&folder.join(file));
-                    }
-                }
-            });
-        }
-    });
-}
-
-/// Планы шести миров, тайл — квадрат 4 × 4: видно, как чередуются лес, скалы, берег и дороги.
-/// `cargo test save_world_plans -- --ignored`, картинки в `target/plans/`.
-#[test]
-#[ignore = "пишет файлы"]
-fn save_world_plans() {
-    use super::{Ground, Object, generator::around_start};
-    const RADIUS: i32 = 4;
-    const DOT: usize = 4;
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/plans");
-    std::fs::create_dir_all(&folder).unwrap();
-    println!("{}", folder.canonicalize().unwrap().display());
-    let side = ((2 * RADIUS + 1) * CHUNK_SIZE) as usize;
-    let low = -RADIUS * CHUNK_SIZE;
-    for seed in [1, 2, 3, 7, 42, 100] {
-        let map = around_start(seed, RADIUS);
-        let color = |index: usize| -> [u8; 3] {
-            let (x, y) = (index % (side * DOT) / DOT, index / (side * DOT) / DOT);
-            let tile = IVec2::new(low + x as i32, low + (side - 1 - y) as i32);
-            if map.from_start(tile) <= 1 {
-                return [255, 40, 40];
-            }
-            if map.chunks().any(|(_, chunk)| chunk.is_taken(tile)) {
-                return [255, 120, 220];
-            }
-            let cell = map.cell(tile).unwrap();
-            match (cell.object, cell.ground) {
-                (Some(Object::Tree | Object::Pine), Ground::Rock) => [60, 80, 50],
-                (_, Ground::Rock) => [130, 80, 60],
-                (Some(Object::Tree | Object::Pine), _) => [30, 80, 40],
-                (Some(Object::Bush), _) => [60, 120, 50],
-                (Some(Object::Cottage | Object::Wall), _) => [165, 65, 40],
-                (Some(Object::Fence), _) => [100, 65, 40],
-                (_, Ground::Gravel) => [167, 171, 176],
-                (Some(Object::Stone), _) => [150, 150, 150],
-                (_, Ground::Water) => [30, 80, 110],
-                (_, Ground::Ford) => [255, 255, 255],
-                (_, Ground::Sand | Ground::Shells) => [225, 200, 130],
-                (_, Ground::Path) => [190, 130, 80],
-                _ => [100, 150, 70],
-            }
-        };
-        let mut file = format!("P6\n{0} {0}\n255\n", side * DOT).into_bytes();
-        let tiles: Vec<_> = (0..side * side)
-            .map(|index| color(index / side * DOT * side * DOT + index % side * DOT))
-            .collect();
-        for y in 0..side * DOT {
-            for x in 0..side * DOT {
-                file.extend(tiles[y / DOT * side + x / DOT]);
-            }
-        }
-        std::fs::write(folder.join(format!("{seed}.ppm")), file).unwrap();
-    }
 }

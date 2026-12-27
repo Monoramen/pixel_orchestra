@@ -354,7 +354,7 @@ fn far_kick_needs_four_knocks_and_remembers_them() {
 }
 
 #[test]
-fn woodblock_jumps_away_three_times_and_is_caught_without_the_button() {
+fn cowbell_jumps_away_three_times_and_is_caught_without_the_button() {
     let mut app = game(&["@...3..........."]);
     let home = IVec2::new(4, 0);
     let places = walk_to(&mut app, home);

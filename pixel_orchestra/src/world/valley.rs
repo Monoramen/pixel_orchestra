@@ -1,4 +1,5 @@
-//! Ручьи: родник у края леса, вода сама находит дорогу к морю. Без рендера.
+//! Ручьи: вода из родника сама находит дорогу к морю. Без рендера.
+//! В Рамони ручьёв нет: долины ждут локацию, в которой будет открытая вода.
 //!
 //! Вода каждый раз занимает самый низкий тайл из соседних с ней. Поэтому на склоне выходит русло,
 //! в ямке — лужа, а перед плотиной вода поднимается и ищет обход.
@@ -10,7 +11,7 @@ use std::{
 
 use bevy::math::IVec2;
 
-use super::{Area, CHUNK_SIZE, Ground, generator::Generator, noise::chance};
+use super::CHUNK_SIZE;
 
 /// На столько тайлов ручей выходит за свой чанк. Экран не шире, поэтому при загрузке
 /// чанка ручей не появляется на глазах.
@@ -18,17 +19,8 @@ const MARGIN: i32 = 5;
 const SIDE: i32 = CHUNK_SIZE + 2 * MARGIN;
 /// Больше тайлов один родник не заливает.
 const MOST_TILES: usize = 60;
-/// Высоты хранятся целыми числами, чтобы их можно было точно сравнивать.
-const UNIT: f32 = 10_000.0;
-/// Глубина ямки: ниже нескольких тайлов вниз по склону.
+/// Глубина ямки. Высоты — целые числа, чтобы их можно было точно сравнивать. Ниже нескольких тайлов вниз по склону.
 const PIT_DEPTH: i32 = 1_200;
-/// Неровности берега, из-за них русло извивается.
-const BUMPS: f32 = 0.02;
-/// Где бывает родник: у границы леса и песка.
-const SPRING_HEIGHT: std::ops::Range<f32> = 0.40..0.52;
-/// Длина ручья от родника до моря, в тайлах.
-const LENGTH: std::ops::RangeInclusive<usize> = 5..=40;
-
 pub const SIDES: [IVec2; 4] = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
 
 /// Что ребёнок сделал с тайлом.
@@ -40,6 +32,7 @@ pub enum Edit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "высоты задаст локация с водой"))]
 enum Place {
     Open(i32),
     Blocked,
@@ -66,42 +59,6 @@ pub struct Brook {
 }
 
 impl Valley {
-    /// Ручей чанка, если в нём есть откуда течь к морю.
-    pub fn find(coord: IVec2, area: &Area, generator: &Generator) -> Option<Self> {
-        if !generator.wants_brook(coord) {
-            return None;
-        }
-        let corner = coord * CHUNK_SIZE - MARGIN;
-        let place = |tile| match area.cell(tile) {
-            cell if matches!(cell.ground, Ground::Water | Ground::Ford) => Place::Sea,
-            cell if cell.is_solid() || area.has_item(tile) => Place::Blocked,
-            _ => {
-                let bump = chance(0, 60, tile) * BUMPS;
-                Place::Open(((generator.land(tile) + bump) * UNIT) as i32)
-            }
-        };
-        let mut valley = Self {
-            corner,
-            places: (0..SIDE * SIDE)
-                .map(|index| place(corner + IVec2::new(index % SIDE, index / SIDE)))
-                .collect(),
-            spring: corner,
-        };
-        let mut springs: Vec<_> = (0..CHUNK_SIZE * CHUNK_SIZE)
-            .map(|index| IVec2::new(index % CHUNK_SIZE, index / CHUNK_SIZE))
-            .map(|local| coord * CHUNK_SIZE + local)
-            .filter(|tile| matches!(valley.place(*tile), Some(Place::Open(_))))
-            .filter(|tile| SPRING_HEIGHT.contains(&generator.land(*tile)))
-            .collect();
-        springs.sort_by_key(|tile| super::noise::hash(0, 61, *tile));
-        springs.into_iter().take(12).find_map(|spring| {
-            valley.spring = spring;
-            let brook = valley.flood(&HashMap::new());
-            let fits = brook.mouth.is_some() && LENGTH.contains(&brook.tiles.len());
-            fits.then(|| valley.clone())
-        })
-    }
-
     fn place(&self, tile: IVec2) -> Option<Place> {
         let local = tile - self.corner;
         let inside = local.min_element() >= 0 && local.max_element() < SIDE;
@@ -197,7 +154,6 @@ impl Valley {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::WorldMap;
 
     // Нулевой ряд и столбец — край долины, поэтому рисунок окружён камнем.
     const SLOPE: &[&str] = &[
@@ -261,23 +217,5 @@ mod tests {
     fn closed_hollow_becomes_a_pool_and_never_overflows_the_limit() {
         let brook = Valley::drawn(&["#####", "#@11#", "#111#", "#####"]).flood(&HashMap::new());
         assert_eq!((brook.tiles.len(), brook.mouth), (6, None));
-    }
-
-    #[test]
-    fn most_worlds_have_a_brook_near_the_first_beach() {
-        let worlds = 40;
-        let with_brook = (0..worlds)
-            .filter(|seed| {
-                let generator = Generator::new(*seed);
-                let map = WorldMap::new(generator.start());
-                let coords = (0..49).map(|index| IVec2::new(index % 7, index / 7) - 3);
-                coords.into_iter().any(|coord| {
-                    Valley::find(coord, &Area::around(coord, &map, &generator), &generator)
-                        .is_some()
-                })
-            })
-            .count();
-        println!("ручей есть в {with_brook} мирах из {worlds}");
-        assert!(with_brook >= 38, "{with_brook}");
     }
 }

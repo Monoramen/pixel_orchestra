@@ -1,9 +1,11 @@
-//! Прибор с ручками: шесть дорожек песни, у каждой свой звук, пять страниц настроек и 16 шагов.
-//! Шаги можно сменить на пианино и записывать сыгранное.
+//! Грувбокс: шесть дорожек песни, у каждой свой звук, пять страниц настроек и 16 шагов.
+//! Три вкладки — три способа играть: пэды ударных, клавиши синтов и гриф гитары. Сыгранное записывается в шаги.
 //!
 //! Ноты и ручки лежат в `Song`: это та же песня, что и в музыкальной сетке.
 
 mod draw;
+mod guitar;
+mod help;
 mod input;
 mod layout;
 mod sounds;
@@ -20,16 +22,22 @@ use crate::{
     items::Backpack,
     phrases::{Chord, Step, chord, keys_of},
     sequencer::StepAt,
-    song::{GUEST, PlaySong, Song, TRACKS},
+    song::{GUEST, PlaySong, Song, TRACKS, strum},
     state::GameState,
-    synth::{CONCERT, PREVIEW_GATE, Sounds, When, bank::Track},
+    synth::{
+        CONCERT, PREVIEW_GATE, Sounds, When,
+        bank::{Track, find},
+    },
 };
-use layout::{Page, Panel};
+use guitar::{Quality, Shape};
+use layout::{Family, PADS, Page, Panel};
 
 /// Пока музыка стоит, поворот ручки повторяет звук не чаще, чем раз в столько секунд.
 const PREVIEW_SECONDS: f32 = 0.22;
 /// Ближе этого к середине ручка «в обе стороны» встаёт точно на ноль.
 const CENTER_SNAP: f32 = 0.015;
+/// Сколько секунд звенит аккорд гитары, если не ударить снова.
+const STRUM_SECONDS: f32 = 6.0;
 /// С какой клавиши начинается пианино. Октава с «до» четвёртой посередине.
 const PIANO_START: u8 = 48;
 const LOWEST_PIANO: u8 = 12;
@@ -82,8 +90,19 @@ struct Groovebox {
     shown_note: Option<u8>,
     /// Последний сыгранный аккорд каждого звука. Его ставят шаги и повторяет клавиша звука.
     chords: [Chord; TRACKS + 1],
-    /// Вместо шагов открыто пианино.
-    piano: bool,
+    /// Дорожки, к которым возвращают вкладки «барабаны» и «синты».
+    drum: usize,
+    synth: usize,
+    /// Открыта вкладка гитары, даже если на дорожке другой звук.
+    wants_guitar: bool,
+    /// Аккорд гитары, выбранный кнопкой, и его вид.
+    root: Option<usize>,
+    quality: Quality,
+    /// Что прижато на грифе.
+    shape: Shape,
+    /// Струны, которые звенят после удара, и сколько им ещё осталось.
+    ringing: Vec<(usize, u8)>,
+    until_release: f32,
     piano_start: u8,
     held: Vec<Held>,
     recording: bool,
@@ -104,7 +123,14 @@ impl Default for Groovebox {
                 Some(track) => chord(track.home_keys()),
                 None => chord(&GUEST_KEYS),
             }),
-            piano: false,
+            drum: Track::Kick.index(),
+            synth: Track::Lead.index(),
+            wants_guitar: false,
+            root: None,
+            quality: Quality::Major,
+            shape: guitar::fingering(chord(Track::Lead.home_keys())),
+            ringing: Vec::new(),
+            until_release: 0.0,
             piano_start: PIANO_START,
             held: Vec::new(),
             recording: false,
@@ -123,10 +149,49 @@ fn machine(song: &Song, pad: usize) -> MachineKind {
 impl Groovebox {
     /// Что сейчас есть на приборе.
     fn panel(&self, song: &Song) -> Panel {
+        let family = self.family(song);
         Panel {
-            piano: self.piano,
+            family,
+            no_guitar: family == Family::Guitar && !song.is_guitar(self.pad),
             guest: song.is_open(GUEST),
         }
+    }
+
+    fn family(&self, song: &Song) -> Family {
+        match Track::ALL.get(self.pad) {
+            Some(track) if track.is_drum() => Family::Drums,
+            Some(_) if self.wants_guitar || song.is_guitar(self.pad) => Family::Guitar,
+            _ => Family::Synths,
+        }
+    }
+
+    /// Вкладка возвращает к своей дорожке. Гитару ищет среди открытых, а если её нет, предлагает поставить.
+    fn open_family(&mut self, song: &Song, family: Family) {
+        let melodic = [self.synth, 4, 5, 3];
+        let pad = match family {
+            Family::Drums => self.drum,
+            Family::Guitar => {
+                let found = melodic.into_iter().find(|pad| song.is_guitar(*pad));
+                found.unwrap_or(Track::Lead.index())
+            }
+            Family::Synths => {
+                let mut synths = melodic.into_iter().chain([GUEST]);
+                let found = synths.find(|pad| song.is_open(*pad) && !song.is_guitar(*pad));
+                found.unwrap_or(self.synth)
+            }
+        };
+        self.select(song, pad);
+        self.wants_guitar = family == Family::Guitar;
+    }
+
+    /// Ставит на мелодию электрогитару из банка вместе с её ручками. Ноты остаются.
+    fn put_guitar(&mut self, song: &mut Song, playing: bool) {
+        let guitar = find("electric_guitar").expect("гитара есть в банке");
+        song.put_sound(guitar);
+        self.pad = Track::Lead.index();
+        self.synth = self.pad;
+        self.open_page(Page::Sound);
+        self.choose_chord(song, 0, playing);
     }
 
     /// Есть ли у выбранного звука шаги. У гостя их нет: ноты приходят из партии.
@@ -144,6 +209,10 @@ impl Groovebox {
 
     /// Играет последний аккорд звука и сам его отпускает.
     fn hit(&mut self, song: &Song, pad: usize) {
+        if song.is_guitar(pad) {
+            self.strum(song, pad, false);
+            return;
+        }
         for key in keys_of(self.chords[pad]) {
             let pitch = song.pitch(pad, key);
             for (when, on) in [(When::Now, true), (When::After(PREVIEW_GATE), false)] {
@@ -157,16 +226,102 @@ impl Groovebox {
         }
     }
 
+    /// Удар по струнам. Аккорд звенит, пока не ударят снова.
+    fn strum(&mut self, song: &Song, pad: usize, up: bool) {
+        self.mute_strings();
+        for (key, late) in strum(self.chords[pad], up) {
+            let pitch = song.pitch(pad, key);
+            self.ringing.push((pad, pitch));
+            self.outbox.push(Cue {
+                when: if late > 0.0 {
+                    When::After(late)
+                } else {
+                    When::Now
+                },
+                pad,
+                pitch,
+                on: true,
+            });
+        }
+        self.until_release = STRUM_SECONDS;
+    }
+
+    fn mute_strings(&mut self) {
+        for (pad, pitch) in self.ringing.drain(..) {
+            self.outbox.push(Cue {
+                when: When::Now,
+                pad,
+                pitch,
+                on: false,
+            });
+        }
+    }
+
+    /// Аккорд с кнопки: виден на грифе, звучит и готов лечь на шаги.
+    fn choose_chord(&mut self, song: &Song, root: usize, playing: bool) {
+        if !song.is_guitar(self.pad) {
+            return;
+        }
+        self.root = Some(root);
+        self.shape = guitar::shape(root, self.quality);
+        self.chords[self.pad] = guitar::keys(self.shape);
+        // Под музыку аккорд выбирают молча, чтобы не сбить ритм.
+        if !playing {
+            self.strum(song, self.pad, false);
+        }
+    }
+
+    fn change_quality(&mut self, song: &Song, playing: bool) {
+        self.quality = self.quality.next();
+        self.choose_chord(song, self.root.unwrap_or(0), playing);
+    }
+
+    /// Дорожку, которую ещё не нашли, можно посмотреть, но она молчит.
     fn select(&mut self, song: &Song, pad: usize) {
+        if pad == GUEST && !song.is_open(GUEST) {
+            return;
+        }
+        if pad != self.pad {
+            self.recording = false;
+        }
+        self.select_silently(pad);
+        if song.is_guitar(pad) {
+            self.root = None;
+            self.shape = guitar::fingering(self.chords[pad]);
+        }
         if song.is_open(pad) {
-            self.pad = pad;
             self.hit(song, pad);
+        }
+    }
+
+    /// Пэд ударных: ставит свою модель звука и сразу бьёт. Под запись удар ложится на шаг.
+    fn press_model(&mut self, song: &mut Song, index: usize, current: Option<(StepAt, f64)>) {
+        if !self.has_steps(song) {
+            return;
+        }
+        if machine(song, self.pad) != PADS[index] {
+            song.set_machine(self.pad, PADS[index]);
+            if !self.page.params().contains(&self.shown) {
+                self.show(self.page.params()[0]);
+            }
+        }
+        self.hit(song, self.pad);
+        self.record(song, self.pad, Track::ALL[self.pad].home_keys()[0], current);
+    }
+
+    fn record(&self, song: &mut Song, pad: usize, key: u8, current: Option<(StepAt, f64)>) {
+        if let (true, true, Some((step, passed))) = (self.recording, pad != GUEST, current) {
+            song.record(pad, key, step.step, passed);
         }
     }
 
     /// Нажатие на кнопку звука. Уже выбранный меняется на следующий найденный инструмент дорожки.
     fn press_pad(&mut self, song: &mut Song, backpack: &Backpack, pad: usize, playing: bool) {
-        if pad == self.pad && pad != GUEST && song.next_sound(backpack, pad, true).is_some() {
+        if pad == self.pad
+            && pad != GUEST
+            && self.wants_guitar <= song.is_guitar(pad)
+            && song.next_sound(backpack, pad, true).is_some()
+        {
             self.change_sound(song, backpack, true, playing);
         } else {
             self.select(song, pad);
@@ -178,7 +333,18 @@ impl Groovebox {
         if !song.is_open(self.pad)
             && let Some(open) = (0..=GUEST).find(|pad| song.is_open(*pad))
         {
-            self.pad = open;
+            self.select_silently(open);
+        }
+    }
+
+    /// Открыть прибор на этой дорожке, ничего не сыграв.
+    fn select_silently(&mut self, pad: usize) {
+        self.pad = pad;
+        self.wants_guitar = false;
+        match Track::ALL.get(pad) {
+            Some(track) if track.is_drum() => self.drum = pad,
+            Some(_) => self.synth = pad,
+            None => {}
         }
     }
 
@@ -249,6 +415,7 @@ impl Groovebox {
         let step = if forward { 1 } else { all.len() - 1 };
         song.set_machine(self.pad, all[(now.unwrap_or(0) + step) % all.len()]);
         self.open_page(Page::Sound);
+        self.wants_guitar = false;
         self.preview(song, playing);
     }
 
@@ -261,6 +428,7 @@ impl Groovebox {
             return;
         };
         song.put_sound(sound);
+        self.wants_guitar = false;
         self.preview(song, playing);
     }
 
@@ -273,12 +441,42 @@ impl Groovebox {
         index: usize,
         current: Option<(StepAt, f64)>,
     ) {
+        let key = match Track::ALL.get(self.pad) {
+            // Ударным высота не нужна: любая буква бьёт в выбранный звук.
+            Some(track) if track.is_drum() => track.home_keys()[0],
+            _ => (self.piano_start + index as u8).min(127),
+        };
+        self.play_key(song, finger, key, current);
+    }
+
+    /// Прижимает струну и щиплет её.
+    fn press_fret(
+        &mut self,
+        song: &mut Song,
+        string: usize,
+        fret: usize,
+        current: Option<(StepAt, f64)>,
+    ) {
+        if song.is_guitar(self.pad) {
+            self.play_key(song, Finger::Mouse, guitar::key(string, fret), current);
+            self.shape = [None; guitar::STRINGS];
+            self.shape[string] = Some(fret as u8);
+        }
+    }
+
+    fn play_key(
+        &mut self,
+        song: &mut Song,
+        finger: Finger,
+        key: u8,
+        current: Option<(StepAt, f64)>,
+    ) {
         self.release_key(finger);
+        self.mute_strings();
         let pad = self.pad;
         if !song.is_open(pad) {
             return;
         }
-        let key = (self.piano_start + index as u8).min(127);
         // Клавиши, которые держат вместе, складываются в аккорд.
         let together = self.held.iter().any(|held| held.pad == pad);
         self.chords[pad] = if together { self.chords[pad] } else { 0 } | 1 << key;
@@ -290,15 +488,15 @@ impl Groovebox {
             pitch,
         });
         self.shown_note = Some(key);
+        self.root = None;
+        self.shape = guitar::fingering(self.chords[pad]);
         self.outbox.push(Cue {
             when: When::Now,
             pad,
             pitch,
             on: true,
         });
-        if let (true, true, Some((step, passed))) = (self.recording, pad != GUEST, current) {
-            song.record(pad, key, step.step, passed);
-        }
+        self.record(song, pad, key, current);
     }
 
     fn release_key(&mut self, finger: Finger) {
@@ -317,6 +515,7 @@ impl Groovebox {
     }
 
     fn release_all(&mut self) {
+        self.mute_strings();
         while let Some(held) = self.held.first() {
             self.release_key(held.finger);
         }
@@ -329,15 +528,8 @@ impl Groovebox {
         }
         self.recording = !self.recording;
         if self.recording {
-            self.piano = true;
             song.remember();
         }
-    }
-
-    fn toggle_piano(&mut self) {
-        self.piano = !self.piano;
-        self.release_all();
-        self.recording = false;
     }
 
     fn shift_octave(&mut self, up: bool) {
@@ -349,13 +541,23 @@ impl Groovebox {
         self.piano_start = start.clamp(LOWEST_PIANO, HIGHEST_PIANO);
     }
 
-    /// Нажатие на шаг. Дальше движение делает то же самое с соседними.
-    fn start_stroke(&mut self, song: &mut Song, step: usize) {
-        if self.has_steps(song) {
-            song.remember();
-            self.stroke = Some(!song.has(self.pad, step));
-            self.paint(song, step);
+    /// Нажатие на шаг ставит то, что сыграли последним, а такое же убирает.
+    /// Дальше движение делает то же самое с соседними.
+    fn start_stroke(&mut self, song: &mut Song, step: usize, playing: bool) {
+        if !self.has_steps(song) {
+            return;
         }
+        song.remember();
+        let same = song.step(self.pad, step).keys == self.chords[self.pad];
+        let drum = Track::ALL[self.pad].is_drum() && song.has(self.pad, step);
+        self.stroke = Some(!same && !drum);
+        if self.stroke == Some(true) {
+            song.set_step(self.pad, step, Step::default());
+            if !playing {
+                self.hit(song, self.pad);
+            }
+        }
+        self.paint(song, step);
     }
 
     fn paint(&mut self, song: &mut Song, step: usize) {
@@ -383,12 +585,25 @@ impl Plugin for GrooveboxPlugin {
             .add_plugins((input::InputPlugin, view::ViewPlugin))
             .add_systems(
                 Update,
+                mark_edited.after(input::HandleInput).before(PlaySong),
+            )
+            .add_systems(
+                Update,
                 send_sounds
                     .after(input::HandleInput)
                     // Сначала новые положения ручек, потом ноты.
                     .after(PlaySong)
                     .run_if(not(in_state(GameState::Loading))),
             );
+    }
+}
+
+/// Дорожка, открытая в приборе, звучит своим звуком, даже если на ней ещё нет шагов.
+fn mark_edited(state: Res<State<GameState>>, groovebox: Res<Groovebox>, mut song: ResMut<Song>) {
+    let open = *state.get() == GameState::Groovebox && groovebox.has_steps(&song);
+    let edited = open.then_some(groovebox.pad);
+    if song.edited() != edited {
+        song.set_edited(edited);
     }
 }
 
@@ -399,6 +614,10 @@ fn send_sounds(
     mut sounds: ResMut<Sounds>,
 ) {
     groovebox.until_preview -= time.delta_secs();
+    groovebox.until_release -= time.delta_secs();
+    if groovebox.until_release <= 0.0 && !groovebox.ringing.is_empty() {
+        groovebox.mute_strings();
+    }
     for cue in groovebox.outbox.drain(..) {
         let Cue {
             when,

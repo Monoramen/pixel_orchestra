@@ -17,7 +17,7 @@ const SPARE: [u8; 2] = [6, 7];
 const STEPS: u8 = 8;
 /// Дорожки погоды: ветер и дождь.
 const STORMS: [u8; Storm::COUNT] = [9, 10];
-/// Дорожка электропиано с тестовой карты.
+/// Дорожка электропиано из концерта.
 pub const CONCERT: u8 = 11;
 /// Тише этого погоду не слышно.
 const CALM: f32 = 0.03;
@@ -377,7 +377,7 @@ mod tests {
         }
         assert_eq!((started(&sounds), machines(&sounds)), (vec![6, 6, 6], 1));
         sounds.events.clear();
-        for id in ["woodblock", "snare", "woodblock"] {
+        for id in ["cowbell", "snare", "cowbell"] {
             sounds.play(crate::synth::bank::find(id).unwrap());
         }
         assert_eq!(started(&sounds), [7, 6, 7]);

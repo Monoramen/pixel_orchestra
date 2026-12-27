@@ -48,6 +48,8 @@ pub(crate) use draw::paint_high;
 #[cfg(test)]
 pub(crate) use draw::{paint_front, paint_ground};
 
+/// Подол героя на мосту выше листьев на дороге.
+const BRIDGE_HEIGHT: f32 = 40.0;
 /// После долгой паузы кадра листья не должны улетать за экран.
 const MAX_FRAME_SECONDS: f32 = 0.05;
 /// На таком расстоянии перед собой герой копает.
@@ -307,7 +309,9 @@ impl Nature {
         for foot in player.footfalls() {
             self.step(foot, player, place);
         }
-        self.touch_stones(player.ground(), place);
+        if !player.is_on_bridge() {
+            self.touch_stones(player.ground(), place);
+        }
         self.shed_leaves(seconds, player.ground(), place);
         self.move_leaves(seconds, player, place);
 
@@ -349,6 +353,11 @@ impl Nature {
     fn step(&mut self, foot: Vec2, player: &Player, place: Place) {
         let (tile, at) = (tile_at(foot), pixel(foot));
         let velocity = player.velocity();
+        if player.is_on_bridge() {
+            // Под ногами доски, а не то, что нарисовано на земле под мостом.
+            self.hear(Foley::Wood, tile, QUIET);
+            return;
+        }
         if self.is_water(place, at) {
             self.marks.ring(foot, 9.0);
             let colors = &['O', 'O', 'N'];
@@ -429,13 +438,18 @@ impl Nature {
     fn move_leaves(&mut self, seconds: f32, player: &Player, place: Place) {
         let walker = Walker {
             ground: player.ground(),
-            // В прыжке ноги листьев не задевают, только подол.
-            velocity: if player.is_airborne() {
+            // В прыжке ноги листьев не задевают, только подол. С моста до них не достать.
+            velocity: if player.is_airborne() || player.is_on_bridge() {
                 Vec2::ZERO
             } else {
                 player.velocity()
             },
-            hem: player.hem(),
+            hem: player.hem().map(|(mut place, velocity)| {
+                if player.is_on_bridge() {
+                    place.z += BRIDGE_HEIGHT;
+                }
+                (place, velocity)
+            }),
             wind: self.wind,
         };
         let brooks = &self.brooks;
@@ -489,6 +503,9 @@ impl Nature {
 
     /// Что сделает кнопка, если нажать её сейчас.
     fn action(&self, player: &Player, place: Place) -> Option<Action> {
+        if player.is_on_bridge() {
+            return None;
+        }
         let ground = player.ground();
         let aim = ground + Vec2::Y * FEET_MIDDLE + player.facing() * ARM;
         let tile = tile_at(aim);

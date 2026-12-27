@@ -167,7 +167,20 @@ fn save_concert() {
 fn concert_plays_in_the_world_under_lit_lanterns() {
     use bevy::state::app::StatesPlugin;
 
-    use crate::{state::StatePlugin, world::alley_map};
+    use crate::{
+        state::StatePlugin,
+        synth::Source,
+        world::{ItemSpot, drawn_map::parse},
+    };
+
+    let mut map = parse(&["@.."]);
+    let mut chunk = map.remove(IVec2::ZERO).unwrap();
+    chunk.lantern = Some(ItemSpot {
+        tile: IVec2::X,
+        source: Source::find("lantern").unwrap(),
+        phrase: 0,
+    });
+    map.insert(IVec2::ZERO, chunk);
 
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatesPlugin, StatePlugin))
@@ -177,7 +190,7 @@ fn concert_plays_in_the_world_under_lit_lanterns() {
         .init_resource::<Beats>()
         .init_resource::<Wakes>()
         .init_resource::<Assets<Image>>()
-        .insert_resource(alley_map())
+        .insert_resource(map)
         .add_message::<StepDue>()
         .add_plugins(ConcertPlugin);
     app.world_mut()
@@ -187,7 +200,7 @@ fn concert_plays_in_the_world_under_lit_lanterns() {
         next.set(state);
         app.update();
     };
-    enter(&mut app, GameState::Menu);
+    enter(&mut app, GameState::Places);
     assert!(!app.world().resource::<Sequencer>().is_playing());
     enter(&mut app, GameState::Explore);
     assert!(app.world().resource::<Sequencer>().is_playing());

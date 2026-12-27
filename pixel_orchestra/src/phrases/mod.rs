@@ -150,7 +150,7 @@ fn parse(file: &PhraseFile, bytes: &[u8]) -> Result<Phrase, file::FileError> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn own_file(id: &str) -> Option<Vec<u8>> {
+pub(crate) fn own_file(id: &str) -> Option<Vec<u8>> {
     use std::io::ErrorKind;
 
     let path = bevy::asset::io::file::FileAssetReader::get_base_path()
@@ -166,7 +166,7 @@ fn own_file(id: &str) -> Option<Vec<u8>> {
 
 /// В браузере нет файловой системы, там всегда встроенные фразы.
 #[cfg(target_arch = "wasm32")]
-fn own_file(_id: &str) -> Option<Vec<u8>> {
+pub(crate) fn own_file(_id: &str) -> Option<Vec<u8>> {
     None
 }
 

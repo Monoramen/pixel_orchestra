@@ -1,13 +1,9 @@
 //! Кто где живёт. У каждого места свои условия: влажность, тень, плодородие, близость воды и тропы.
 //! У каждого вида — границы, в которых ему хорошо. Чем лучше место подходит, тем вид чаще.
 //!
-//! Проходимость не меняется: твёрдое вырастает только на месте камня, куста или одинокого дерева,
-//! а в остальных местах растёт то, сквозь что можно пройти. Камень остаётся камнем: он звенит в `nature`.
+//! Деревья, кусты и цветы сажает сама локация, здесь только животные.
 
-use std::{
-    collections::{HashMap, HashSet},
-    ops::RangeInclusive,
-};
+use std::{collections::HashSet, ops::RangeInclusive};
 
 use bevy::math::{IVec2, Vec2};
 
@@ -41,8 +37,6 @@ mod salt {
     pub const WARMTH: u32 = 71;
     pub const FERTILITY: u32 = 72;
     pub const DENSITY: u32 = 73;
-    pub const PLANT: u32 = 74;
-    pub const LOOK: u32 = 75;
     /// Занимает по три числа на вид животного.
     pub const ANIMAL: u32 = 80;
 }
@@ -99,15 +93,11 @@ impl Habitat {
         let to_water = nearest(tile, area, |ground| ground == Ground::Water);
         let spots = |salt, scale| smooth(seed, salt, tile, scale);
         let damp = 1.0 - to_water / FAR as f32;
-        let zone = if area.is_ramon {
-            // Дорожка уже тайла, поэтому смотрим и по бокам, где стоят лапы.
-            let sides = [-6.0, 0.0, 6.0].map(|x| ramon::haunts::zone(doorstep(tile) + Vec2::X * x));
-            match sides.contains(&Zone::Street) {
-                true => Zone::Street,
-                false => sides[1],
-            }
-        } else {
-            Zone::of(ground)
+        // Дорожка уже тайла, поэтому смотрим и по бокам, где стоят лапы.
+        let sides = [-6.0, 0.0, 6.0].map(|x| ramon::haunts::zone(doorstep(tile) + Vec2::X * x));
+        let zone = match sides.contains(&Zone::Street) {
+            true => Zone::Street,
+            false => sides[1],
         };
         Self {
             ground,
@@ -129,13 +119,9 @@ impl Habitat {
 }
 
 /// Доля деревьев вокруг, ближние весят больше. В самой густой роще около единицы.
-/// Деревья усадьбы втрое выше и стоят реже: их кроны закрывают небо и над дальними клетками.
+/// Деревья высокие и стоят редко: их кроны закрывают небо и над дальними клетками.
 fn canopy(tile: IVec2, area: &Area) -> f32 {
-    let (reach, dense) = if area.is_ramon {
-        (4_i32, 0.2)
-    } else {
-        (2, 0.6_f32)
-    };
+    let (reach, dense) = (4_i32, 0.2_f32);
     let (mut trees, mut all) = (0.0, 0.0);
     for y in -reach..=reach {
         for x in -reach..=reach {
@@ -180,7 +166,7 @@ struct Niche {
 }
 
 const TURF: &[Ground] = &[Ground::Grass, Ground::TallGrass, Ground::Flowers];
-/// Ракушек здесь нет: в них прячутся маракасы.
+/// Ракушек здесь нет: в них прячутся райд.
 const SAND: &[Ground] = &[Ground::Sand];
 const WATERSIDE: &[Ground] = &[
     Ground::Water,
@@ -226,187 +212,6 @@ impl Niche {
     }
 }
 
-struct PlantSpecies {
-    looks: &'static [Plant],
-    /// Вместо чего вырастает: `None` — на пустом месте.
-    replaces: Option<Object>,
-    /// Какую часть лучших мест занимает.
-    share: f32,
-    niche: Niche,
-}
-
-const PLANTS: [PlantSpecies; 16] = [
-    PlantSpecies {
-        looks: &[Plant::Fern, Plant::FernSecond],
-        replaces: None,
-        share: 0.35,
-        niche: Niche {
-            moisture: 0.5..=1.0,
-            canopy: 0.25..=1.0,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::Toadstools],
-        replaces: None,
-        share: 0.12,
-        niche: Niche {
-            moisture: 0.45..=0.85,
-            canopy: 0.2..=0.8,
-            to_path: 1.0..=FAR as f32,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::BrownMushrooms],
-        replaces: None,
-        share: 0.12,
-        niche: Niche {
-            warmth: 0.0..=0.6,
-            canopy: 0.15..=0.9,
-            fertility: 0.45..=1.0,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::Cattail, Plant::CattailSecond],
-        replaces: None,
-        share: 0.4,
-        niche: Niche {
-            soil: &[Ground::Water],
-            moisture: 0.6..=1.0,
-            to_shore: 1.0..=1.0,
-            to_path: 2.0..=FAR as f32,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::WaterLily, Plant::LilyPads, Plant::LilyPads],
-        replaces: None,
-        share: 0.4,
-        niche: Niche {
-            soil: &[Ground::Water],
-            moisture: 0.6..=1.0,
-            to_shore: 2.0..=4.0,
-            to_path: 2.0..=FAR as f32,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::GuelderRose],
-        replaces: Some(Object::Bush),
-        share: 0.8,
-        niche: Niche {
-            moisture: 0.4..=1.0,
-            to_water: 1.0..=5.0,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::RoseHip],
-        replaces: Some(Object::Bush),
-        share: 0.8,
-        niche: Niche {
-            canopy: 0.0..=0.35,
-            fertility: 0.4..=1.0,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::LichenStone],
-        replaces: Some(Object::Stone),
-        share: 0.5,
-        niche: Niche {
-            moisture: 0.35..=1.0,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::Anthill],
-        replaces: Some(Object::Bush),
-        share: 0.6,
-        niche: Niche {
-            moisture: 0.0..=0.6,
-            canopy: 0.15..=1.0,
-            to_path: 1.0..=FAR as f32,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::MossyStump],
-        replaces: Some(Object::Tree),
-        share: 0.12,
-        niche: Niche {
-            canopy: 0.0..=0.45,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::MossyLog],
-        replaces: Some(Object::Tree),
-        share: 0.15,
-        niche: Niche {
-            moisture: 0.4..=1.0,
-            canopy: 0.0..=0.6,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::LilyOfTheValley],
-        replaces: None,
-        share: 0.2,
-        niche: Niche {
-            moisture: 0.4..=0.9,
-            canopy: 0.35..=1.0,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::Anemones],
-        replaces: None,
-        share: 0.12,
-        niche: Niche {
-            canopy: 0.1..=0.7,
-            fertility: 0.55..=1.0,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::Chanterelles],
-        replaces: None,
-        share: 0.12,
-        niche: Niche {
-            moisture: 0.5..=1.0,
-            canopy: 0.2..=0.9,
-            to_path: 2.0..=FAR as f32,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::Seaweed, Plant::SeaweedSecond],
-        replaces: None,
-        share: 0.5,
-        niche: Niche {
-            soil: SAND,
-            to_water: 1.0..=1.0,
-            to_path: 1.0..=FAR as f32,
-            ..ANY
-        },
-    },
-    PlantSpecies {
-        looks: &[Plant::LymeGrass, Plant::LymeGrassSecond],
-        replaces: None,
-        share: 0.25,
-        niche: Niche {
-            soil: SAND,
-            to_water: 3.0..=FAR as f32,
-            to_path: 1.0..=FAR as f32,
-            ..ANY
-        },
-    },
-];
-
-/// Где селится животное.
 struct AnimalSpecies {
     kind: AnimalKind,
     /// В какой части чанков с хорошим местом оно есть.
@@ -735,34 +540,6 @@ impl Ecology {
         }
     }
 
-    /// Что выросло в чанке: и на пустых местах, и вместо обычных камней, кустов и деревьев.
-    pub fn plants(&self, area: &Area) -> HashMap<IVec2, Plant> {
-        let grow = |(tile, place): &(IVec2, Habitat)| {
-            // Над источником и под ним пусто: растение его не заслоняет.
-            if area.has_item(*tile) || area.has_item(*tile + IVec2::Y) {
-                return None;
-            }
-            let object = area.cell(*tile).object;
-            let crowd = if object.is_none() {
-                0.2 + 1.2 * place.density
-            } else {
-                1.0
-            };
-            // Одно случайное число на клетку: виды делят её между собой.
-            let mut luck = chance(self.seed, salt::PLANT, *tile);
-            let species = PLANTS
-                .iter()
-                .filter(|species| species.replaces == object)
-                .find(|species| {
-                    luck -= species.share * crowd * species.niche.suits(place);
-                    luck < 0.0
-                })?;
-            let look = hash(self.seed, salt::LOOK, *tile) as usize % species.looks.len();
-            Some((*tile, species.looks[look]))
-        };
-        self.places.iter().filter_map(grow).collect()
-    }
-
     /// Кто живёт в чанке.
     pub fn animals(&self, area: &Area, spots: &Spots) -> Vec<Dweller> {
         let tree_at = |tile: IVec2| spots.tops.iter().find(|(top, _)| *top == tile).copied();
@@ -772,7 +549,7 @@ impl Ecology {
             let salt = salt::ANIMAL + 3 * kind as u32;
             let share = match kind {
                 // Норы уже наперечёт, случай здесь ни при чём.
-                AnimalKind::Fox if area.is_ramon => 1.0,
+                AnimalKind::Fox => 1.0,
                 AnimalKind::Bee if spots.blooms.len() >= FLOWER_BED => AT_BED,
                 _ => species.share,
             };
@@ -780,11 +557,9 @@ impl Ecology {
                 continue;
             }
             let homes = match kind {
-                AnimalKind::Fox if area.is_ramon => spots.dens.clone(),
-                AnimalKind::Dragonfly if area.is_ramon => {
-                    spots.pools.iter().map(|(tile, _)| *tile).collect()
-                }
-                AnimalKind::Pigeon if area.is_ramon => {
+                AnimalKind::Fox => spots.dens.clone(),
+                AnimalKind::Dragonfly => spots.pools.iter().map(|(tile, _)| *tile).collect(),
+                AnimalKind::Pigeon => {
                     let roosts = spots.roosts.iter();
                     roosts.map(|roost| tile_at(roost.place)).collect()
                 }
@@ -877,127 +652,13 @@ impl Ecology {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
-    use crate::world::{WorldMap, generator::Generator, view};
-
-    /// Обходит квадрат чанков вокруг старта.
-    fn walk(seed: u32, radius: i32, mut visit: impl FnMut(&Ecology, &Area)) {
-        let generator = Generator::new(seed);
-        let mut map = WorldMap::new(generator.start());
-        let coords = |radius: i32| {
-            (-radius..=radius).flat_map(move |y| (-radius..=radius).map(move |x| IVec2::new(x, y)))
-        };
-        for coord in coords(radius + 1) {
-            map.insert(coord, generator.chunk(coord));
-        }
-        for coord in coords(radius) {
-            let area = Area::around(coord, &map, &generator);
-            visit(&Ecology::new(generator.seed(), coord, &area), &area);
-        }
-    }
+    use crate::world::{Location, WorldMap, generator::Generator, view};
 
     #[test]
-    fn plants_never_change_where_the_hero_can_walk() {
-        let passable = [
-            Plant::Fern,
-            Plant::FernSecond,
-            Plant::Toadstools,
-            Plant::BrownMushrooms,
-            Plant::LilyOfTheValley,
-            Plant::Anemones,
-            Plant::Chanterelles,
-        ];
-        let on_sand = [
-            Plant::LymeGrass,
-            Plant::LymeGrassSecond,
-            Plant::Seaweed,
-            Plant::SeaweedSecond,
-        ];
-        let floating = [
-            Plant::Cattail,
-            Plant::CattailSecond,
-            Plant::WaterLily,
-            Plant::LilyPads,
-        ];
-        for seed in 0..20 {
-            walk(seed, 2, |ecology, area| {
-                for (tile, plant) in ecology.plants(area) {
-                    let cell = area.cell(tile);
-                    let fits = match cell.object {
-                        Some(_) => ![&passable[..], &floating, &on_sand]
-                            .concat()
-                            .contains(&plant),
-                        None if cell.ground == Ground::Water => floating.contains(&plant),
-                        None if cell.ground == Ground::Sand => on_sand.contains(&plant),
-                        None => passable.contains(&plant),
-                    };
-                    if cell.object == Some(Object::Stone) {
-                        assert_eq!(plant, Plant::LichenStone);
-                    }
-                    assert!(fits, "seed {seed}, {tile}: {plant:?} на {cell:?}");
-                    assert!(!matches!(
-                        cell.ground,
-                        Ground::Path | Ground::Gravel | Ground::Ford
-                    ));
-                    assert!(!area.has_item(tile), "seed {seed}, {tile}");
-                }
-            });
-        }
-    }
-
-    #[test]
-    fn every_species_is_met_not_far_from_the_start() {
-        let worlds = 30;
-        let mut rare: HashMap<String, u32> = HashMap::new();
-        let mut total = [0; 2];
-        for seed in 0..worlds {
-            let mut met = HashSet::new();
-            walk(seed, 3, |ecology, area| {
-                let plants = ecology.plants(area);
-                let grown = view::plants(ecology.coord, area, &plants);
-                let animals = ecology.animals(area, &view::spots(ecology.coord, area, &grown));
-                total[0] += plants.len();
-                total[1] += animals.len();
-                met.extend(plants.values().map(|plant| format!("{plant:?}")));
-                met.extend(animals.iter().map(|life| format!("{:?}", life.kind)));
-            });
-            for name in met {
-                *rare.entry(name).or_default() += 1;
-            }
-        }
-        let mut rare: Vec<_> = rare.into_iter().collect();
-        rare.sort_by_key(|(_, count)| *count);
-        let chunks = worlds as usize * 49;
-        println!("в скольких мирах из {worlds} встретился вид: {rare:?}");
-        println!(
-            "на чанк: растений {}, животных {:.1}",
-            total[0] / chunks,
-            total[1] as f32 / chunks as f32
-        );
-        assert_eq!(rare.len(), 21 + ANIMALS.len());
-        // Лису и ежа встретить — удача.
-        let is_met = |(name, count): &(String, u32)| match name.as_str() {
-            "Fox" | "Hedgehog" => *count >= worlds / 5,
-            _ => *count >= worlds * 2 / 3,
-        };
-        assert!(rare.iter().all(is_met), "{rare:?}");
-    }
-
-    #[test]
-    fn same_place_always_gets_the_same_life() {
-        let life = || {
-            let mut all = Vec::new();
-            walk(7, 1, |ecology, area| {
-                let plants = ecology.plants(area);
-                all.push((ecology.animals(area, &Spots::default()), plants));
-            });
-            all
-        };
-        assert_eq!(life(), life());
-    }
-
-    #[test]
-    fn ferns_and_foxes_like_shade_and_butterflies_live_everywhere() {
+    fn foxes_like_shade_and_butterflies_live_everywhere() {
         let glade = Habitat {
             ground: Ground::Flowers,
             zone: Zone::Wild,
@@ -1016,8 +677,6 @@ mod tests {
             canopy: 0.8,
             ..glade
         };
-        let fern = &PLANTS[0].niche;
-        assert_eq!((fern.suits(&glade), fern.suits(&grove)), (0.0, 1.0));
         let suits = |kind: AnimalKind| {
             let species = ANIMALS.iter().find(|species| species.kind == kind);
             let niche = &species.unwrap().niche;
@@ -1031,7 +690,7 @@ mod tests {
     /// В усадьбе есть все, кому там место, лис и ежей мало, и живут они только среди деревьев.
     #[test]
     fn estate_has_few_foxes_and_birds_on_the_tree_tops() {
-        let generator = Generator::ramon(1);
+        let generator = Generator::new(Location::Ramon, 1);
         let map = WorldMap::new(generator.start());
         let middle = crate::world::chunk_of(generator.start());
         const RADIUS: i32 = 14;

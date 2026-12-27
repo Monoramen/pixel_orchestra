@@ -150,20 +150,14 @@ fn beast_sprite(art: &GameArt, index: usize) -> Sprite {
     }
 }
 
-/// Животные — потомки чанка: выгружаются вместе с ним. В изометрии они объёмные.
-pub(super) fn spawn(
-    commands: &mut Commands,
-    art: &GameArt,
-    root: Entity,
-    animals: Vec<Dweller>,
-    is_isometric: bool,
-) {
+/// Животные — потомки чанка: выгружаются вместе с ним.
+pub(super) fn spawn(commands: &mut Commands, art: &GameArt, root: Entity, animals: Vec<Dweller>) {
     for dweller in animals {
-        let life = settle(&dweller, is_isometric);
+        let life = settle(&dweller, true);
         let kind = life.kind;
         let perch = dweller.tree.filter(|_| life.sits_on_top());
         let perch = perch.map(|(_, plant)| plant);
-        if let Some([index, shadow]) = beast_frames(&life).filter(|_| is_isometric) {
+        if let Some([index, shadow]) = beast_frames(&life) {
             let shadow = Sprite {
                 color: Color::WHITE.with_alpha(SHADOW_OPACITY),
                 ..beast_sprite(art, shadow)
@@ -338,7 +332,7 @@ mod tests {
     use super::*;
     use crate::{
         weather::Weather,
-        world::{Area, chunk_of, drawn_map::parse, generator::Generator, view},
+        world::{Area, Location, chunk_of, drawn_map::parse, generator::Generator, view},
     };
 
     fn on_ground(kind: AnimalKind, tile: IVec2) -> Dweller {
@@ -362,7 +356,7 @@ mod tests {
             let root = commands.spawn_empty().id();
             let kinds = [AnimalKind::Hedgehog, AnimalKind::Fox];
             let animals = kinds.map(|kind| on_ground(kind, IVec2::X * 8)).to_vec();
-            spawn(&mut commands, &art, root, animals, true);
+            spawn(&mut commands, &art, root, animals);
         });
         for _ in 0..60 {
             app.update();
@@ -411,15 +405,20 @@ mod tests {
         app.add_systems(Startup, |mut commands: Commands, art: Res<GameArt>| {
             let root = commands.spawn_empty().id();
             let animals = vec![on_ground(AnimalKind::Hedgehog, IVec2::X)];
-            spawn(&mut commands, &art, root, animals, false);
+            spawn(&mut commands, &art, root, animals);
         });
         for _ in 0..5 {
             app.update();
         }
         let mut sprites = app.world_mut().query::<(&Animal, &Sprite)>();
-        let (_, sprite) = sprites.single(app.world()).unwrap();
-        let hidden = frame(AnimalKind::Hedgehog, crate::art::animals::Pose::Alert);
-        assert_eq!(sprite.texture_atlas.as_ref().unwrap().index, hidden);
+        let (animal, sprite) = sprites.single(app.world()).unwrap();
+        let hidden = crate::art::animals::Pose::Alert;
+        assert_eq!(
+            frame(AnimalKind::Hedgehog, animal.life.pose()),
+            frame(AnimalKind::Hedgehog, hidden)
+        );
+        let [index, _] = beast_frames(&animal.life).unwrap();
+        assert_eq!(sprite.texture_atlas.as_ref().unwrap().index, index);
     }
 
     /// В изометрии зверь поворачивается туда, куда бежит, а в прыжке его тень остаётся на земле.
@@ -438,7 +437,7 @@ mod tests {
         app.add_systems(Startup, |mut commands: Commands, art: Res<GameArt>| {
             let root = commands.spawn_empty().id();
             let animals = vec![on_ground(AnimalKind::Hare, IVec2::X)];
-            spawn(&mut commands, &art, root, animals, true);
+            spawn(&mut commands, &art, root, animals);
         });
         let mut highest: f32 = 0.0;
         for _ in 0..20 {
@@ -460,7 +459,7 @@ mod tests {
     /// Герой гоняет живность усадьбы, но ни на улицу, ни на лужайку никто из зверей не выходит.
     #[test]
     fn beasts_of_the_estate_never_step_on_a_street() {
-        let generator = Generator::ramon(1);
+        let generator = Generator::new(Location::Ramon, 1);
         let mut map = WorldMap::new(generator.start());
         // Лисы живут только у нор, поэтому смотрим вокруг первой из них и у ворот.
         let den = (0..900)

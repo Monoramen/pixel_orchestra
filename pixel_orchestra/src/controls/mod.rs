@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 pub use names::{key_label, pad_label};
 
-use crate::{groovebox, sequencer, state::GameState, ui};
+use crate::{groovebox, minimap, sequencer, state::GameState, ui};
 
 /// Отклонение стика, которое ещё не считается движением.
 const STICK_DEAD_ZONE: f32 = 0.25;
@@ -34,6 +34,8 @@ pub enum Action {
     Style,
     /// Другой герой.
     Skin,
+    /// Боковая панель: трек, погода, скорость.
+    Sidebar,
 }
 
 /// Кнопка любого устройства.
@@ -44,7 +46,7 @@ pub enum Input {
 }
 
 impl Action {
-    pub const COUNT: usize = 12;
+    pub const COUNT: usize = 13;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Up,
         Self::Down,
@@ -58,6 +60,7 @@ impl Action {
         Self::Map,
         Self::Style,
         Self::Skin,
+        Self::Sidebar,
     ];
 
     pub fn name(self) -> &'static str {
@@ -74,6 +77,7 @@ impl Action {
             Self::Map => "КАРТА",
             Self::Style => "РИСУНОК",
             Self::Skin => "ГЕРОЙ",
+            Self::Sidebar => "ПАНЕЛЬ",
         }
     }
 
@@ -123,6 +127,7 @@ impl Default for Bindings {
                 Action::Map => Key::KeyM,
                 Action::Style => Key::KeyV,
                 Action::Skin => Key::KeyC,
+                Action::Sidebar => Key::KeyP,
             }),
             pads: Action::ALL.map(|action| match action {
                 Action::Act => Some(Pad::South),
@@ -201,9 +206,13 @@ fn is_busy(state: GameState, input: Input) -> bool {
         GameState::Explore => false,
         GameState::Sequencer => ui::uses(input) || sequencer::uses(input),
         GameState::Groovebox => ui::uses(input) || groovebox::uses(input),
-        GameState::Loading | GameState::Menu | GameState::Paused | GameState::Settings => {
-            ui::uses(input)
-        }
+        // Клавишами ходьбы карту двигают.
+        GameState::Map => minimap::uses(input),
+        GameState::Loading
+        | GameState::Menu
+        | GameState::Places
+        | GameState::Paused
+        | GameState::Settings => ui::uses(input),
     }
 }
 

@@ -1,9 +1,14 @@
-//! Где на холсте 320×180 лежат ручки, звуки, кнопки, шаги и клавиши пианино.
+//! Где на холсте 320×180 лежат вкладки, дорожки, пэды, клавиши, гриф, ручки и шаги.
+//!
+//! Сверху вниз: шапка, рабочий ряд (дорожки, игра, настройки звука), шаги и строка подсказки.
 
 use bevy::math::{IRect, IVec2};
-use synth_engine::ParamId;
+use synth_engine::{MachineKind, ParamId};
 
-use super::sounds::KNOBS;
+use super::{
+    guitar::{FRETS, ROOTS, STRINGS},
+    sounds::KNOBS,
+};
 use crate::{
     sequencer::{LOOP_STEPS, STEPS_PER_BEAT},
     song::{GUEST, TRACKS},
@@ -13,14 +18,65 @@ use crate::{
 pub const DEVICE: IRect = rect(4, 2, 284, 176);
 /// Кнопка в углу экрана, которая открывает и закрывает прибор. Стоит под кнопкой сетки.
 pub const TOGGLE: IRect = rect(292, 32, 24, 24);
-pub const SCREEN: IRect = rect(14, 18, 104, 66);
-/// Окошко банка: чей звук стоит на дорожке.
-pub const BANK_WINDOW: IRect = rect(119, 90, 36, 45);
+/// Экран: чей звук, какая модель и волна.
+pub const SCREEN: IRect = rect(53, 21, 103, 34);
+/// Тёмные панели корпуса: дорожки, игра, настройки, шаги.
+pub const PANELS: [IRect; 4] = [
+    rect(7, 20, 44, 103),
+    rect(52, 20, 105, 103),
+    rect(158, 20, 127, 103),
+    rect(7, 124, 278, 51),
+];
+/// Число ударов в минуту между «−» и «+».
+pub const TEMPO: IRect = rect(244, 6, 26, 12);
+/// Дорожка ползунка громкости.
+pub const SLIDER: IRect = rect(191, 114, 60, 5);
+/// Гриф целиком.
+pub const NECK: IRect = rect(53, 58, 103, 36);
+/// Где начинается строка подсказки.
+pub const HELP: IVec2 = IVec2::new(11, 167);
 
 /// Клавиш пианино: две октавы.
 pub const PIANO_KEYS: usize = 24;
 /// Клавиши одной октавы, перед которыми стоят белые. У чёрной — номер белой слева от неё.
 const WHITES: [i32; 12] = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+
+/// Модели звука на пэдах ударных.
+pub const PADS: [MachineKind; 12] = [
+    MachineKind::KickDeep,
+    MachineKind::KickHard,
+    MachineKind::Tom,
+    MachineKind::Snare,
+    MachineKind::Clap,
+    MachineKind::Rim,
+    MachineKind::Hat,
+    MachineKind::Cymbal,
+    MachineKind::Cowbell,
+    MachineKind::Modal,
+    MachineKind::Chip,
+    MachineKind::Air,
+];
+
+/// Вкладка прибора: на чём играют.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Family {
+    #[default]
+    Drums,
+    Synths,
+    Guitar,
+}
+
+impl Family {
+    pub const ALL: [Self; 3] = [Self::Drums, Self::Synths, Self::Guitar];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Drums => "БАРАБАНЫ",
+            Self::Synths => "СИНТЫ",
+            Self::Guitar => "ГИТАРА",
+        }
+    }
+}
 
 pub const fn is_black(key: usize) -> bool {
     matches!(key % 12, 1 | 3 | 6 | 8 | 10)
@@ -77,40 +133,38 @@ impl Page {
     }
 }
 
-/// Место ручки вместе с подписью.
-const KNOB_CELL: IVec2 = IVec2::new(36, 34);
+/// Место ручки вместе с названием и значением.
+const KNOB_CELL: IVec2 = IVec2::new(31, 36);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Button {
+    /// Записывать сыгранное в шаги.
+    Record,
     PlayStop,
+    Undo,
     Slower,
     Faster,
-    Undo,
-    /// Убрать все шаги выбранного звука.
+    /// Убрать все шаги выбранной дорожки.
     Clear,
-    /// Пианино вместо шагов.
-    Keys,
-    /// Записывать сыгранные ноты в шаги.
-    Record,
 }
 
 impl Button {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
+        Self::Record,
         Self::PlayStop,
+        Self::Undo,
         Self::Slower,
         Self::Faster,
-        Self::Undo,
         Self::Clear,
-        Self::Keys,
-        Self::Record,
     ];
 }
 
 /// От чего зависит, какие кнопки есть на приборе.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Panel {
-    /// Вместо шагов открыто пианино.
-    pub piano: bool,
+    pub family: Family,
+    /// Вкладка гитары открыта, а гитары на дорожке ещё нет: вместо аккордов одна кнопка.
+    pub no_guitar: bool,
     /// Есть кнопка гостя.
     pub guest: bool,
 }
@@ -118,6 +172,7 @@ pub struct Panel {
 /// Всё, на что можно нажать.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Target {
+    Family(Family),
     /// Ручка на открытой странице, по порядку.
     Knob(usize),
     Tab(Page),
@@ -127,90 +182,131 @@ pub enum Target {
     Sound(bool),
     /// Ползунок громкости выбранного звука.
     Volume,
+    /// Дорожка.
     Pad(usize),
+    /// Пэд ударных, место в `PADS`.
+    Model(usize),
     Button(Button),
     Step(usize),
     /// Клавиша пианино, от нуля.
     Key(usize),
     /// Сдвинуть пианино на октаву вверх (`true`) или вниз.
     Octave(bool),
+    /// Струна от толстой к тонкой и лад.
+    Fret(usize, usize),
+    /// Аккорд от этого тона, место в `ROOTS`.
+    Chord(usize),
+    /// Мажор, минор, септаккорд или квинта.
+    Quality,
+    /// Ударить по струнам вверх (`true`) или вниз.
+    Strum(bool),
+    PutGuitar,
 }
 
 impl Target {
     /// Чёрные клавиши идут раньше белых: они сверху.
-    pub fn all(Panel { piano, guest }: Panel) -> impl Iterator<Item = Self> {
-        let black = (0..PIANO_KEYS).filter(|key| is_black(*key));
-        let white = (0..PIANO_KEYS).filter(|key| !is_black(*key));
-        let keys = black
-            .chain(white)
-            .map(Self::Key)
-            .chain([false, true].map(Self::Octave))
-            .filter(move |_| piano);
-        let steps = (0..LOOP_STEPS).map(Self::Step).filter(move |_| !piano);
-        (0..KNOBS)
-            .map(Self::Knob)
-            .chain(Page::ALL.map(Self::Tab))
-            .chain([false, true].map(Self::Machine))
-            .chain([false, true].map(Self::Sound))
-            .chain([Self::Volume])
-            .chain((0..TRACKS).map(Self::Pad))
-            .chain(guest.then_some(Self::Pad(GUEST)))
+    pub fn all(panel: Panel) -> impl Iterator<Item = Self> {
+        let play: Vec<Self> = match panel.family {
+            Family::Drums => (0..PADS.len()).map(Self::Model).collect(),
+            Family::Synths => {
+                let black = (0..PIANO_KEYS).filter(|key| is_black(*key));
+                let white = (0..PIANO_KEYS).filter(|key| !is_black(*key));
+                black
+                    .chain(white)
+                    .map(Self::Key)
+                    .chain([false, true].map(Self::Octave))
+                    .collect()
+            }
+            Family::Guitar if panel.no_guitar => vec![Self::PutGuitar],
+            Family::Guitar => (0..STRINGS)
+                .flat_map(|string| (0..FRETS).map(move |fret| Self::Fret(string, fret)))
+                .chain((0..ROOTS.len()).map(Self::Chord))
+                .chain([Self::Quality])
+                .chain([false, true].map(Self::Strum))
+                .collect(),
+        };
+        Family::ALL
+            .map(Self::Family)
+            .into_iter()
             .chain(Button::ALL.map(Self::Button))
-            .chain(keys)
-            .chain(steps)
+            .chain((0..TRACKS).map(Self::Pad))
+            .chain(panel.guest.then_some(Self::Pad(GUEST)))
+            .chain([false, true].map(Self::Sound))
+            .chain([false, true].map(Self::Machine))
+            .chain(play)
+            .chain(Page::ALL.map(Self::Tab))
+            .chain((0..KNOBS).map(Self::Knob))
+            .chain([Self::Volume])
+            .chain((0..LOOP_STEPS).map(Self::Step))
+    }
+
+    /// Нота, которую держат: по таким местам мышь скользит, не отпуская кнопку.
+    pub fn is_note(self) -> bool {
+        matches!(self, Self::Key(_) | Self::Fret(..))
     }
 
     pub fn rect(self) -> IRect {
         match self {
+            Self::Family(family) => rect(46 + family as i32 * 41, 6, 40, 12),
             Self::Knob(slot) => {
                 let index = slot as i32;
-                let corner = IVec2::new(138, 16) + IVec2::new(index % 4, index / 4) * KNOB_CELL;
+                let corner = IVec2::new(159 + index % 4 * KNOB_CELL.x, 34 + index / 4 * 37);
                 IRect::from_corners(corner, corner + KNOB_CELL)
             }
-            Self::Tab(page) => rect(138 + page as i32 * 29, 6, 27, 10),
-            Self::Machine(false) => rect(16, 28, 13, 11),
-            Self::Machine(true) => rect(103, 28, 13, 11),
-            Self::Sound(false) => rect(119, 90, 36, 12),
-            // Щелчок по самому инструменту тоже ставит следующий.
-            Self::Sound(true) => rect(119, 102, 36, 33),
-            Self::Volume => rect(123, 18, 11, 66),
-            // Гость стоит над экраном, рядом с названием прибора.
-            Self::Pad(GUEST) => rect(84, 5, 34, 11),
+            Self::Tab(page) => rect(159 + page as i32 * 25, 21, 24, 11),
+            Self::Sound(next) => rect(if next { 96 } else { 54 }, 22, 8, 11),
+            Self::Machine(next) => rect(if next { 147 } else { 105 }, 22, 8, 11),
+            Self::Volume => rect(187, 111, 68, 11),
             Self::Pad(index) => {
+                // Между ударными и мелодией просвет.
+                let gap = if index >= 3 { 2 } else { 0 };
+                rect(8, 21 + index as i32 * 14 + gap, 42, 13)
+            }
+            Self::Model(index) => {
                 let index = index as i32;
-                rect(14 + index % 3 * 35, 90 + index / 3 * 24, 32, 21)
+                rect(53 + index % 3 * 35, 58 + index / 3 * 16, 33, 15)
             }
             Self::Button(button) => match button {
-                Button::PlayStop => rect(160, 90, 30, 45),
-                Button::Slower => rect(196, 90, 24, 21),
-                Button::Faster => rect(257, 90, 24, 21),
-                Button::Undo => rect(196, 114, 19, 21),
-                Button::Clear => rect(218, 114, 19, 21),
-                Button::Keys => rect(240, 114, 19, 21),
-                Button::Record => rect(262, 114, 19, 21),
+                Button::Record => rect(172, 6, 16, 12),
+                Button::PlayStop => rect(189, 6, 20, 12),
+                Button::Undo => rect(210, 6, 17, 12),
+                Button::Slower => rect(230, 6, 13, 12),
+                Button::Faster => rect(271, 6, 13, 12),
+                Button::Clear => rect(238, 125, 44, 11),
             },
             Self::Step(step) => {
                 let step = step as i32;
-                let gap = step / STEPS_PER_BEAT as i32 * 4;
-                rect(14 + step * 16 + gap, 141, 14, 30)
+                let gap = step / STEPS_PER_BEAT as i32 * 5;
+                rect(11 + step * 16 + gap, 140, 15, 24)
             }
             Self::Key(key) => {
                 let white = key as i32 / 12 * 7 + WHITES[key % 12];
                 if is_black(key) {
-                    rect(36 + white * 16 + 11, 141, 10, 18)
+                    rect(56 + white * 7 + 4, 58, 5, 28)
                 } else {
-                    rect(36 + white * 16, 141, 16, 30)
+                    rect(56 + white * 7, 58, 7, 49)
                 }
             }
-            Self::Octave(false) => rect(14, 141, 20, 30),
-            Self::Octave(true) => rect(262, 141, 20, 30),
+            Self::Octave(false) => rect(53, 110, 32, 11),
+            Self::Octave(true) => rect(124, 110, 32, 11),
+            // Как на табулатуре: тонкая струна сверху.
+            Self::Fret(string, fret) => {
+                let (row, fret) = ((STRINGS - 1 - string) as i32, fret as i32);
+                let x = if fret == 0 { 0 } else { 7 + (fret - 1) * 8 };
+                let width = if fret == 0 { 7 } else { 8 };
+                rect(NECK.min.x + x, NECK.min.y + row * 6, width, 6)
+            }
+            Self::Chord(root) => {
+                // «Соль» длиннее остальных.
+                let wide = if root > 4 { 6 } else { 0 };
+                let width = if root == 4 { 19 } else { 13 };
+                rect(53 + root as i32 * 14 + wide, 97, width, 11)
+            }
+            Self::Quality => rect(53, 110, 36, 11),
+            Self::Strum(false) => rect(91, 110, 32, 11),
+            Self::Strum(true) => rect(124, 110, 32, 11),
+            Self::PutGuitar => rect(64, 88, 81, 15),
         }
-    }
-
-    /// Клетка с нотами посередине шага, того же размера, что в сетке.
-    pub fn note_cell(step: usize) -> IRect {
-        let key = Self::Step(step).rect();
-        rect(key.min.x, key.min.y + 7, key.width(), 16)
     }
 
     /// Параметр, которым управляет ручка или ползунок.
@@ -233,11 +329,6 @@ impl Target {
     }
 }
 
-/// Деление шкалы темпа, под числом между «−» и «+».
-pub fn tempo_mark(index: usize) -> IRect {
-    rect(224 + index as i32 * 6, 108, 5, 2)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,9 +340,19 @@ mod tests {
     use bevy::math::UVec2;
 
     fn panels() -> impl Iterator<Item = Panel> {
-        [(false, false), (false, true), (true, false), (true, true)]
-            .into_iter()
-            .map(|(piano, guest)| Panel { piano, guest })
+        let views = [
+            (Family::Drums, false),
+            (Family::Synths, false),
+            (Family::Guitar, false),
+            (Family::Guitar, true),
+        ];
+        views.into_iter().flat_map(|(family, no_guitar)| {
+            [false, true].map(|guest| Panel {
+                family,
+                no_guitar,
+                guest,
+            })
+        })
     }
 
     #[test]
@@ -261,11 +362,9 @@ mod tests {
             for (index, target) in targets.iter().enumerate() {
                 let rect = target.rect();
                 assert!(contains(DEVICE, rect.min) && contains(DEVICE, rect.max - 1));
-                // Стрелки выбора модели лежат на экране.
-                let on_screen = matches!(target, Target::Machine(_));
-                assert_eq!(!rect.intersect(SCREEN).is_empty(), on_screen);
-                let in_window = matches!(target, Target::Sound(_));
-                assert_eq!(!rect.intersect(BANK_WINDOW).is_empty(), in_window);
+                // На экране лежат только стрелки выбора звука и модели.
+                let on_screen = matches!(target, Target::Machine(_) | Target::Sound(_));
+                assert_eq!(!rect.intersect(SCREEN).is_empty(), on_screen, "{target:?}");
                 for other in &targets[index + 1..] {
                     // Чёрные клавиши лежат на белых.
                     if !matches!((target, other), (Target::Key(_), Target::Key(_))) {
@@ -300,7 +399,7 @@ mod tests {
             let missed: Vec<_> = Target::all(panel)
                 .filter(|target| !reached.contains(target))
                 .collect();
-            assert!(missed.is_empty(), "{missed:?}");
+            assert!(missed.is_empty(), "{panel:?}: {missed:?}");
         }
     }
 
@@ -311,11 +410,19 @@ mod tests {
             let rect = Target::Key(key).rect();
             let point = IVec2::new(rect.center().x, rect.max.y - 2);
             let panel = Panel {
-                piano: true,
-                guest: false,
+                family: Family::Synths,
+                ..Panel::default()
             };
             assert_eq!(Target::at(point, panel), Some(Target::Key(key)));
         }
+    }
+
+    #[test]
+    fn neck_is_covered_by_frets() {
+        let area = |rect: IRect| rect.width() * rect.height();
+        let frets =
+            (0..STRINGS).flat_map(|string| (0..FRETS).map(move |f| Target::Fret(string, f)));
+        assert_eq!(frets.map(|fret| area(fret.rect())).sum::<i32>(), area(NECK));
     }
 
     #[test]

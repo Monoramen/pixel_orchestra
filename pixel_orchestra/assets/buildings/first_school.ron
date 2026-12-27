@@ -1,0 +1,54 @@
+// Первая школа на Школьной улице: длинный бревенчатый дом в резных наличниках под ржавым шифером,
+// с дощатой пристройкой. Образец — `assets/ramon/other/pervaya-shkola.png`. Описана фасадом на юг,
+// а стоит фасадом на восток.
+(
+    size: (420, 135),
+    faces_east: true,
+    shadow: 34,
+    body: Parts([
+        // Пристройка с торца.
+        Walls(
+            at: (2, 16, 0),
+            size: (40, 100, 56),
+            south: [
+                Rect(x: [0], y: 0, size: (40, 56), color: 'b'),
+                Rect(x: [0], y: 21, size: (40, 1), color: 'B'),
+                Rect(x: [0], y: 29, size: (40, 1), color: 'B'),
+                Rect(x: [0], y: 37, size: (40, 1), color: 'B'),
+                Rect(x: [0], y: 45, size: (40, 1), color: 'B'),
+                Fieldstone(14),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (100, 56), color: 'b'),
+                Rect(x: [0], y: 21, size: (100, 1), color: 'B'),
+                Rect(x: [0], y: 29, size: (100, 1), color: 'B'),
+                Rect(x: [0], y: 37, size: (100, 1), color: 'B'),
+                Rect(x: [0], y: 45, size: (100, 1), color: 'B'),
+                Fieldstone(14),
+            ],
+        ),
+        Roof(at: (-2, 12, 56), size: (48, 108, 22), shape: Ridged, skin: Slate),
+        Walls(
+            at: (40, 4, 0),
+            size: (378, 127, 80),
+            south: [
+                Logs,
+                LogEnds([0, 116, 247, 372]),
+                Fieldstone(16),
+                Carved(x: [28, 60, 95, 185, 276, 310, 346], y: 32, size: (14, 34), frame: 'w', edge: 'l'),
+                Carved(x: [147], y: 32, size: (20, 34), frame: 'w', edge: 'l', is_shut: true),
+                Carved(x: [221], y: 32, size: (14, 34), frame: 'e', edge: 'n'),
+                // Табличка.
+                Rect(x: [237], y: 42, size: (8, 10), color: 'ё'),
+            ],
+            east: [Logs, LogEnds([0, 121]), Fieldstone(16)],
+        ),
+        // Карниз и крыша.
+        Block(at: (37, 1, 79), size: (384, 133, 4), skin: Plain('Ц', 'Ф', 'Ц')),
+        Roof(at: (33, -3, 83), size: (392, 141, 58), shape: Hipped, skin: Slate),
+        // Печная труба.
+        Block(at: (260, 56, 118), size: (20, 20, 42), skin: Brick),
+        Block(at: (258, 54, 160), size: (24, 24, 5), skin: Brick),
+        Block(at: (263, 59, 165), size: (14, 14, 1), skin: Plain('k', 'k', 'k')),
+    ]),
+)

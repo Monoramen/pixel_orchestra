@@ -93,6 +93,14 @@ impl Engine {
         self.midi.settings = kit.midi;
     }
 
+    /// Уровни хоруса и комнаты от 0 до 1 на гитарной дорожке. Нули дают сухой звук.
+    /// Настройка сохраняется при смене набора. По умолчанию эффекты только на чистом звуке.
+    pub fn set_guitar_fx(&mut self, track: u8, chorus: f32, reverb: f32) {
+        if let Some(track) = self.tracks.get_mut(usize::from(track)) {
+            track.set_guitar_fx(chorus, reverb);
+        }
+    }
+
     /// Разбирает одно MIDI-сообщение по настройкам набора. Событие нужно передать в [`Self::process`].
     pub fn decode_midi(&mut self, message: &[u8]) -> Option<Event> {
         self.midi.decode(message)

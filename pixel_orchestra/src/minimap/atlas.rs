@@ -35,6 +35,15 @@ impl Atlas {
     pub fn at(&self, tile: IVec2) -> Option<char> {
         self.0.get(&tile).copied()
     }
+
+    /// Прямоугольник, в который помещается всё увиденное не дальше `reach` тайлов от героя.
+    pub fn bounds(&self, hero: IVec2, reach: i32) -> IRect {
+        let near = IRect::from_center_half_size(hero, IVec2::splat(reach));
+        let tiles = self.0.keys().filter(|tile| near.contains(**tile));
+        tiles.fold(IRect::from_corners(hero, hero + 1), |all, tile| {
+            all.union(IRect::from_corners(*tile, tile + 1))
+        })
+    }
 }
 
 fn color(map: &WorldMap, tile: IVec2, has_brook: impl Fn(IVec2) -> bool) -> Option<char> {
@@ -50,8 +59,7 @@ fn color(map: &WorldMap, tile: IVec2, has_brook: impl Fn(IVec2) -> bool) -> Opti
                 'V'
             }
         }
-        (Some(Object::Cottage | Object::Wall), _) => '9',
-        (Some(Object::Fence), _) => '5',
+        (Some(Object::Wall), _) => '9',
         (None, Ground::Gravel) => 'i',
         (Some(Object::Stone), _) => 'i',
         _ if has_brook(tile) => 'N',
@@ -89,12 +97,15 @@ mod tests {
     use super::*;
     use crate::{
         art::palette,
-        world::{around_start, chunk_of, drawn_map::parse},
+        world::{
+            chunk_of,
+            drawn_map::{meadow, parse},
+        },
     };
 
     #[test]
     fn everything_in_sight_is_opened_and_remembered() {
-        let mut map = around_start(42, LOAD_RADIUS + 1);
+        let mut map = meadow(LOAD_RADIUS + 1);
         let mut atlas = Atlas::default();
         // Герой в углу чанка: загружены только соседние.
         let hero = IVec2::ZERO;

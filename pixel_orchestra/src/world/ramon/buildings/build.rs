@@ -8,7 +8,7 @@ use super::{
     parts::{self, Cover, Turn, at, facade},
 };
 use crate::{
-    art::palette::TRANSPARENT,
+    art::{grand, palette::TRANSPARENT},
     world::iso::{Face, GABLED, Model, RIDGED, shaded},
 };
 
@@ -115,6 +115,25 @@ impl Part {
                 let south = facade(size.x, size.z, south);
                 model.walls(place, size, south, facade(size.y, size.z, east));
             }
+            Self::Ruin {
+                at,
+                size,
+                tops,
+                south,
+                east,
+            } => {
+                let (place, size) = turn.put(at.0, size.0);
+                let (south, east) = turned(turn, south, east);
+                let south = facade(size.x, size.z, south);
+                parts::ruin(
+                    model,
+                    place,
+                    size,
+                    tops,
+                    south,
+                    facade(size.y, size.z, east),
+                );
+            }
             Self::RoundWalls {
                 at: place,
                 side,
@@ -133,12 +152,37 @@ impl Part {
                 cut,
                 south,
                 east,
+                front,
             } => {
                 let (place, size) = turn.put(at.0, size.0);
                 let (south, east) = turned(turn, south, east);
                 let wall = |side: i32, marks| facade(side - 2 * cut, size.z, marks);
                 let (south, east) = (wall(size.x, south), wall(size.y, east));
-                parts::shaft(model, place, size, *cut, south, east);
+                let front = (!front.is_empty()).then(|| facade(2 * cut, size.z, front));
+                parts::shaft(model, place, size, *cut, south, east, front);
+            }
+            Self::Prism {
+                at,
+                size,
+                cut,
+                skin,
+            } => {
+                let (place, size) = turn.put(at.0, size.0);
+                model.octagon(place, size, *cut, skinned(skin, size));
+            }
+            Self::Tent {
+                at: place,
+                side,
+                cut,
+                h,
+            } => {
+                let size = at(*side, *side, *h);
+                model.tent(
+                    square(place, *side),
+                    size,
+                    *cut,
+                    skinned(&Skin::Metal, size),
+                );
             }
             Self::Arch {
                 at,
@@ -153,6 +197,17 @@ impl Part {
             }
             Self::RoundMerlons { at, radius } => {
                 parts::round_merlons(model, turn.point(at.0), *radius);
+            }
+            Self::Merlons { at: place, size } => {
+                let (place, size) = turn.put(place.0, at(size.0, size.1, 0));
+                parts::merlons(model, place, size.truncate());
+            }
+            Self::Truss { at, size } => parts::truss(model, at.0, size.0),
+            Self::Smokestack { at, sides, h } => {
+                parts::smokestack(model, square(at, sides.0), *sides, *h);
+            }
+            Self::BridgeSpan { at, size, up } => {
+                parts::bridge_span(model, at.0, IVec2::from(*size), *up);
             }
             Self::Foot { side, cut } => {
                 let mut foot = Model::default();
@@ -223,8 +278,25 @@ impl Part {
                 let angles = (start, angles.1 - angles.0);
                 parts::arc(model, turn.point(at.0), *radii, angles, way, *inner, skin);
             }
+            Self::Canopy {
+                at,
+                size,
+                east,
+                rainbow,
+                tones,
+            } => {
+                let tones = tones.map_or(['e', 'n', 'K'], |(top, side, front)| {
+                    [top.0, side.0, front.0]
+                });
+                parts::canopy(model, at.0, size.0, *east, *rainbow, tones);
+            }
+            Self::Mansard { at, size } => parts::mansard(model, at.0, size.0),
             Self::Lantern { at, glass } => model.lantern(turn.point(at.0), glass.0),
             Self::Bush { at, side } => model.bush(square(at, *side), *side),
+            Self::LindenCrown { at, size } => {
+                let rows = grand::clipped_crown(IVec2::from(*size));
+                model.picture(turn.point(at.0), rows, 8.0);
+            }
             Self::Flowers { at, side, colors } => {
                 parts::flowers(model, square(at, *side), *side, colors);
             }

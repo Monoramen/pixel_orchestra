@@ -14,14 +14,14 @@ use super::{
     layout::{DEVICE, TOGGLE},
 };
 use crate::{
-    art::{GameArt, icons::Icon},
+    art::{GameArt, icons::Icon, pixels::PixelSheet},
     camera::{Corner, UiCamera},
     items::Backpack,
     sequencer::Sequencer,
     song::Song,
     state::GameState,
     synth::Scope,
-    ui::{Look, UI_Z, icon, place, round_button},
+    ui::{Look, UI_Z, icon, icon_sheet, place, round_button},
 };
 
 /// Сколько секунд светится сработавший звук.
@@ -91,19 +91,22 @@ fn redraw(
     scope: Res<Scope>,
     clock: Res<Time<Audio>>,
     device: Single<&Sprite, With<Device>>,
+    art: Res<GameArt>,
+    mut icons: Local<Option<PixelSheet>>,
     mut images: ResMut<Assets<Image>>,
 ) {
+    let icons = icons.get_or_insert_with(|| icon_sheet(&art, &images));
     let current = sequencer.current();
     let scene = Scene {
         backpack: &backpack,
         song: &song,
         wave: scope.read(),
         playing: sequencer.is_playing(),
-        tempo: sequencer.tempo(),
         bpm: sequencer.chosen_bpm(),
         step: current.map(|step| step.step),
         flash: current.is_some_and(|step| clock.now().0 - step.seconds < FLASH_SECONDS),
         focus: &focus,
+        icons,
     };
     if let Some(mut image) = images.get_mut(&device.image) {
         image.data = Some(draw(&groovebox, &scene).rgba);

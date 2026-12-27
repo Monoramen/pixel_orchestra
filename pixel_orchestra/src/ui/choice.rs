@@ -3,10 +3,12 @@
 use bevy::{ecs::system::SystemParam, prelude::*};
 
 use super::Look;
-use crate::controls::Input;
+use crate::{controls::Input, synth::Sounds};
 
 /// Полутоны вверх от «до». По пентатонике ходит выбор кнопок, поэтому любая последовательность складная.
 pub const PENTATONIC: [u8; 10] = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
+/// Нажатие звучит созвучием: полутоны вверх от «до» и задержка в секундах.
+const CONFIRM: [(u8, f64); 2] = [(0, 0.0), (7, 0.05)];
 const FIRST_NOTE: usize = 2;
 const CONFIRM_KEYS: [KeyCode; 2] = [KeyCode::Space, KeyCode::Enter];
 const CONFIRM_PAD: GamepadButton = GamepadButton::South;
@@ -20,6 +22,13 @@ pub fn uses(input: Input) -> bool {
                 || matches!(key, Key::KeyW | Key::KeyA | Key::KeyS | Key::KeyD)
         }
         Input::Pad(button) => button == CONFIRM_PAD || button == Pad::Start,
+    }
+}
+
+/// Кнопку нажали: до и соль почти вместе.
+pub fn confirm(sounds: &mut Sounds) {
+    for (semitones, delay) in CONFIRM {
+        sounds.ring(semitones, delay);
     }
 }
 

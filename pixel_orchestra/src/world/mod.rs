@@ -1,8 +1,6 @@
-//! Мир: генерация от seed, загрузка чанков вокруг героя и текущая местность.
+//! Мир: выбранная локация, загрузка чанков вокруг героя и текущая местность.
 
-mod alley;
 mod biome;
-mod cottage;
 #[cfg(test)]
 pub mod drawn_map;
 mod ecology;
@@ -24,16 +22,17 @@ mod wildlife;
 pub use biome::{Biome, CurrentBiome};
 pub use iso::to_screen;
 pub use map::{
-    CHUNK_SIZE, Cell, Chunk, Ground, ItemSpot, Object, TILE_SIZE, WorldMap, chunk_of, tile_at,
+    CHUNK_SIZE, Cell, Chunk, Ground, ItemSpot, Level, Object, TILE_SIZE, WorldMap, chunk_of,
+    tile_at,
 };
-pub(crate) use ramon::along_ground;
+pub(crate) use ramon::{along_deck, along_ground, bridge_floor, menu_palace, survey};
 use ramon::{litter::Patch, puddles::Puddles};
 
 #[cfg(test)]
-pub use {generator::around_start, map::reachable};
+pub use map::reachable;
 
 pub use felling::{Chop, FALL_SECONDS, tilt, tilt_speed};
-pub use generator::STARTER_RADIUS;
+pub use generator::Location;
 pub use terrain::{Material, wobble};
 pub use valley::{Brook, Edit, SIDES, Valley};
 pub use view::{FLAME, SHADOW_OPACITY, SHADOWS_Z, plant_bottom};
@@ -75,26 +74,20 @@ pub struct Land {
 }
 
 impl Land {
-    fn new(coord: IVec2, area: &Area, generator: &Generator, plants: &[(IVec2, Plant)]) -> Self {
+    fn new(coord: IVec2, area: &Area, plants: &[(IVec2, Plant)]) -> Self {
         // На скалу не забраться, её деревья не трогаем.
         let can_chop = |(tile, plant): &&(IVec2, Plant)| {
             plant.wood().is_some() && area.ground(*tile) != Ground::Rock
         };
         let wood: HashMap<_, _> = plants.iter().filter(can_chop).copied().collect();
         Self {
-            litter: if area.is_ramon {
-                ramon::litter::patches(coord, wood.iter())
-            } else {
-                Vec::new()
-            },
-            puddles: area.is_ramon.then(|| Puddles::new(coord)),
+            litter: ramon::litter::patches(coord, wood.iter()),
+            puddles: Some(Puddles::new(coord)),
             wood,
             terrain: Terrain::new(coord, |tile| area.ground(tile)),
             // В усадьбе ручьёв нет.
-            valley: (!area.is_ramon)
-                .then(|| Valley::find(coord, area, generator))
-                .flatten(),
-            tree_scale: if area.is_ramon { GRAND_SCALE } else { 1.0 },
+            valley: None,
+            tree_scale: GRAND_SCALE,
         }
     }
 }
@@ -126,7 +119,7 @@ impl Lands {
                     Object::Tree => Plant::BigTree,
                     Object::Pine => Plant::Pine,
                     Object::Bush => Plant::Bush,
-                    Object::Stone | Object::Cottage | Object::Wall | Object::Fence => return None,
+                    Object::Stone | Object::Wall => return None,
                 };
                 Some((coord * CHUNK_SIZE + local, plant))
             });
@@ -162,27 +155,18 @@ pub struct ChunkRoot(pub IVec2);
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StreamChunks;
 
-/// Усадьба в изометрии: с ней игра открывается, если не просить другую карту.
-/// Ресурс добавляют до `GamePlugin`.
+/// Идёт прогулка по усадьбе: в ней изометрия, времена года и своя партия. Ресурс ставит `GamePlugin`
+/// раньше остальных плагинов, а в тестах с нарисованной картой его нет.
 #[derive(Resource)]
 pub struct Ramon;
 
 pub struct WorldGenPlugin {
     pub seed: u32,
-    /// Тестовая карта из `alley` вместо обычного мира.
-    pub is_alley: bool,
 }
 
 impl Plugin for WorldGenPlugin {
     fn build(&self, app: &mut App) {
-        info!("Мир номер {}", self.seed);
-        let generator = if self.is_alley {
-            Generator::alley(self.seed)
-        } else if app.world().contains_resource::<Ramon>() {
-            Generator::ramon(self.seed)
-        } else {
-            Generator::new(self.seed)
-        };
+        let generator = Generator::new(Location::Ramon, self.seed);
         app.add_plugins(wildlife::WildlifePlugin)
             .insert_resource(WorldMap::new(generator.start()))
             .insert_resource(WorldGenerator(generator))
@@ -196,7 +180,6 @@ impl Plugin for WorldGenPlugin {
                 Update,
                 (
                     (view::repaint_ground, stream_chunks.in_set(StreamChunks)).chain(),
-                    notice_biome,
                     view::fade_trees,
                     (ramon::fade_buildings, ramon::dress::dress_buildings)
                         .run_if(resource_exists::<Ramon>),
@@ -215,21 +198,8 @@ impl Plugin for WorldGenPlugin {
     }
 }
 
-/// Чанки тестовой карты вокруг старта.
-#[cfg(test)]
-pub fn alley_map() -> WorldMap {
-    let generator = Generator::alley(1);
-    let mut map = WorldMap::new(generator.start());
-    for coord in missing_chunks(&map, IVec2::ZERO) {
-        map.insert(coord, generator.chunk(coord));
-    }
-    map
-}
-
 /// Чанк вместе с восемью соседями: от них зависят его края.
 pub struct Area<'a> {
-    is_ramon: bool,
-    seed: u32,
     corner: IVec2,
     chunks: Vec<Cow<'a, Chunk>>,
 }
@@ -245,12 +215,7 @@ impl<'a> Area<'a> {
                 None => Cow::Owned(generator.chunk(near)),
             })
             .collect();
-        Self {
-            is_ramon: generator.is_ramon(),
-            seed: generator.seed(),
-            corner,
-            chunks,
-        }
+        Self { corner, chunks }
     }
 
     /// Паникует, если тайл дальше соседнего чанка.
@@ -343,16 +308,7 @@ fn stream_chunks(
         };
         let mut seen = life.clone();
         seen.forget(|tile| map.is_felled(tile));
-        let is_ramon = generator.0.is_ramon();
-        let root = view::spawn_chunk(
-            &mut commands,
-            &art,
-            coord,
-            &chunk,
-            &pictures,
-            seen,
-            is_ramon,
-        );
+        let root = view::spawn_chunk(&mut commands, &art, coord, &pictures, seen);
         commands.entity(root).insert(Shown { life, pictures });
         map.insert(coord, chunk);
         lands.0.insert(coord, land);
@@ -375,15 +331,6 @@ fn stream_chunks(
     stock.order(center, &generator.0, &map, &art);
 }
 
-fn notice_biome(
-    player: Single<&Player>,
-    generator: Res<WorldGenerator>,
-    mut current: ResMut<CurrentBiome>,
-) {
-    let biome = generator.0.biome(tile_at(player.pixel_position()));
-    current.set_if_neq(CurrentBiome(biome));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,7 +343,7 @@ mod tests {
 
     #[test]
     fn near_chunks_are_loaded_first_and_only_once() {
-        let generator = Generator::new(1);
+        let generator = Generator::new(Location::Ramon, 1);
         let mut map = WorldMap::new(generator.start());
         let center = IVec2::new(-4, 9);
         let missing = missing_chunks(&map, center);

@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// Постройка: место юго-западного угла и высота основания.
-const BUILT: [(Building, IVec2, i32); 2] = [
+pub const BUILT: [(Building, IVec2, i32); 2] = [
     (Grotto, IVec2::new(-18, 1166), -104),
     (LongStair, IVec2::new(98, 1344), -169),
 ];

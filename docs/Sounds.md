@@ -12,7 +12,7 @@
 | `id` | Чей | Машина | Level, дБ | Остальные ручки |
 |---|---|---|---|---|
 | `kick` | Бас-барабан | KickDeep | +1,5 | Tune 62 Гц, Decay 0,35 с, Sweep 20 пт, Sweep Time 0,03 с, Click 0,45, Tone 2500 Гц, Drive 0,2 |
-| `tom` | Напольный том | Tom | +1,0 | Tune 78 Гц, Decay 0,4 с, Sweep 9 пт, Sweep Time 0,05 с, Noise 0,1, Noise Tone 1200 Гц, Skin 0,5 |
+| `crash` | Крэш | Cymbal | −8,0 | Tune 310 Гц, Decay 1,3 с, Tone 4200 Гц, Shimmer 0,65, Metal 0,55, Noise 0,55, Focus 0,15, Drive 0,15 |
 | `cave_kick` | пещера | KickDeep | −0,5 | Tune 44 Гц, Decay 1,4 с, Sweep 12 пт, Sweep Time 0,04 с, Click 0,15, Tone 1200 Гц, Drive 0,35 |
 | `robot_kick` | город | Chip | −1,0 | Tune 65 Гц, Decay 0,45 с, Sweep 30 пт, Sweep Time 0,025 с, Wave треугольник, Crush 0,4, Drive 0,25 |
 
@@ -20,7 +20,7 @@
 
 | `id` | Чей | Машина | Level, дБ | Остальные ручки |
 |---|---|---|---|---|
-| `woodblock` | Деревянная коробочка | Rim | +0,5 | Tune 620 Гц, Decay 0,06 с, Ratio 2,76, Balance 0,4, Click 0,35, Drive 0,3 |
+| `cowbell` | Ковбелл | Cowbell | −1,7 | Tune 560 Гц, Decay 0,25 с, Detune 6,8 пт, Tone 1900 Гц, Focus 0,35, Tail 0,3, Drive 0,25 |
 | `snare` | Малый барабан | Snare | −3,0 | Tune 210 Гц, Decay 0,12 с, Snap 0,16 с, Noise Tone 1800 Гц, Balance 0,45, Sweep 14 пт, Drive 0,25 |
 | `cave_snare` | пещера | Clap | −3,5 | Tone 900 Гц, Tail 0,6 с, Spread 0,014 с, Room 0,8, Air 0,15 |
 | `robot_snare` | город | Chip | −3,5 | Tune 330 Гц, Decay 0,14 с, Sweep 12 пт, Sweep Time 0,03 с, Wave 1/2, Noise 0,85, Crush 0,5 |
@@ -30,7 +30,7 @@
 | `id` | Чей | Машина | Level, дБ | Остальные ручки |
 |---|---|---|---|---|
 | `hat` | Хай-хэт | Hat | −11,0 | Tune 320 Гц, Decay 0,06 с, Tone 9500 Гц, Metal 0,35, Noise 0,15, Focus 0,6, Stick 0,3, LFO Speed 43, LFO Mult ×256, LFO Dest Level, LFO Wave прямоугольник, LFO Mode Trigger, LFO Depth 0,12 |
-| `maracas` | Маракасы | Hat | −13,0 | Decay 0,07 с, Tone 6500 Гц, Metal 0,1, Noise 0,9, Focus 0,15, Stick 0,1, Attack 0,012 с |
+| `ride` | Райд | Cymbal | −12,8 | Tune 430 Гц, Decay 0,9 с, Tone 5200 Гц, Shimmer 0,3, Metal 0,8, Noise 0,1, Focus 0,6 |
 | `cave_hat` | пещера | Modal | −6,5 | Tune 1500 Гц, Decay 0,08 с, Material капля, Hardness 0,8, Sweep 9 пт, Sweep Time 0,02 с, Noise 0,1 |
 | `robot_hat` | город | Chip | −11,0 | Tune 2000 Гц, Decay 0,05 с, Noise 1, Crush 0,3, Filter ВЧ, Cutoff 5000 Гц |
 
@@ -48,7 +48,7 @@
 | `id` | Чей | Машина | Level, дБ | Остальные ручки |
 |---|---|---|---|---|
 | `synth` | Синтезатор | Modal | −3,5 | Decay 1,4 с, Material колокол, Hardness 0,75, Bright 0,3, Noise 0; сдвиг +12 пт |
-| `keytar` | Клавитара | DualVco | −2,9 | Wave 1 синус, Wave 2 треугольник, Detune 3 ц, Balance 0,2, Attack 0,05 с, Decay 0,8 с, Sustain 0,7, Release 0,7 с, LFO Speed 44, LFO Mult ×32, LFO Dest высота, LFO Depth 0,012; сдвиг +12 пт |
+| `electric_guitar` | Чистая электрогитара | Guitar | −0,7 | Pick 0,55, Position 0,17, Pickup 0,55, Crunch 0, Release 0,25 с |
 | `mushroom` | Гриб, пещера | Modal | −3,0 | Decay 0,6 с, Material маримба, Hardness 0,45, Bright 0,5; сдвиг +12 пт |
 | `robot_lead` | город | Chip | −5,0 | Tune 261,63 Гц, Decay 0,35 с, Wave 1/4, Crush 0,3; сдвиг +12 пт |
 
@@ -61,7 +61,7 @@
 | `drop` | Капля, пещера | Modal | −14,5 | Decay 1,2 с, Material капля, Hardness 0,7, Sweep -7 пт, Sweep Time 0,03 с, Noise 0,03; сдвиг +12 пт |
 | `star` | Звезда, город | Chip | −13,5 | Tune 261,63 Гц, Decay 0,9 с, Wave 1/8, Arp октава, Crush 0,2; сдвиг +12 пт |
 
-«Сдвиг» поднимает фразу на столько полутонов: синтезатор и клавитара звучат на октаву выше записи.
+«Сдвиг» поднимает фразу на столько полутонов: синтезатор звучит на октаву выше записи, гитара — как записано.
 
 **Что проверено.** Все звуки прогнаны через движок. Громкость выровнена по нынешним звукам прибора, расхождение
 до 0,2 дБ. У баса и синтов без `Drift`, `Detune`, LFO и `Arp` строй точен до 2 центов.
@@ -210,7 +210,7 @@ pub struct Step {
 - `sound.rs` удаляется. Шум волн `render_waves` переезжает в `ambience.rs`: он нужен пляжу.
 - Звуки меню тоже идут через движок.
 - Если есть WAV с именем источника, бочка, малый и хэт играют его через `NotePool`.
-- `cargo run -- 42 all` открывает все карточки: иначе бас и синты до шага «Мир 1» не проверить.
+- `cargo run -- all` открывает все карточки: иначе бас и синты до шага «Мир 1» не проверить.
 
 **Готово, когда** тест ритма на живом узле проходит с прежним допуском в 2 сэмпла, правка в сетке видна в приборе
 и наоборот, а пик шести дорожек не выше 1,6 до `MASTER_VOLUME`.

@@ -49,6 +49,10 @@ pub(crate) struct Voice {
     /// Нынешняя высота в клавишах: при `Glide` едет от прошлой ноты.
     pitch: f32,
     active: bool,
+    /// Струна гитары, на которой звучит нота.
+    pub string: Option<usize>,
+    /// Сколько секунд назад началась нота.
+    pub age: f32,
     /// Порядковый номер ноты: отбирают самый старый голос.
     pub started: u32,
 }
@@ -78,6 +82,8 @@ impl Voice {
             on_pedal: false,
             pitch: 0.0,
             active: false,
+            string: None,
+            age: 0.0,
             started: 0,
         }
     }
@@ -101,6 +107,7 @@ impl Voice {
         self.released = false;
         self.on_pedal = false;
         self.active = true;
+        self.age = 0.0;
         self.drift = std::array::from_fn(|_| self.dice.next());
         // Квадрат ближе к тому, как сила удара слышится.
         self.machine.trigger(velocity * velocity);
@@ -130,6 +137,7 @@ impl Voice {
             self.stop();
             return;
         }
+        self.age += passed;
         let get = |param: ParamId| units[param.index()];
         let mut knobs = [0.0; KNOBS];
         knobs.copy_from_slice(&units[..KNOBS]);

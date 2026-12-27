@@ -82,8 +82,8 @@ fn is_playing(app: &App) -> bool {
     app.world().resource::<Sequencer>().is_playing()
 }
 
-fn level(app: &App) -> usize {
-    app.world().resource::<Loudness>().level()
+fn focus_on(app: &mut App, button: Button) {
+    app.world_mut().resource_mut::<Pause>().focus_on(button);
 }
 
 /// Ждёт, пока закроется круг.
@@ -141,7 +141,7 @@ fn home_leads_to_the_glade_and_music_waits_for_the_world() {
     let mut app = game();
     app.world_mut().resource_mut::<Sequencer>().play(0.0);
     tap(&mut app, KeyCode::Escape);
-    tap(&mut app, KeyCode::ArrowLeft);
+    focus_on(&mut app, Button::Home);
     tap(&mut app, KeyCode::Enter);
     wait_for(&mut app, GameState::Menu);
     assert!(!is_playing(&app));
@@ -151,16 +151,15 @@ fn home_leads_to_the_glade_and_music_waits_for_the_world() {
 }
 
 #[test]
-fn style_is_changed_by_its_button_and_by_the_key() {
+fn style_is_changed_by_the_key_in_the_world_and_on_the_pause() {
     let mut app = game();
     let style = |app: &App| *app.world().resource::<Style>();
     assert_eq!(style(&app), Style::Classic);
     tap(&mut app, KeyCode::KeyV);
     assert_eq!(style(&app), Style::Painted, "на прогулке");
     tap(&mut app, KeyCode::Escape);
-    tap(&mut app, KeyCode::ArrowRight);
-    tap(&mut app, KeyCode::Enter);
-    assert_eq!(style(&app), Style::Classic, "кнопкой на паузе");
+    tap(&mut app, KeyCode::KeyV);
+    assert_eq!(style(&app), Style::Classic, "на паузе");
     assert_eq!(state(&app), GameState::Paused);
     enter(&mut app, GameState::Groovebox);
     tap(&mut app, KeyCode::KeyV);
@@ -168,18 +167,15 @@ fn style_is_changed_by_its_button_and_by_the_key() {
 }
 
 #[test]
-fn hero_is_changed_by_the_button_and_by_the_key() {
+fn hero_is_changed_by_the_key_in_the_world_and_in_the_menus() {
     let mut app = game();
     let skin = |app: &App| *app.world().resource::<Skin>();
     assert_eq!(skin(&app), Skin::Wizard);
     tap(&mut app, KeyCode::KeyC);
     assert_eq!(skin(&app), Skin::Minstrel, "на прогулке");
     tap(&mut app, KeyCode::Escape);
-    app.world_mut()
-        .resource_mut::<Pause>()
-        .focus_on(Button::Skin);
-    tap(&mut app, KeyCode::Enter);
-    assert_eq!(skin(&app), Skin::Wizard, "кнопкой на паузе");
+    tap(&mut app, KeyCode::KeyC);
+    assert_eq!(skin(&app), Skin::Wizard, "на паузе");
     enter(&mut app, GameState::Groovebox);
     tap(&mut app, KeyCode::KeyC);
     assert_eq!(skin(&app), Skin::Wizard, "в приборе это нота");
@@ -189,13 +185,48 @@ fn hero_is_changed_by_the_button_and_by_the_key() {
 }
 
 #[test]
-fn gear_opens_the_settings() {
+fn settings_and_controls_open_their_tabs() {
+    let buttons = [
+        (Button::Settings, Tab::Graphics),
+        (Button::Controls, Tab::Controls),
+    ];
+    for (button, tab) in buttons {
+        let mut app = game();
+        tap(&mut app, KeyCode::Escape);
+        focus_on(&mut app, button);
+        tap(&mut app, KeyCode::Enter);
+        assert_eq!(state(&app), GameState::Settings);
+        assert_eq!(*app.world().resource::<Tab>(), tab);
+    }
+}
+
+#[test]
+fn game_asks_before_it_closes() {
     let mut app = game();
     tap(&mut app, KeyCode::Escape);
-    tap(&mut app, KeyCode::ArrowRight);
-    tap(&mut app, KeyCode::ArrowDown);
+    for answer in [KeyCode::Escape, KeyCode::Enter] {
+        focus_on(&mut app, Button::Exit);
+        tap(&mut app, KeyCode::Enter);
+        assert!(app.world().resource::<Pause>().is_asking);
+        // Выбран безопасный ответ, а `Esc` возвращает к списку, не в мир.
+        tap(&mut app, answer);
+        assert!(!app.world().resource::<Pause>().is_asking);
+        assert_eq!(state(&app), GameState::Paused);
+        assert_eq!(app.should_exit(), None);
+    }
     tap(&mut app, KeyCode::Enter);
-    assert_eq!(state(&app), GameState::Settings);
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.press(KeyCode::ArrowDown);
+    app.update();
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.clear();
+    keys.press(KeyCode::Enter);
+    app.update();
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.clear();
+    keys.release(KeyCode::Enter);
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
 }
 
 #[test]
@@ -215,66 +246,5 @@ fn reassigned_key_works_and_the_old_one_does_not() {
     assert_eq!(
         (state(&app), skin(&app)),
         (GameState::Explore, Skin::Minstrel)
-    );
-}
-
-#[test]
-fn arrows_change_the_loudness_only_when_it_is_chosen() {
-    let mut app = game();
-    tap(&mut app, KeyCode::Escape);
-    let usual = level(&app);
-    tap(&mut app, KeyCode::ArrowLeft);
-    assert_eq!(level(&app), usual);
-    tap(&mut app, KeyCode::ArrowDown);
-    tap(&mut app, KeyCode::ArrowLeft);
-    assert_eq!(level(&app), usual - 1);
-    tap(&mut app, KeyCode::ArrowRight);
-    tap(&mut app, KeyCode::Enter);
-    assert_eq!(level(&app), usual + 1);
-    assert_eq!(state(&app), GameState::Paused);
-}
-
-#[test]
-fn bars_follow_the_pressed_mouse() {
-    let mut app = game();
-    tap(&mut app, KeyCode::Escape);
-    let point_at = |app: &mut App, point: IVec2| {
-        let mut windows = app.world_mut().query::<&mut Window>();
-        let mut window = windows.single_mut(app.world_mut()).unwrap();
-        window.set_cursor_position(Some(point.as_vec2() + 0.5));
-        app.update();
-    };
-    point_at(&mut app, layout::bar(1).center());
-    let usual = level(&app);
-    assert_ne!(usual, 1, "без нажатия громкость не меняется");
-    let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
-    mouse.press(MouseButton::Left);
-    app.update();
-    assert_eq!(level(&app), 1);
-    app.world_mut()
-        .resource_mut::<ButtonInput<MouseButton>>()
-        .clear();
-    point_at(&mut app, layout::bar(4).center());
-    assert_eq!(level(&app), 4);
-    // Палец ушёл выше, на другую кнопку: ступень всё ещё ведётся, а кнопка не нажимается.
-    point_at(&mut app, Button::Resume.center());
-    let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
-    mouse.release(MouseButton::Left);
-    app.update();
-    app.update();
-    assert_eq!(state(&app), GameState::Paused);
-}
-
-#[test]
-fn edge_of_the_loudness_answers_with_a_knock() {
-    let mut loudness = Loudness::default();
-    let mut last = Sound::Press;
-    for _ in 0..Loudness::COUNT {
-        last = change_level(&mut loudness, true);
-    }
-    assert_eq!(last, Sound::Knock);
-    assert_eq!(
-        change_level(&mut loudness, false),
-        Sound::Bell(PENTATONIC[3])
     );
 }

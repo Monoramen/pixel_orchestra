@@ -388,7 +388,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         println!("{}", folder.canonicalize().unwrap().display());
         let stage = stage();
-        // Источник, фраза, возраст карточки. Синтезатор ложится в песню, клавитара уже нет.
+        // Источник, фраза, возраст карточки. Синтезатор ложится в песню, гитара уже нет.
         let frames = [
             ("hang", 8, 0, STEP * 6.0),
             ("notes", 8, 0, HANG + 0.25),

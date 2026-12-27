@@ -61,7 +61,7 @@ struct Canvas;
 #[derive(Resource)]
 struct Canvases([Handle<Image>; Style::ALL.len()]);
 
-/// Игра на весь экран или в окне. Переключает `F11`.
+/// Игра на весь экран или в окне. Переключают `F11` и настройки.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FullScreen(pub bool);
 
@@ -203,7 +203,14 @@ impl Plugin for PixelCameraPlugin {
         app.init_resource::<Screen>()
             .add_plugins(HierarchyPropagatePlugin::<RenderLayers>::new(PostUpdate))
             .add_systems(Startup, spawn_cameras)
-            .add_systems(Update, toggle_full_screen)
+            .add_systems(
+                Update,
+                (
+                    toggle_full_screen,
+                    change_window.run_if(resource_changed::<FullScreen>),
+                )
+                    .chain(),
+            )
             .add_systems(
                 PostUpdate,
                 (
@@ -225,15 +232,17 @@ fn mode(full: FullScreen, monitor: MonitorSelection) -> WindowMode {
     }
 }
 
-fn toggle_full_screen(
-    keyboard: Res<ButtonInput<KeyCode>>,
-    mut full: ResMut<FullScreen>,
-    mut window: Single<&mut Window, With<PrimaryWindow>>,
-) {
-    if !keyboard.just_pressed(KeyCode::F11) {
+fn toggle_full_screen(keyboard: Res<ButtonInput<KeyCode>>, mut full: ResMut<FullScreen>) {
+    if keyboard.just_pressed(KeyCode::F11) {
+        full.0 = !full.0;
+    }
+}
+
+fn change_window(full: Res<FullScreen>, mut window: Single<&mut Window, With<PrimaryWindow>>) {
+    // При запуске окно уже такое, как нужно.
+    if full.0 == (window.mode != WindowMode::Windowed) {
         return;
     }
-    full.0 = !full.0;
     window.mode = mode(*full, MonitorSelection::Current);
     if !full.0 {
         window
@@ -381,6 +390,38 @@ mod tests {
         UVec2::new(3840, 2160),
         UVec2::new(901, 1333),
     ];
+
+    #[test]
+    fn window_follows_both_the_key_and_the_settings() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(FullScreen(false))
+            .add_systems(
+                Update,
+                (
+                    toggle_full_screen,
+                    change_window.run_if(resource_changed::<FullScreen>),
+                )
+                    .chain(),
+            );
+        let window = app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let window = window.id();
+        let is_full = |app: &App| {
+            let window = app.world().get::<Window>(window).unwrap();
+            window.mode != WindowMode::Windowed
+        };
+        app.update();
+        assert!(!is_full(&app));
+        app.world_mut().resource_mut::<FullScreen>().0 = true;
+        app.update();
+        assert!(is_full(&app), "из настроек");
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::F11);
+        app.update();
+        assert!(!is_full(&app), "клавишей");
+        let window = app.world().get::<Window>(window).unwrap();
+        assert_eq!(window.physical_size(), WINDOW_SIZE);
+    }
 
     #[test]
     fn world_covers_the_whole_window() {

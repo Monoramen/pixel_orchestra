@@ -5,14 +5,17 @@ use bevy::prelude::*;
 use crate::{
     art::{palette, pixels::PixelSheet},
     camera::{CameraFollow, Screen, UI_SIZE, UiCamera},
+    menu::STAGE_SHIFT,
     state::GameState,
     ui::UI_Z,
 };
 
 /// Половина перехода: круг закрывается, затем столько же раскрывается.
 const HALF_SECONDS: f32 = 0.2;
-/// На поляне и в мире волшебник стоит чуть ниже или выше этой точки холста.
+/// В мире герой стоит чуть ниже этой точки холста.
 const CENTER: Vec2 = Vec2::new(160.0, 100.0);
+/// На поляне сцена с героем правее.
+const GLADE_CENTER: Vec2 = Vec2::new(CENTER.x + STAGE_SHIFT.x as f32, CENTER.y);
 const Z: f32 = UI_Z + 50.0;
 
 #[derive(Resource, Debug, Default)]
@@ -56,10 +59,10 @@ impl Transition {
     }
 
     /// Радиус открытого круга или `None`, если открыт весь экран.
-    fn radius(&self) -> Option<f32> {
+    fn radius(&self, center: Vec2) -> Option<f32> {
         let running = self.0.as_ref()?;
         let open = (running.passed / HALF_SECONDS - 1.0).abs();
-        let farthest = CENTER.max(UI_SIZE.as_vec2() - CENTER).length();
+        let farthest = center.max(UI_SIZE.as_vec2() - center).length();
         Some(open * farthest)
     }
 }
@@ -94,7 +97,7 @@ fn spawn_curtain(
     mut images: ResMut<Assets<Image>>,
     camera: Single<Entity, With<UiCamera>>,
 ) {
-    let image = images.add(paint(None).into_image());
+    let image = images.add(paint(CENTER, None).into_image());
     commands.entity(*camera).with_children(|screen| {
         screen.spawn((
             Curtain,
@@ -118,29 +121,36 @@ fn advance(
 
 fn draw_curtain(
     transition: Res<Transition>,
+    state: Res<State<GameState>>,
     screen: Res<Screen>,
     curtain: Single<(&Sprite, &mut Transform, &mut Visibility), With<Curtain>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let (sprite, mut transform, mut visibility) = curtain.into_inner();
     transform.scale = Vec2::splat(screen.cover()).extend(1.0);
-    let radius = transition.radius();
+    let center = if matches!(state.get(), GameState::Menu | GameState::Places) {
+        // Картинка круга растянута на всё окно, а поляна нет.
+        CENTER + (GLADE_CENTER - CENTER) / screen.cover()
+    } else {
+        CENTER
+    };
+    let radius = transition.radius(center);
     *visibility = if radius.is_some() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
     };
     if let Some(mut image) = images.get_mut(&sprite.image) {
-        image.data = Some(paint(radius).rgba);
+        image.data = Some(paint(center, radius).rgba);
     }
 }
 
-fn paint(radius: Option<f32>) -> PixelSheet {
+fn paint(center: Vec2, radius: Option<f32>) -> PixelSheet {
     let night = palette::rgba('z').expect("цвет ночи есть в палитре");
     let size = UI_SIZE.as_usizevec2();
     let rgba = (0..size.x * size.y).flat_map(|index| {
         let dot = Vec2::new((index % size.x) as f32, (index / size.x) as f32) + 0.5;
-        let open = radius.is_none_or(|radius| dot.distance(CENTER) < radius);
+        let open = radius.is_none_or(|radius| dot.distance(center) < radius);
         if open { [0; 4] } else { night }
     });
     PixelSheet {
@@ -163,19 +173,19 @@ mod tests {
             let mut changes = Vec::new();
             for _ in 0..200 {
                 if let Some(state) = transition.advance(frame) {
-                    assert_eq!(transition.radius(), Some(0.0));
+                    assert_eq!(transition.radius(CENTER), Some(0.0));
                     changes.push(state);
                 }
             }
             assert_eq!(changes, [GameState::Explore]);
-            assert!(!transition.is_running() && transition.radius().is_none());
+            assert!(!transition.is_running() && transition.radius(CENTER).is_none());
         }
     }
 
     #[test]
     fn closed_curtain_hides_everything_and_open_hides_nothing() {
         let hidden = |radius| {
-            paint(radius)
+            paint(CENTER, radius)
                 .rgba
                 .chunks(4)
                 .filter(|dot| dot[3] > 0)

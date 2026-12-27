@@ -35,6 +35,7 @@ pub struct StepAt {
 #[derive(Debug)]
 pub struct Transport {
     tempo: usize,
+    score_bpm: Option<u32>,
     /// Задаёт обычную скорость и высоту.
     biome: Biome,
     playback: Option<Playback>,
@@ -53,6 +54,7 @@ impl Default for Transport {
     fn default() -> Self {
         Self {
             tempo: DEFAULT_TEMPO,
+            score_bpm: None,
             biome: Biome::default(),
             playback: None,
         }
@@ -88,7 +90,12 @@ impl Transport {
 
     /// Выбранный темп. Если музыка играет, он вступит с начала круга.
     pub fn chosen_bpm(&self) -> u32 {
-        (self.biome.bpm() * TEMPOS[self.tempo] + 50) / 100
+        let base = self.score_bpm.unwrap_or_else(|| self.biome.bpm());
+        (base * TEMPOS[self.tempo] + 50) / 100
+    }
+
+    pub(super) fn set_score_bpm(&mut self, bpm: Option<u32>) {
+        self.score_bpm = bpm;
     }
 
     pub fn slower(&mut self) {

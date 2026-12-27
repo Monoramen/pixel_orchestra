@@ -21,9 +21,11 @@ use crate::{
     light::Glow,
     minstrel::Minstrel,
     state::GameState,
-    world::{Ramon, SHADOWS_Z, TILE_SIZE, WorldMap, along_ground, depth},
+    world::{
+        Level, Ramon, SHADOWS_Z, TILE_SIZE, WorldMap, along_deck, along_ground, bridge_floor, depth,
+    },
 };
-pub use movement::along_paths;
+pub use movement::{Pace, along_paths};
 use movement::{FEET, Jump, change_speed, move_with_collisions};
 use rig::{Motion, Rig};
 use swing::Swing;
@@ -45,7 +47,10 @@ pub struct DrawPlayer;
 pub struct Player {
     /// Точное положение. На экран выводится округлённым до пикселя.
     position: Vec2,
+    /// На земле он или на мосту.
+    level: Level,
     velocity: Vec2,
+    pace: Pace,
     jump: Jump,
     swing: Swing,
     rig: Rig,
@@ -57,7 +62,9 @@ impl Player {
     pub fn new(position: Vec2) -> Self {
         Self {
             position,
+            level: Level::Ground,
             velocity: Vec2::ZERO,
+            pace: Pace::default(),
             jump: Jump::default(),
             swing: Swing::default(),
             rig: Rig::new(),
@@ -73,13 +80,45 @@ impl Player {
     /// Прыжок поднимает картинку, но не меняет, кто кого закрывает.
     pub(crate) fn sprite_position(&self) -> Vec3 {
         let center = self.shadow_position().truncate() + Vec2::Y * self.jump.height().round();
-        center.extend(depth(self.pixel_position().y + FEET.min.y))
+        center.extend(self.depth())
+    }
+
+    fn depth(&self) -> f32 {
+        depth(self.floor())
+    }
+
+    /// Высота на экране, по которой герой встаёт в глубину.
+    pub(crate) fn floor(&self) -> f32 {
+        let place = self.pixel_position();
+        match self.level {
+            Level::Ground => place.y + FEET.min.y,
+            Level::Bridge => bridge_floor(place.x),
+        }
+    }
+
+    /// Идёт ли по мосту. То, что лежит на земле под ним, до героя не достаёт.
+    pub fn is_on_bridge(&self) -> bool {
+        self.level == Level::Bridge
+    }
+
+    /// Куда на экране ведут стрелки в изометрии: вдоль дорожек и по уклону под ногами.
+    pub fn along(&self, arrows: Vec2) -> Vec2 {
+        let wanted = along_paths(arrows);
+        let on_deck = match self.level {
+            Level::Ground => None,
+            Level::Bridge => along_deck(self.ground(), wanted),
+        };
+        on_deck.unwrap_or_else(|| along_ground(self.ground(), wanted))
     }
 
     /// Центр картинки с тенью: она всегда на земле.
     fn shadow_position(&self) -> Vec3 {
         let center = self.pixel_position() + Vec2::Y * (GROUND + GROUND_TO_CENTER);
-        center.extend(SHADOWS_Z)
+        match self.level {
+            Level::Ground => center.extend(SHADOWS_Z),
+            // На мосту тень лежит на досках, сразу за героем.
+            Level::Bridge => center.extend(self.depth() - 1e-5),
+        }
     }
 
     /// Прыгает, если стоит на земле и не занят топором.
@@ -184,16 +223,17 @@ impl Player {
             wanted
         };
         let before = self.velocity;
-        let velocity = change_speed(before, wanted, seconds);
+        let velocity = change_speed(before, wanted * self.pace.times(), seconds);
         // Средняя скорость за кадр: путь не зависит от частоты кадров.
         let delta = (before + velocity) / 2.0 * seconds;
-        let position = move_with_collisions(map, self.position, delta);
+        let position = move_with_collisions(map, self.level, self.position, delta);
         // Упёрся в стену — скорость в её сторону пропала, и ноги не идут на месте.
         let free = (position - self.position - delta)
             .abs()
             .cmplt(Vec2::splat(0.01));
         self.velocity = Vec2::select(free, velocity, Vec2::ZERO);
         self.position = position;
+        self.level = map.level_at(self.ground(), self.level);
         self.jump.advance(seconds);
         let motion = Motion {
             velocity: self.velocity,
@@ -239,6 +279,7 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Skin>()
+            .init_resource::<Pace>()
             .init_resource::<Bindings>()
             .add_systems(OnExit(GameState::Loading), spawn_player)
             .add_systems(
@@ -292,15 +333,17 @@ fn walk(
     controls: Controls,
     map: Res<WorldMap>,
     isometry: Option<Res<Ramon>>,
+    pace: Res<Pace>,
     player: Single<(&mut Player, &mut Transform)>,
 ) {
     let (mut player, mut transform) = player.into_inner();
+    player.pace = *pace;
     let wanted = if *state.get() == GameState::Explore {
         if controls.just_pressed(Action::Jump) {
             player.jump();
         }
         match isometry {
-            Some(_) => along_ground(player.ground(), along_paths(controls.direction())),
+            Some(_) => player.along(controls.direction()),
             None => controls.direction(),
         }
     } else {
@@ -372,6 +415,27 @@ mod tests {
         let slide = player.position.x - released.x;
         assert!(slide > 1.0 && slide < 6.0, "{slide}");
         assert_eq!(player.velocity, Vec2::ZERO);
+    }
+
+    #[test]
+    fn pace_changes_how_far_the_hero_runs() {
+        let map = parse(&["@..................."]);
+        let run = |faster: Option<bool>| {
+            let mut player = Player::new(map.start_position());
+            for _ in 0..10 {
+                if let Some(faster) = faster {
+                    player.pace.change(faster);
+                }
+            }
+            let start = player.position.x;
+            for _ in 0..90 {
+                player.advance(&map, Vec2::X, FRAME);
+            }
+            player.position.x - start
+        };
+        let usual = run(None);
+        assert!((1.8..2.05).contains(&(run(Some(true)) / usual)));
+        assert!((0.45..0.6).contains(&(run(Some(false)) / usual)));
     }
 
     #[test]

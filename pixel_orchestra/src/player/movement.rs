@@ -1,11 +1,47 @@
 //! Ход героя по миру: разгон, торможение, столкновения и прыжок. Без ECS.
 
-use bevy::math::{Rect, Vec2};
+use bevy::{
+    math::{Rect, Vec2},
+    prelude::Resource,
+};
 
-use crate::world::{WorldMap, to_screen};
+use crate::world::{Level, WorldMap, to_screen};
 
 /// Полная скорость, пикселей в секунду.
 pub const FULL_SPEED: f32 = 76.0;
+/// Насколько быстро бегает герой, в процентах от [`FULL_SPEED`].
+pub const PACES: [u32; 6] = [50, 75, 100, 125, 150, 200];
+const USUAL_PACE: usize = 2;
+
+/// Скорость бега, которую выбрал игрок: место в [`PACES`].
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pace(usize);
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self(USUAL_PACE)
+    }
+}
+
+impl Pace {
+    pub fn percent(self) -> u32 {
+        PACES[self.0]
+    }
+
+    pub fn change(&mut self, faster: bool) {
+        self.0 = if faster {
+            (self.0 + 1).min(PACES.len() - 1)
+        } else {
+            self.0.saturating_sub(1)
+        };
+    }
+
+    /// Во сколько раз быстрее обычного.
+    pub fn times(self) -> f32 {
+        self.percent() as f32 / 100.0
+    }
+}
+
 /// Разгон до полной скорости занимает около восьмой доли секунды:
 /// вес уже чувствуется, а управление ещё не вязкое.
 const PUSH: f32 = 600.0;
@@ -80,7 +116,7 @@ pub fn along_paths(wanted: Vec2) -> Vec2 {
 /// Двигает по осям отдельно, поэтому вдоль стены герой скользит, а не застревает.
 /// Косые перила лестниц сложены из точек: их уступы он обходит, сдвигаясь вбок.
 /// Шаги не длиннее пикселя: сквозь тайл проскочить нельзя.
-pub fn move_with_collisions(map: &WorldMap, mut position: Vec2, delta: Vec2) -> Vec2 {
+pub fn move_with_collisions(map: &WorldMap, level: Level, mut position: Vec2, delta: Vec2) -> Vec2 {
     let steps = delta.abs().max_element().ceil();
     if steps < 1.0 {
         return position;
@@ -97,18 +133,19 @@ pub fn move_with_collisions(map: &WorldMap, mut position: Vec2, delta: Vec2) -> 
                 .map(|far| axis_step + aside * far)
                 .filter(|shift| shift.dot(step) > 0.0)
                 .map(|shift| position + shift)
-                .find(|place| can_stand(map, *place));
+                .find(|place| can_stand(map, level, *place));
             position = free.unwrap_or(position);
         }
     }
     position
 }
 
-fn can_stand(map: &WorldMap, position: Vec2) -> bool {
-    !map.is_rect_blocked(Rect {
+fn can_stand(map: &WorldMap, level: Level, position: Vec2) -> bool {
+    let feet = Rect {
         min: position + FEET.min,
         max: position + FEET.max,
-    })
+    };
+    !map.is_blocked_at(level, feet)
 }
 
 #[cfg(test)]
@@ -162,14 +199,19 @@ mod tests {
     fn walks_freely_on_grass() {
         let map = map(&["....", ".@..", "...."]);
         let start = map.start_position();
-        let end = move_with_collisions(&map, start, Vec2::new(5.0, -3.0));
+        let end = move_with_collisions(&map, Level::Ground, start, Vec2::new(5.0, -3.0));
         assert!(end.distance(start + Vec2::new(5.0, -3.0)) < 0.001);
     }
 
     #[test]
     fn tree_stops_even_a_huge_step() {
         let map = map(&["@.T.."]);
-        let end = move_with_collisions(&map, map.start_position(), Vec2::new(60.0, 0.0));
+        let end = move_with_collisions(
+            &map,
+            Level::Ground,
+            map.start_position(),
+            Vec2::new(60.0, 0.0),
+        );
         let tree_left_edge = 2.0 * TILE_SIZE;
         assert!(end.x + FEET.max.x <= tree_left_edge);
         assert!(end.x + FEET.max.x > tree_left_edge - 1.5);
@@ -179,9 +221,9 @@ mod tests {
     fn slides_along_a_wall() {
         let map = map(&["TTTT", "@...", "...."]);
         let start = map.start_position();
-        let end = move_with_collisions(&map, start, Vec2::new(20.0, 20.0));
+        let end = move_with_collisions(&map, Level::Ground, start, Vec2::new(20.0, 20.0));
         assert!((end.x - start.x - 20.0).abs() < 0.001);
-        assert!(can_stand(&map, end));
+        assert!(can_stand(&map, Level::Ground, end));
     }
 
     /// Тайл, в котором ряд `y` загорожен начиная со столбца `from(y)`.
@@ -200,7 +242,7 @@ mod tests {
         let start = probe.start_position();
         let next = tile_at(start) + IVec2::X;
         let map = map_with_dots(&["@..."], next, |_| 9);
-        let end = move_with_collisions(&map, start, Vec2::new(60.0, 0.0));
+        let end = move_with_collisions(&map, Level::Ground, start, Vec2::new(60.0, 0.0));
         let wall = next.x as f32 * TILE_SIZE + 9.0;
         assert!((wall - end.x - FEET.max.x).abs() < 1.0, "{end}");
     }
@@ -215,7 +257,7 @@ mod tests {
         let mut place = start;
         let mut last = place.y;
         for _ in 0..60 {
-            place = move_with_collisions(&map, place, Vec2::new(0.7, 0.0));
+            place = move_with_collisions(&map, Level::Ground, place, Vec2::new(0.7, 0.0));
             assert!(place.y >= last, "{place}");
             last = place.y;
         }
@@ -228,15 +270,20 @@ mod tests {
     #[test]
     fn wall_around_is_solid() {
         let map = map(&["@"]);
-        let end = move_with_collisions(&map, map.start_position(), Vec2::new(-100.0, 100.0));
-        assert!(can_stand(&map, end));
+        let end = move_with_collisions(
+            &map,
+            Level::Ground,
+            map.start_position(),
+            Vec2::new(-100.0, 100.0),
+        );
+        assert!(can_stand(&map, Level::Ground, end));
     }
 
     #[test]
     fn fits_through_a_one_tile_gap() {
         let map = map(&["T.T", "T.T", "T@T"]);
         let start = map.start_position();
-        let end = move_with_collisions(&map, start, Vec2::new(0.0, 2.0 * TILE_SIZE));
+        let end = move_with_collisions(&map, Level::Ground, start, Vec2::new(0.0, 2.0 * TILE_SIZE));
         assert!((end.y - start.y - 2.0 * TILE_SIZE).abs() < 0.001);
     }
 
@@ -246,7 +293,7 @@ mod tests {
         let start = map.start_position();
         let mut position = start;
         for _ in 0..100 {
-            position = move_with_collisions(&map, position, Vec2::new(0.1, 0.0));
+            position = move_with_collisions(&map, Level::Ground, position, Vec2::new(0.1, 0.0));
         }
         assert!((position.x - start.x - 10.0).abs() < 0.01);
     }

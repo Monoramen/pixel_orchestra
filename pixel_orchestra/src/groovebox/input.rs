@@ -6,7 +6,7 @@ use synth_engine::ParamId;
 
 use super::{
     Finger, Groovebox,
-    layout::{Button, Page, Panel, TOGGLE, Target},
+    layout::{Button, Page, SLIDER, TOGGLE, Target},
 };
 use crate::{
     camera::{Corner, cursor_in_corner},
@@ -60,22 +60,18 @@ pub struct Focus {
     pub visible: bool,
     /// Ручку «взяли»: стрелки крутят её, а не двигают рамку.
     pub holding: bool,
+    /// Что сейчас под курсором мыши: о нём рассказывает подсказка.
+    pub hover: Option<Target>,
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HandleInput;
 
-/// Клавиши, занятые в приборе, кроме общих для всех экранов. Действия мира на них молчат,
-/// и ноты тоже: на закрытом пианино они бы только путали.
+/// Клавиши, занятые в приборе, кроме общих для всех экранов. Действия мира на них молчат.
 pub fn uses(input: Input) -> bool {
     match input {
         Input::Key(key) => {
-            let tools = [
-                KeyCode::KeyK,
-                KeyCode::KeyR,
-                KeyCode::BracketLeft,
-                KeyCode::BracketRight,
-            ];
+            let tools = [KeyCode::KeyR, KeyCode::BracketLeft, KeyCode::BracketRight];
             PIANO.contains(&key) || PAD_KEYS.contains(&key) || tools.contains(&key)
         }
         Input::Pad(_) => false,
@@ -91,6 +87,7 @@ impl Plugin for InputPlugin {
                 target: Target::Pad(0),
                 visible: false,
                 holding: false,
+                hover: None,
             })
             .add_systems(
                 Update,
@@ -136,7 +133,7 @@ fn pick_up(
 ) {
     // Карандаш в сетке открывает прибор на своей дорожке.
     if let Some(track) = sequencer.take_edited() {
-        groovebox.pad = track;
+        groovebox.select_silently(track);
         groovebox.open_page(Page::Sound);
         focus.target = Target::Pad(track);
     }
@@ -177,20 +174,46 @@ fn press(
         Target::Sound(forward) => {
             groovebox.change_sound(song, backpack, forward, sequencer.is_playing());
         }
-        Target::Key(key) => {
-            groovebox.press_key(song, Finger::Mouse, key, current_step(sequencer, now));
+        Target::Family(family) => groovebox.open_family(song, family),
+        Target::Key(_) | Target::Fret(..) => {
+            press_note(target, groovebox, song, current_step(sequencer, now));
         }
+        Target::Model(index) => {
+            groovebox.press_model(song, index, current_step(sequencer, now));
+        }
+        Target::Chord(root) => groovebox.choose_chord(song, root, sequencer.is_playing()),
+        Target::Quality => groovebox.change_quality(song, sequencer.is_playing()),
+        Target::Strum(up) => groovebox.strum(song, groovebox.pad, up),
+        Target::PutGuitar => groovebox.put_guitar(song, sequencer.is_playing()),
         Target::Octave(up) => groovebox.shift_octave(up),
         Target::Pad(pad) => groovebox.press_pad(song, backpack, pad, sequencer.is_playing()),
-        Target::Step(step) => groovebox.start_stroke(song, step),
+        Target::Step(step) => groovebox.start_stroke(song, step, sequencer.is_playing()),
         Target::Button(Button::PlayStop) => sequencer.toggle_play(now),
         Target::Button(Button::Slower) => sequencer.slower(),
         Target::Button(Button::Faster) => sequencer.faster(),
         Target::Button(Button::Undo) => song.undo(),
         Target::Button(Button::Clear) => song.clear_track(groovebox.pad),
-        Target::Button(Button::Keys) => groovebox.toggle_piano(),
         Target::Button(Button::Record) => groovebox.toggle_recording(song),
     }
+}
+
+/// Клавиша пианино или лад под мышью.
+fn press_note(
+    target: Target,
+    groovebox: &mut Groovebox,
+    song: &mut Song,
+    current: Option<(StepAt, f64)>,
+) {
+    match target {
+        Target::Key(key) => groovebox.press_key(song, Finger::Mouse, key, current),
+        Target::Fret(string, fret) => groovebox.press_fret(song, string, fret, current),
+        _ => {}
+    }
+}
+
+/// Положение ползунка громкости под курсором.
+fn slide(point: IVec2) -> f32 {
+    (point.x - SLIDER.min.x) as f32 / (SLIDER.width() - 1) as f32
 }
 
 /// Ручка, которую тянут мышью.
@@ -205,8 +228,8 @@ struct Drag {
 struct Hand {
     drag: Option<Drag>,
     point: Option<IVec2>,
-    /// Клавиша пианино под курсором.
-    key: Option<usize>,
+    /// Клавиша или лад под курсором.
+    note: Option<Target>,
 }
 
 #[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
@@ -225,6 +248,9 @@ fn use_mouse(
     let point = cursor_in_corner(&window, *state.get(), Corner::Panel);
     let target = point.and_then(|point| Target::at(point, groovebox.panel(&song)));
     let playing = sequencer.is_playing();
+    if focus.hover != target {
+        focus.hover = target;
+    }
 
     if !mouse.pressed(MouseButton::Left) {
         hand.drag = None;
@@ -250,32 +276,34 @@ fn use_mouse(
             });
         }
     } else if let (Some(drag), Some(point)) = (&hand.drag, point) {
-        let turned = (drag.from_y - point.y) as f32 / FULL_TURN;
-        groovebox.turn(&mut song, drag.param, drag.from_position + turned, playing);
+        let position = if drag.param == ParamId::Level {
+            slide(point)
+        } else {
+            drag.from_position + (drag.from_y - point.y) as f32 / FULL_TURN
+        };
+        groovebox.turn(&mut song, drag.param, position, playing);
     } else if groovebox.held.iter().any(|h| h.finger == Finger::Mouse) {
-        // Мышь скользит по клавишам, не отпуская кнопку.
-        if let Some(Target::Key(key)) = target
-            && hand.key != Some(key)
+        // Мышь скользит по клавишам и струнам, не отпуская кнопку.
+        if let Some(note) = target.filter(|target| target.is_note())
+            && hand.note != target
         {
             let now = current_step(&sequencer, clock.now().0);
-            groovebox.press_key(&mut song, Finger::Mouse, key, now);
+            press_note(note, &mut groovebox, &mut song, now);
         }
     } else if let (Some(_), Some(to)) = (groovebox.stroke, point) {
         // Быстрое движение не должно перепрыгивать шаги.
         let from = hand.point.unwrap_or(to);
+        let panel = groovebox.panel(&song);
         let count = (to - from).abs().max_element().max(1);
         for index in 1..=count {
             let point = from + (to - from) * index / count;
-            if let Some(Target::Step(step)) = Target::at(point, Panel::default()) {
+            if let Some(Target::Step(step)) = Target::at(point, panel) {
                 groovebox.paint(&mut song, step);
             }
         }
     }
     hand.point = point;
-    hand.key = match target {
-        Some(Target::Key(key)) => Some(key),
-        _ => None,
-    };
+    hand.note = target.filter(|target| target.is_note());
 }
 
 /// Колесо крутит ручку под курсором, правая кнопка возвращает её на место.
@@ -325,9 +353,6 @@ fn use_buttons(
         }
     }
 
-    if keyboard.just_pressed(KeyCode::KeyK) {
-        groovebox.toggle_piano();
-    }
     if keyboard.just_pressed(KeyCode::KeyR) {
         groovebox.toggle_recording(&mut song);
     }
@@ -337,10 +362,10 @@ fn use_buttons(
         }
     }
 
-    // Пока открыто пианино, буквы играют ноты, а не двигают рамку.
+    // Буквы пианино играют ноты, а не двигают рамку.
     let panel = groovebox.panel(&song);
     let pressed = |keys: [KeyCode; 2], button: GamepadButton| {
-        let letter = panel.piano && PIANO.contains(&keys[1]);
+        let letter = PIANO.contains(&keys[1]);
         let keys = if letter { [keys[0]; 2] } else { keys };
         keyboard.any_just_pressed(keys) || gamepads.iter().any(|pad| pad.just_pressed(button))
     };
@@ -380,9 +405,9 @@ fn use_buttons(
         focus.visible = true;
     }
 
-    // Пианино и шаги сменяют друг друга, рамка не должна остаться на том, чего уже нет.
+    // Вкладки меняют середину прибора, рамка не должна остаться на том, чего уже нет.
     if !Target::all(panel).any(|target| target == focus.target) {
-        focus.target = Target::Button(Button::Keys);
+        focus.target = Target::Family(panel.family);
     }
 
     if pressed([KeyCode::Space, KeyCode::Enter], GamepadButton::South) {
@@ -412,7 +437,7 @@ fn use_piano(
     sequencer: Res<Sequencer>,
 ) {
     for (index, key) in PIANO.into_iter().enumerate() {
-        if groovebox.piano && keyboard.just_pressed(key) {
+        if keyboard.just_pressed(key) {
             let now = current_step(&sequencer, clock.now().0);
             groovebox.press_key(&mut song, Finger::Keyboard(key), index, now);
         }

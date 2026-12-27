@@ -106,7 +106,7 @@ static ROOSTS: LazyLock<HashMap<IVec2, Vec<Roost>>> = LazyLock::new(|| {
             Palace | ClockTower | GateTower | Wing | Suite | Workshop | Utility | Services
         ) || matches!(picture.site.building, Building::Service(..));
         // У кусков лестниц места нет, их глубина задана сразу.
-        if !has_roof || picture.floor.is_some() {
+        if !has_roof || picture.depth != super::Depth::Site {
             continue;
         }
         for roost in ridge(picture) {

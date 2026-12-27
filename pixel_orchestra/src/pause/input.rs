@@ -2,19 +2,16 @@
 
 use bevy::{ecs::system::SystemParam, prelude::*, window::PrimaryWindow};
 
-use super::{
-    Pause, Sound, change_level,
-    layout::{Button, level_at},
-    set_level,
-};
+use super::{Pause, Sound, layout::Button};
 use crate::{
     art::{skin::Skin, style::Style},
     camera::cursor_on_canvas,
     controls::{Action, Controls},
+    settings::Tab,
     state::GameState,
-    synth::{Foley, Loudness, Sounds, When, bank},
+    synth::Sounds,
     transition::Transition,
-    ui::MenuKeys,
+    ui::{MenuKeys, confirm},
 };
 
 pub struct InputPlugin;
@@ -45,10 +42,7 @@ impl Sound {
     fn play(self, sounds: &mut Sounds) {
         match self {
             Self::Bell(semitones) => sounds.ring(semitones, 0.0),
-            Self::Press => {
-                sounds.play(bank::find("woodblock").expect("коробочка есть в банке"));
-            }
-            Self::Knock => sounds.touch(Foley::Wood, 0, -12, 0.6, When::Now),
+            Self::Press => confirm(sounds),
         }
     }
 }
@@ -57,12 +51,11 @@ impl Sound {
 #[derive(SystemParam)]
 struct Desk<'w> {
     pause: ResMut<'w, Pause>,
-    loudness: ResMut<'w, Loudness>,
-    style: ResMut<'w, Style>,
-    skin: ResMut<'w, Skin>,
+    tab: ResMut<'w, Tab>,
     sounds: ResMut<'w, Sounds>,
     transition: ResMut<'w, Transition>,
     next: ResMut<'w, NextState<GameState>>,
+    exit: MessageWriter<'w, AppExit>,
 }
 
 impl Desk<'_> {
@@ -81,11 +74,20 @@ impl Desk<'_> {
         match self.pause.choice.release(over) {
             Some(Button::Home) => self.transition.start(GameState::Menu),
             Some(Button::Resume) => self.next.set(GameState::Explore),
-            Some(Button::Style) => *self.style = self.style.other(),
-            Some(Button::Skin) => *self.skin = self.skin.other(),
-            Some(Button::Settings) => self.next.set(GameState::Settings),
-            Some(Button::Volume) | None => {}
+            Some(Button::Settings) => self.open_settings(Tab::Graphics),
+            Some(Button::Controls) => self.open_settings(Tab::Controls),
+            Some(Button::Exit) => self.pause.ask(true),
+            Some(Button::Stay) => self.pause.ask(false),
+            Some(Button::Leave) => {
+                self.exit.write(AppExit::Success);
+            }
+            None => {}
         }
+    }
+
+    fn open_settings(&mut self, tab: Tab) {
+        *self.tab = tab;
+        self.next.set(GameState::Settings);
     }
 }
 
@@ -126,7 +128,8 @@ fn use_mouse(
     let point = cursor_on_canvas(&window);
     let moved = *last_point != point;
     *last_point = point;
-    let button = point.and_then(Button::at);
+    let is_asking = desk.pause.is_asking;
+    let button = point.and_then(|point| Button::at(point, is_asking));
     // Мышь, которую не трогают, не мешает стрелкам.
     if moved && let Some(button) = button {
         desk.focus_on(button);
@@ -135,17 +138,7 @@ fn use_mouse(
         && let Some(button) = button
     {
         desk.pause.choice.press(button);
-        if button != Button::Volume {
-            desk.play(Sound::Press);
-        }
-    }
-    // Громкость меняется сразу, и её можно вести с зажатой кнопкой.
-    if mouse.pressed(MouseButton::Left)
-        && desk.pause.choice.pressed() == Some(Button::Volume)
-        && let Some(point) = point
-    {
-        let sound = set_level(&mut desk.loudness, level_at(point.x));
-        desk.play(sound);
+        desk.play(Sound::Press);
     }
     if mouse.just_released(MouseButton::Left) {
         desk.release(button);
@@ -153,29 +146,24 @@ fn use_mouse(
 }
 
 fn use_buttons(keys: MenuKeys, mut desk: Desk) {
+    let is_asking = desk.pause.is_asking;
     if keys.back_pressed() {
-        desk.next.set(GameState::Explore);
+        if is_asking {
+            desk.pause.ask(false);
+        } else {
+            desk.next.set(GameState::Explore);
+        }
         return;
     }
     let focus = desk.pause.choice.focus();
     if let Some(direction) = keys.direction() {
-        if focus == Button::Volume && direction.x != 0 {
-            let sound = change_level(&mut desk.loudness, direction.x > 0);
-            desk.play(sound);
-        } else {
-            desk.focus_on(focus.neighbor(direction));
-        }
+        desk.focus_on(focus.neighbor(direction, is_asking));
     }
 
     let focus = desk.pause.choice.focus();
     if keys.confirm_pressed() {
         desk.pause.choice.press(focus);
-        let sound = if focus == Button::Volume {
-            change_level(&mut desk.loudness, true)
-        } else {
-            Sound::Press
-        };
-        desk.play(sound);
+        desk.play(Sound::Press);
     }
     if keys.confirm_released() {
         desk.release(Some(focus));

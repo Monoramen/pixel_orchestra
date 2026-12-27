@@ -156,9 +156,14 @@ impl FixedSvf {
         }
     }
 
-    pub fn set(&mut self, hz: f32, damping: f32) {
+    /// Убирает исчезающе малый остаток. Нужно, если настройка больше не меняется.
+    pub fn settle(&mut self) {
         self.svf.band = flush(self.svf.band);
         self.svf.low = flush(self.svf.low);
+    }
+
+    pub fn set(&mut self, hz: f32, damping: f32) {
+        self.settle();
         self.tuning = SvfTuning::new(integrator(hz, self.sample_rate), damping);
     }
 

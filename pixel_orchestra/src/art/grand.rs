@@ -287,6 +287,84 @@ fn broad(seed: u32, scale: f32, crown: &Crown) -> Symbols {
     frame.finished(seed, bare, &twigs, crown)
 }
 
+/// Лист стриженой липы, остриём вниз: цифра — на сколько ступеней он здесь светлее своей тени.
+const LEAF: [&str; 7] = [
+    "...2...", ".2.31.1", "2233211", ".23321.", "2232110", ".12110.", "...1...",
+];
+
+/// Крона стриженой липы: шар из крупных листьев, они лежат рядами, как черепица.
+/// Верх и левый бок на солнце желтеют. Под шаром видна развилка ствола.
+pub fn clipped_crown(size: IVec2) -> Symbols {
+    const RAMP: [char; 8] = ['T', 'д', 'ж', 'з', 'и', 'й', 'ч', 'y'];
+    /// Между кольцами листьев и между листьями в кольце.
+    const STEP: Vec2 = Vec2::new(5.4, 4.6);
+    let half = size.as_vec2() / 2.0;
+    // Листья выступают за шар: край кроны зубчатый.
+    let inner = half - Vec2::new(4.0, 4.5);
+    let mut rows = vec![vec![TRANSPARENT; size.x as usize]; size.y as usize];
+    let mut put = |at: IVec2, symbol: char| {
+        if at.cmpge(IVec2::ZERO).all() && at.cmplt(size).all() {
+            rows[at.y as usize][at.x as usize] = symbol;
+        }
+    };
+    for step in 0..8 {
+        for (way, bark) in [(-1, '7'), (1, '5')] {
+            let x = half.x as i32 + way * (1 + step / 2);
+            put(IVec2::new(x, size.y - 1 - step), bark);
+            put(IVec2::new(x - 1, size.y - 1 - step), '6');
+        }
+    }
+    let inside = |dot: Vec2| ((dot - half) / inner).length();
+    for y in 0..size.y {
+        for x in 0..size.x {
+            if inside(Vec2::new(x as f32, y as f32) + 0.5) < 0.97 {
+                put(IVec2::new(x, y), RAMP[1]);
+            }
+        }
+    }
+    // Кольцами от края к середине: край получается круглым.
+    let rings = (inner.max_element() / STEP.y).round() as i32;
+    let mut leaves: Vec<_> = (0..=rings)
+        .flat_map(|ring| {
+            let far = 1.0 - ring as f32 / rings as f32;
+            let count =
+                (std::f32::consts::TAU * far * inner.max_element() / STEP.x).max(1.0) as i32;
+            (0..count).map(move |index| {
+                let random = |salt| chance(63, salt, IVec2::new(index, ring)) - 0.5;
+                let turn = (index as f32 + random(83) * 0.5) / count as f32 + ring as f32 * 0.37;
+                let part = Vec2::from_angle(turn * std::f32::consts::TAU) * far;
+                (part * (1.0 + random(84) * 0.1), random(85))
+            })
+        })
+        .collect();
+    // Верхние листья ложатся на нижние.
+    leaves.sort_by(|(one, _), (other, _)| other.y.total_cmp(&one.y));
+    for (part, luck) in leaves {
+        let place = part * inner;
+        // Шар: у края листья отвёрнуты от солнца сильнее.
+        let front = (1.0 - part.length_squared()).max(0.0).sqrt();
+        let light = part.dot(Vec2::new(-0.8, -1.5)) + front * 0.9 + luck * 1.7;
+        let tone = (1.5 + light).round().clamp(0.0, 4.0) as usize;
+        let corner = (half + place - Vec2::splat(3.0)).round().as_ivec2();
+        let dots = LEAF.iter().enumerate().flat_map(|(y, line)| {
+            line.chars()
+                .enumerate()
+                .filter_map(move |(x, dot)| Some((x, y, dot.to_digit(10)?)))
+        });
+        // Тень листа отделяет его от соседей.
+        for (x, y, _) in dots.clone() {
+            let at = corner + IVec2::new(x as i32, y as i32);
+            put(at + IVec2::Y, RAMP[tone.saturating_sub(2).min(1)]);
+            put(at + IVec2::X, RAMP[tone.saturating_sub(2)]);
+        }
+        for (x, y, dot) in dots {
+            let at = corner + IVec2::new(x as i32, y as i32);
+            put(at, RAMP[tone + dot as usize]);
+        }
+    }
+    rows
+}
+
 /// Голая крона стриженой липы. Второе число — место верхушки ствола, от которой идут ветви.
 pub fn clipped_branches() -> (Symbols, IVec2) {
     const BARK: Bark = ['7', '6', '6', '5', 'B'];

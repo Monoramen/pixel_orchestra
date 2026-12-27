@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use bevy::{math::IVec2, prelude::*};
 
 use crate::world::iso::Model;
+pub(super) use format::Fill;
 use format::{Body, Structure};
 pub(super) use parts::{fieldstone, shaded_fieldstone};
 
@@ -32,6 +33,8 @@ pub(super) enum Building {
     /// Длинный хозяйственный корпус и его крыло к воротам, вместе — буква «Г».
     Utility,
     Services,
+    /// Руины сахарного завода под склоном.
+    SugarMill,
     Fountain,
     /// Кованая решётка между кирпичными столбами.
     Fence,
@@ -55,12 +58,24 @@ pub(super) enum Building {
     /// Столб с плафоном у выхода из парка: на какой стороне плафон.
     GlobePost(Side),
     Hedge,
+    /// Мост влюблённых над дорогой.
+    LoversBridge,
     DoubleLamp,
     SingleLamp,
     Bench(Side),
     Bin,
     /// Стриженая липа главной аллеи.
     ClippedLinden,
+    /// Дом 13 по улице 9 Января, у водонапорной башни.
+    January13,
+    /// Первая школа: деревянный дом с резными наличниками на Школьной улице.
+    FirstSchool,
+    /// Кафе «У Графини» у водонапорной башни.
+    Cafe,
+    /// Дом в красной обшивке рядом с кафе.
+    RedHouse,
+    /// Образовательный центр на Школьной, 1.
+    EducationCenter,
 }
 
 /// Сторона плана, к которой постройка стоит лицом.
@@ -86,13 +101,14 @@ macro_rules! files {
 
 /// Имя файла и вшитый текст. Номера отсюда даёт `Building::file`. Аллеи,
 /// погашенных фонарей, прямого марша и поворота лестницы на карте нет: чтобы поставить, нужны вариант в `Building` и место.
-const FILES: [(&str, &str); 35] = files! {
+const FILES: [(&str, &str); 42] = files! {
     "palace" "clock_tower" "gate_tower" "gate_arch" "wing" "fountain"
     "fence" "house" "water_tower" "balustrade" "fish" "suite" "workshop" "utility" "services"
     "brick_wall" "garden_gate" "avenue" "globe_post" "hedge" "double_lamp" "double_lamp_lit"
     "single_lamp" "bench" "bin" "long_stair" "stair" "curve_stair" "grotto"
     "single_lamp_lit" "bench_back" "clipped_linden" "gate_leaf" "arch_leaf"
-    "globe_post_back"
+    "globe_post_back" "sugar_mill" "lovers_bridge" "january_13" "first_school"
+    "cafe" "red_house" "education_center"
 };
 
 static STRUCTURES: LazyLock<Vec<Structure>> = LazyLock::new(|| {
@@ -135,6 +151,13 @@ impl Building {
             Self::SingleLamp => 29,
             Self::Bench(Side::North | Side::West) => 30,
             Self::ClippedLinden => 31,
+            Self::SugarMill => 35,
+            Self::LoversBridge => 36,
+            Self::January13 => 37,
+            Self::FirstSchool => 38,
+            Self::Cafe => 39,
+            Self::RedHouse => 40,
+            Self::EducationCenter => 41,
         }
     }
 
@@ -157,6 +180,14 @@ impl Building {
                 | Self::GlobePost(Side::East | Side::West)
                 | Self::GateLeaf(Side::South | Side::North)
         )
+    }
+
+    /// На сколько срезаны углы основания: у восьмигранной башни стороны равны.
+    pub fn cut(self) -> f32 {
+        match self {
+            Self::WaterTower => self.size().x as f32 * (1.0 - std::f32::consts::FRAC_1_SQRT_2),
+            _ => 0.0,
+        }
     }
 
     /// Высота пола над основанием: есть у лестниц, по которым ходят.

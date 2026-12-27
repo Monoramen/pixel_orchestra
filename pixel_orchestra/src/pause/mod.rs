@@ -1,5 +1,5 @@
-//! Пауза: мир замирает, музыка смолкает. Можно продолжить, уйти на поляну, сменить громкость,
-//! вариант рисунка и героя.
+//! Пауза: мир замирает, музыка смолкает. Можно продолжить, открыть настройки,
+//! уйти на поляну или выйти из игры.
 //! План — в `docs/Menu.md`.
 
 mod input;
@@ -13,9 +13,10 @@ use crate::{
     art::{skin::Skin, style::Style},
     controls::Bindings,
     sequencer::Sequencer,
+    settings::Tab,
     state::GameState,
-    synth::{Loudness, Sounds},
-    ui::{Choice, PENTATONIC},
+    synth::Sounds,
+    ui::Choice,
 };
 use layout::Button;
 
@@ -25,14 +26,14 @@ enum Sound {
     /// Полутонов вверх от «до».
     Bell(u8),
     Press,
-    /// Глухой стук: дальше некуда.
-    Knock,
 }
 
 /// Состояние окошка. От рендера и звука не зависит.
 #[derive(Resource, Debug)]
 struct Pause {
     choice: Choice<Button>,
+    /// Вместо списка вопрос: выйти ли из игры.
+    is_asking: bool,
     /// Секунд с открытия.
     clock: f32,
 }
@@ -41,35 +42,29 @@ impl Default for Pause {
     fn default() -> Self {
         Self {
             choice: Choice::new(Button::Resume),
+            is_asking: false,
             clock: 0.0,
         }
     }
 }
 
 impl Pause {
-    /// Выбирает кнопку. Правее — нота выше, левее — ниже.
+    /// Выбирает кнопку. Чем выше в списке, тем выше нота.
     fn focus_on(&mut self, button: Button) -> Option<Sound> {
-        let is_higher = button.center().x > self.choice.focus().center().x;
+        let is_higher = button.rect().min.y < self.choice.focus().rect().min.y;
         self.choice.move_to(button, is_higher).map(Sound::Bell)
     }
-}
 
-/// Ставит ступень громкости. Чем громче, тем выше нота, и слышна уже новая громкость.
-fn set_level(loudness: &mut Loudness, level: usize) -> Option<Sound> {
-    loudness
-        .set(level)
-        .then(|| Sound::Bell(PENTATONIC[loudness.level()]))
-}
-
-/// Громче или тише на ступень.
-fn change_level(loudness: &mut Loudness, louder: bool) -> Sound {
-    let level = loudness.level();
-    let wanted = if louder {
-        level + 1
-    } else {
-        level.saturating_sub(1)
-    };
-    set_level(loudness, wanted).unwrap_or(Sound::Knock)
+    /// Открывает вопрос о выходе или возвращает список.
+    fn ask(&mut self, is_asking: bool) {
+        self.is_asking = is_asking;
+        // Сначала выбран ответ, который ничего не портит.
+        self.choice = Choice::new(if is_asking {
+            Button::Stay
+        } else {
+            Button::Exit
+        });
+    }
 }
 
 pub struct PausePlugin;
@@ -77,10 +72,10 @@ pub struct PausePlugin;
 impl Plugin for PausePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Pause>()
-            .init_resource::<Loudness>()
             .init_resource::<Style>()
             .init_resource::<Skin>()
             .init_resource::<Bindings>()
+            .init_resource::<Tab>()
             .init_resource::<Sounds>()
             .init_resource::<Sequencer>()
             .add_plugins((input::InputPlugin, view::ViewPlugin))

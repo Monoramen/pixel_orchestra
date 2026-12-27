@@ -8,7 +8,6 @@ description = "Пиксельный Оркестр — ретро-бродилк
 # Набор "2d" не включает bevy_audio: звук идёт через bevy_seedling.
 [dependencies]
 bevy = { version = "0.19", default-features = false, features = ["2d"] }
-bevy_ecs_tilemap = "0.19"
 bevy_seedling = { version = "0.8", default-features = false, features = ["cpal", "wav"] }
 synth_engine = { path = "../synth_engine", features = ["extra-tracks"] }
 # Аккорды тестовой карты.
@@ -17,6 +16,14 @@ music-theory = { path = "../music-theory" }
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 midly = { version = "0.5.3", default-features = false, features = ["alloc"] }
+
+# Проба 3D: сама игра его не включает.
+[features]
+tower3d = ["bevy/bevy_pbr"]
+
+[[example]]
+name = "tower3d"
+required-features = ["tower3d"]
 
 # "profiling" открывает звуковой backend без устройства, он нужен тесту ритма.
 [dev-dependencies]

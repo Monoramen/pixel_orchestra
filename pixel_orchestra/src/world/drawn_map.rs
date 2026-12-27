@@ -4,7 +4,10 @@
 
 use bevy::math::IVec2;
 
-use super::map::{CHUNK_SIZE, Cell, Chunk, Ground, ItemSpot, Object, WorldMap, chunk_of};
+use super::{
+    map::{CHUNK_SIZE, Cell, Chunk, Ground, ItemSpot, Object, WorldMap, chunk_of},
+    noise::hash,
+};
 
 /// Читает карту из строк, записанных сверху вниз. Вокруг неё стена.
 pub fn parse(rows: &[&str]) -> WorldMap {
@@ -50,6 +53,31 @@ fn cell(symbol: char) -> Cell {
         _ => panic!("неизвестный символ карты: {symbol}"),
     };
     Cell { ground, object }
+}
+
+/// Луг с редкими деревьями: `radius` чанков в каждую сторону от старта. Везде можно пройти.
+pub fn meadow(radius: i32) -> WorldMap {
+    let mut map = WorldMap::new(IVec2::ZERO);
+    for y in -radius..=radius {
+        for x in -radius..=radius {
+            let coord = IVec2::new(x, y);
+            let meadow_cell = |local: IVec2| {
+                let tile = coord * CHUNK_SIZE + local;
+                // На чётных рядах деревьев нет, поэтому они ничего не загораживают.
+                let is_open = tile.y % 2 == 0 || tile == IVec2::ZERO;
+                cell(match hash(1, 1, tile) % 12 {
+                    0 | 1 if !is_open => 'T',
+                    2 if !is_open => 'b',
+                    3 => ',',
+                    4 => '*',
+                    5 => ':',
+                    _ => '.',
+                })
+            };
+            map.insert(coord, Chunk::from_fn(meadow_cell));
+        }
+    }
+    map
 }
 
 /// Большая карта: пруд, тропинки и роща с узким входом.
