@@ -195,31 +195,67 @@ pub fn is_taken(plan: Vec2) -> bool {
 mod tests {
     use super::*;
 
+    /// Закрыта ли точка экрана перилами или тумбой, которые стоят ближе к зрителю, чем `depth`.
+    fn is_behind_piece(pixel: IVec2, depth: f32) -> bool {
+        pieces().iter().any(|piece| {
+            let (width, height) = (piece.sheet.width as i32, piece.sheet.height as i32);
+            let dot = pixel - piece.corner;
+            let is_here =
+                dot.cmpge(IVec2::ZERO).all() && dot.cmplt(IVec2::new(width, height)).all();
+            let index = || ((height - 1 - dot.y) * width + dot.x) as usize * 4 + 3;
+            is_here && piece.floor < depth && piece.sheet.rgba[index()] > 0
+        })
+    }
+
     #[test]
     fn hero_walks_on_what_is_drawn() {
         // Пол из `floor` и ступени из `body` описаны в файле отдельно: они не должны разойтись.
-        for floor in FLOORS.iter() {
-            let (mut drawn, mut all) = (0, 0);
+        for (floor, (building, at, level)) in FLOORS.iter().zip(BUILT) {
+            let (sheet, highs, low) = building.model(building.size()).draw_deep();
+            let corner = to_screen(at.as_vec2()).as_ivec2() + IVec2::Y * level + low;
+            // Высота рисунка сверяется с полом под ним же: соседняя ступень бывает ближе к зрителю.
+            let is_level = |pixel: IVec2| {
+                let dot = pixel - corner;
+                let index = (sheet.height as i32 - 1 - dot.y) * sheet.width as i32 + dot.x;
+                let high = highs[index as usize];
+                if high == f32::MIN {
+                    // На стыке эту точку рисует соседняя постройка.
+                    return true;
+                }
+                let high = high + level as f32;
+                let plan = to_plan(pixel.as_vec2() + 0.5) + Vec2::new(high, -high);
+                (high - relief::height(plan)).abs() <= LEDGE + 1.0
+            };
+            let (mut drawn, mut all, mut open, mut free) = (0, 0, 0, 0);
             for index in (0..floor.size.x * floor.size.y).step_by(7) {
                 let place = IVec2::new(index % floor.size.x, index / floor.size.x);
                 let plan = floor.area.low + place.as_vec2() + 0.5;
                 let is_open = floor.heights[index as usize]
                     .is_some_and(|height| height > relief::natural(plan) + 1.0);
-                if !is_open || is_taken(plan) {
+                if !is_open {
                     continue;
                 }
+                open += 1;
+                if is_taken(plan) {
+                    continue;
+                }
+                free += 1;
                 let place = relief::on_screen(plan);
                 if relief::seen(place).plan.distance(plan) > 2.0 {
                     // Закрыто террасой.
                     continue;
                 }
                 let pixel = place.floor().as_ivec2();
+                if is_behind_piece(pixel, place.y) {
+                    continue;
+                }
                 all += 1;
-                drawn += i32::from(ground(pixel).is_some());
+                drawn += i32::from(ground(pixel).is_some() && is_level(pixel));
             }
-            assert!(all > 100, "{:?}: {all}", floor.area);
-            // Немного пола закрыто перилами спереди.
-            assert!(drawn * 100 > all * 90, "{:?}: {drawn} из {all}", floor.area);
+            // Ступени выше пола сошли бы за перила, и ходить стало бы негде.
+            assert!(free * 2 > open, "{:?}: {free} из {open}", floor.area);
+            assert!(all * 3 > free, "{:?}: {all} из {free}", floor.area);
+            assert!(drawn * 100 > all * 98, "{:?}: {drawn} из {all}", floor.area);
         }
     }
 }
