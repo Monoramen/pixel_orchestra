@@ -8,7 +8,7 @@ use super::{
     brooks, center_of, chop,
     leaves::{Leaf, PILE_SIZE},
     marks::{PRINT_REACH, Print, RING_SECONDS, Tread},
-    pixel, shape, waves,
+    pixel, puddles, shape, waves,
 };
 use crate::{
     art::{band_area, in_bands, palette, pixels::dither},
@@ -26,11 +26,11 @@ const GLINT_GAP: f32 = 13.0;
 const GLINT_SPEED: f32 = 17.0;
 
 /// Полоса экрана: кусок мира во всю его ширину. Всё, что в неё не попало, обрезается.
-struct Canvas<'a> {
+pub(super) struct Canvas<'a> {
     rgba: &'a mut [u8],
     /// Левый нижний пиксель мира.
-    corner: IVec2,
-    size: IVec2,
+    pub corner: IVec2,
+    pub size: IVec2,
 }
 
 impl<'a> Canvas<'a> {
@@ -47,7 +47,7 @@ impl<'a> Canvas<'a> {
         center.cmpge(from).all() && center.cmple(to).all()
     }
 
-    fn put(&mut self, at: IVec2, color: [u8; 4]) {
+    pub fn put(&mut self, at: IVec2, color: [u8; 4]) {
         let local = at - self.corner;
         let size = self.size;
         if local.min_element() >= 0 && local.cmplt(size).all() {
@@ -91,6 +91,7 @@ fn paint_ground_on(nature: &Nature, place: Place, hero: f32, mut canvas: Canvas)
         paint_pit(nature, tile, &mut canvas);
         paint_brook(nature, place, tile, &mut canvas);
     }
+    puddles::paint(nature, place, &mut canvas);
     paint_litter(nature, place, &mut canvas);
     for print in &nature.marks.prints {
         if canvas.can_see(print.at.as_vec2(), PRINT_REACH as f32) {

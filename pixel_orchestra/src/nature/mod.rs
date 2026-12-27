@@ -11,6 +11,7 @@ mod draw;
 mod leaf_fall;
 mod leaves;
 mod marks;
+mod puddles;
 mod shape;
 mod view;
 mod waves;
@@ -166,6 +167,8 @@ pub struct Nature {
     wind: Vec2,
     snow: f32,
     foliage: Foliage,
+    /// Насколько промокла земля, от 0 до 1.
+    wet: f32,
     /// Что герой рубит: удар придётся сюда.
     aimed: Option<(IVec2, (Plant, Wood))>,
     /// Сколько раз ударили по дереву или кусту, который ещё стоит.
@@ -205,6 +208,10 @@ impl Nature {
 
     pub fn set_foliage(&mut self, foliage: Foliage) {
         self.foliage = foliage;
+    }
+
+    pub fn set_wet(&mut self, wet: f32) {
+        self.wet = wet;
     }
 
     /// Сколько листьев листопада летит: у крон и ниже.
@@ -272,11 +279,12 @@ impl Nature {
         }
     }
 
-    /// Накрывает ли пиксель вода: море, волна или ручей.
+    /// Накрывает ли пиксель вода: море, волна, ручей или лужа.
     fn is_water(&self, place: Place, at: IVec2) -> bool {
         place.lands.material(at) == Some(Material::Water)
             || self.is_under_wave(place, at)
             || self.brooks.depth(at) > 0.0
+            || self.is_puddle(place, at)
     }
 
     fn is_under_wave(&self, place: Place, at: IVec2) -> bool {
@@ -359,6 +367,11 @@ impl Nature {
             return;
         }
         let material = place.lands.material(at);
+        if self.is_damp(place, at) {
+            // Мокрая дорожка: пара капель из-под подошвы.
+            self.marks
+                .spray(foot, velocity * 0.2, 26.0, 2, &['O', '~'], &mut self.dice);
+        }
         if material.is_some_and(|material| weather::lies(cell.ground, material, at, self.snow)) {
             self.marks.step(foot, player.facing(), true);
             let back = velocity * -0.15;
@@ -501,7 +514,7 @@ impl Nature {
             return None;
         }
         let cell = place.cell(tile)?;
-        if cell.ground == Ground::Water {
+        if cell.ground == Ground::Water || self.is_puddle(place, pixel(aim)) {
             return Some(Action::Splash(aim));
         }
         if cell.is_solid() || !place.is_free(tile) || place.hidden(tile).is_some() {
@@ -586,6 +599,12 @@ impl Nature {
             player.walk(place.map, wanted, 1.0 / 60.0);
             self.advance(1.0 / 60.0, player, place);
         }
+    }
+
+    /// Сколько раз с начала прогулки хлюпнула вода.
+    pub fn water_steps(&self) -> usize {
+        let water = |heard: &&Heard| heard.sound == Foley::Water;
+        self.heard.iter().filter(water).count()
     }
 
     pub fn open(&mut self, tile: IVec2) {
@@ -677,7 +696,7 @@ fn act(
     nature.target = match action {
         Action::Dig(spot) => Some(spot.tile),
         Action::Shape(tile, _) | Action::Chop(tile, _) => Some(tile),
-        // Камень, море и куча понятны и так.
+        // Камень, вода и куча понятны и так.
         Action::Ring(_) | Action::Splash(_) | Action::Scatter(_) => None,
     };
     // Пока кнопку держат, герой рубит удар за ударом. Остальное — по разу на нажатие.

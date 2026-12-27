@@ -21,6 +21,12 @@ const SNOW_LIES: f32 = 40.0;
 const SNOW_MELTS: f32 = 90.0;
 const RAIN_MELTS: f32 = 15.0;
 const SUN_MELTS: f32 = 45.0;
+/// За сколько секунд дождя земля промокает и за сколько сохнет под тучами и на солнце.
+const RAIN_SOAKS: f32 = 35.0;
+const CLOUDS_DRY: f32 = 150.0;
+const SUN_DRIES: f32 = 90.0;
+/// Талая вода: столько влаги даёт весь растаявший снег.
+const MELTWATER: f32 = 0.7;
 /// На морозе снег почти не тает.
 const FROST_KEEPS: f32 = 0.1;
 /// Куда дует ветер: вправо и немного к зрителю.
@@ -111,6 +117,8 @@ pub struct Sky {
     air: Air,
     /// Сколько снега лежит на земле, от 0 до 1.
     lying: f32,
+    /// Насколько промокла земля, от 0 до 1.
+    wet: f32,
     drift: Vec2,
     time: f32,
 }
@@ -128,6 +136,7 @@ impl Sky {
             year: None,
             air: Weather::Sun.air(),
             lying: 0.0,
+            wet: 0.0,
             drift: Vec2::ZERO,
             time: 0.0,
         }
@@ -162,6 +171,11 @@ impl Sky {
     /// Сколько снега лежит, от 0 до 1.
     pub fn lying(&self) -> f32 {
         self.lying
+    }
+
+    /// Насколько промокла земля, от 0 до 1. Лужи высыхают медленнее, чем кончается дождь.
+    pub fn wet(&self) -> f32 {
+        self.wet
     }
 
     pub fn time(&self) -> f32 {
@@ -223,7 +237,13 @@ impl Sky {
         };
         let change = melting + air.rain / RAIN_MELTS + (1.0 - air.cover) / SUN_MELTS;
         let change = air.snow / SNOW_LIES - change * warmth;
+        let before = self.lying;
         self.lying = (self.lying + change * seconds).clamp(0.0, 1.0);
+
+        let melted = (before - self.lying).max(0.0) * MELTWATER;
+        let drying = (1.0 - air.rain) * (1.0 / CLOUDS_DRY + (1.0 - air.cover) / SUN_DRIES);
+        let change = (air.rain / RAIN_SOAKS - drying) * seconds;
+        self.wet = (self.wet + change + melted).clamp(0.0, 1.0);
 
         let speed = CLOUD_SPEED + CLOUD_RUSH * self.air.wind;
         self.drift += WAY.normalize() * speed * seconds;
@@ -247,6 +267,17 @@ impl Sky {
             })
             .unwrap_or(Weather::Sun);
         self.left = SHORTEST + (LONGEST - SHORTEST) * noise::chance(self.seed, 94, at);
+    }
+
+    /// Выглядывает солнце, и проходит столько секунд.
+    #[cfg(test)]
+    pub fn clear_up(&mut self, seconds: f32) {
+        if seconds > 0.0 {
+            self.weather = Weather::Sun;
+        }
+        for _ in 0..(seconds / 0.05) as usize {
+            self.advance(0.05, Biome::Forest);
+        }
     }
 
     /// Погода, которая стоит уже давно.
@@ -308,6 +339,22 @@ mod tests {
             sky.advance(FRAME, Biome::Forest);
         }
         assert_eq!(sky.lying(), 0.0);
+    }
+
+    #[test]
+    fn ground_soaks_in_the_rain_and_dries_long_after_it() {
+        let mut sky = Sky::settled(Weather::Rain);
+        assert!(sky.wet() > 0.95);
+        sky.weather = Weather::Sun;
+        let mut wait = |seconds: f32| {
+            for _ in 0..(seconds / FRAME) as usize {
+                sky.advance(FRAME, Biome::Forest);
+            }
+            (sky.air().rain, sky.wet())
+        };
+        let (rain, wet) = wait(20.0);
+        assert!(rain == 0.0 && wet > 0.5, "{rain}, {wet}");
+        assert_eq!(wait(150.0).1, 0.0);
     }
 
     #[test]

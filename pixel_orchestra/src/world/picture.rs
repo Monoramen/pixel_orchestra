@@ -189,6 +189,7 @@ fn draw_glade(
     let mut player = Player::new(middle);
     nature.set_weather(sky.wind(), sky.lying());
     nature.set_foliage(sky.foliage());
+    nature.set_wet(sky.wet());
     player.set_wind(sky.wind());
     story(&mut nature, &mut player, place);
     let middle = player.pixel_position();
@@ -743,6 +744,45 @@ fn save_season_pictures() {
                         });
                     }
                     std::fs::write(folder.join(format!("{file}-{name}.ppm")), out).unwrap();
+                }
+            });
+        }
+    });
+}
+
+/// Усадьба под дождём и после него: `cargo test save_puddle_pictures -- --ignored`.
+#[test]
+#[ignore = "пишет файлы"]
+fn save_puddle_pictures() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/puddles");
+    std::fs::create_dir_all(&folder).unwrap();
+    let walk: Story = |nature, player, place| {
+        nature.walk(player, place, Vec2::new(0.9, 0.45), 60);
+    };
+    let back: Story = |nature, player, place| {
+        nature.walk(player, place, Vec2::new(-0.9, -0.45), 95);
+        println!("хлюпнуло: {}", nature.water_steps());
+    };
+    let ring = super::ramon::ring();
+    let started = std::time::Instant::now();
+    super::ramon::puddles::Puddles::new(IVec2::ZERO);
+    println!("лужи чанка: {:?}", started.elapsed());
+    std::thread::scope(|scope| {
+        for (name, dry) in [("1-rain", 0.0), ("2-after", 35.0)] {
+            let folder = &folder;
+            scope.spawn(move || {
+                let mut sky = Sky::settled(Weather::Rain);
+                sky.clear_up(dry);
+                for (place, x, y, story) in [
+                    ("alley", 136, -640, walk),
+                    ("splash", 136, -640, back),
+                    ("gate", 136, 30, walk),
+                    ("ring", ring.x, ring.y, walk),
+                    ("palace", 136, 620, walk),
+                ] {
+                    let middle = super::ramon::on_screen(Vec2::new(x as f32, y as f32));
+                    draw_world(&sky, Style::Classic, Generator::ramon(42), middle, story)
+                        .save(&folder.join(format!("{place}-{name}.ppm")));
                 }
             });
         }

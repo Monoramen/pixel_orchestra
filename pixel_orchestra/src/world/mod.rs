@@ -27,7 +27,7 @@ pub use map::{
     CHUNK_SIZE, Cell, Chunk, Ground, ItemSpot, Object, TILE_SIZE, WorldMap, chunk_of, tile_at,
 };
 pub(crate) use ramon::along_ground;
-use ramon::litter::Patch;
+use ramon::{litter::Patch, puddles::Puddles};
 
 #[cfg(test)]
 pub use {generator::around_start, map::reachable};
@@ -70,6 +70,8 @@ pub struct Land {
     pub tree_scale: f32,
     /// Опавшая листва. Она бывает только в усадьбе.
     pub litter: Vec<Patch>,
+    /// Где после дождя стоит вода. Тоже только в усадьбе.
+    pub puddles: Option<Puddles>,
 }
 
 impl Land {
@@ -85,6 +87,7 @@ impl Land {
             } else {
                 Vec::new()
             },
+            puddles: area.is_ramon.then(|| Puddles::new(coord)),
             wood,
             terrain: Terrain::new(coord, |tile| area.ground(tile)),
             // В усадьбе ручьёв нет.
@@ -134,6 +137,7 @@ impl Lands {
             valley: None,
             tree_scale: 1.0,
             litter: Vec::new(),
+            puddles: None,
             wood: wood(coord, chunk),
         };
         Self(
