@@ -33,6 +33,43 @@ pub struct Structure {
     pub body: Body,
 }
 
+impl Structure {
+    /// Отражение: створки, открытые на север, открываются на юг, а у проёма, который тянется
+    /// на север (`is_north`), — на восток вместо запада. Годится для файлов из брусьев и шаров.
+    pub fn flipped(mut self, is_north: bool) -> Self {
+        let (Some(size), Body::Parts(parts)) = (self.size, &mut self.body) else {
+            return self;
+        };
+        for part in parts {
+            let (Part::Block {
+                at,
+                size: own,
+                skin,
+            }
+            | Part::Ball {
+                at,
+                size: own,
+                skin,
+            }) = part
+            else {
+                continue;
+            };
+            if is_north {
+                at.0.x = size.0 - at.0.x - own.0.x;
+            } else {
+                at.0.y = size.1 - at.0.y - own.0.y;
+            }
+            if let Skin::Picture { south, east, .. } = skin {
+                let side = if is_north { Some(south) } else { east.as_mut() };
+                if let Some(side) = side {
+                    side.rows.iter_mut().for_each(|row| row.reverse());
+                }
+            }
+        }
+        self
+    }
+}
+
 /// Кусок пола без ступеней: по нему герой поднимается ровно.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -106,6 +143,7 @@ pub enum Body {
     Parts(Vec<Part>),
     Row(Row),
     House(House),
+    Flats(Flats),
 }
 
 /// Место от юго-западного нижнего угла того, внутри чего стоит часть.
@@ -500,8 +538,14 @@ pub enum Skin {
     /// Горящий плафон, для шара.
     Globe,
     Brick,
+    /// Старая кладка ограды: среди обычных кирпичей пережжённые и выцветшие.
+    OldBrick,
+    /// Зубчатый кирпичный поясок под плитой.
+    Teeth,
     /// Камень светлой отделки.
     Trim,
+    /// Он же с утопленной филёнкой на каждой стороне.
+    Panelled,
     /// Каменные ряды тумбы.
     Stones,
     /// Плиты со швами: шаг вдоль и поперёк, цвета верха, юга и востока.
@@ -546,6 +590,9 @@ pub enum Skin {
         south: Drawing,
         #[serde(default)]
         east: Option<Drawing>,
+        /// Тонкая ковка: рисуется без тёмного контура.
+        #[serde(default)]
+        is_fine: bool,
     },
     /// Венец цилиндра: из каждых `step` точек `fill` цвета `color`, остальные — `gap`.
     Rim {
@@ -818,7 +865,21 @@ pub enum Layer {
         h: i32,
         skin: Skin,
     },
+    /// Двускатная плита со швами через `step` точек: отступ от обоих краёв, высота над землёй,
+    /// высота ребра и ската. Цвета: конёк, свет, тень, ребро, шов.
+    Coping {
+        inset: i32,
+        up: i32,
+        h: i32,
+        rise: i32,
+        step: i32,
+        tones: (Color, Color, Color, Color),
+        seam: Color,
+    },
+    /// Плющ на одном куске из `every`: побеги до высоты `h`, самые длинные ложатся на плиту.
+    Creeper { h: i32, every: u32 },
     /// Решётка толщиной в точку посередине ряда, рисунок `tile` повторяется вдоль неё.
+    /// С узором `middle` рисунок идёт от него в обе стороны зеркально.
     Bars {
         up: i32,
         tile: Drawing,
@@ -850,7 +911,12 @@ pub enum Post {
         cap: i32,
         /// Насколько шар уже столба с каждой стороны.
         ball_inset: i32,
+        /// Высота основания, которое шире столба на точку.
+        #[serde(default)]
+        base: Option<i32>,
     },
+    /// Тонкий кованый столбик с шариком, `h` — высота до шарика.
+    Stake { h: i32 },
     /// Кирпичный под острой железной крышей, со стрельчатой нишей на южной грани.
     Gabled {
         /// Высота кирпича до крыши и самой крыши.
@@ -892,6 +958,33 @@ pub struct House {
     pub chimney_up: i32,
     /// На сколько каждый этаж удлиняет тень.
     pub floor_shadow: f32,
+}
+
+/// Дом в несколько этажей любого размера. Этажи приходят с карты.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flats {
+    /// Штукатурка или плита. Без неё стена кирпичная.
+    #[serde(default)]
+    pub wall: Option<Color>,
+    /// Швы между плитами. Без них между этажами поясок цвета `edge`.
+    #[serde(default)]
+    pub seam: Option<Color>,
+    pub edge: Color,
+    pub plinth: Color,
+    /// Ограждение балкона: обычное и у тех, кто обшил его сам. Без балконов это не жильё:
+    /// дверь одна, а не по подъезду на пять окон.
+    #[serde(default)]
+    pub balcony: Option<(Color, Color)>,
+    pub floor: i32,
+    /// Одно окно на столько точек стены и его размер.
+    pub bay: i32,
+    pub window: (i32, i32),
+    /// Высота скатной крыши в процентах от короткой стороны. У буквы «Г» крыша всегда плоская.
+    pub rise: i32,
+    /// На первом этаже витрины.
+    #[serde(default)]
+    pub has_windows_to_floor: bool,
 }
 
 pub fn parse(text: &str) -> Result<Structure, ron::error::SpannedError> {

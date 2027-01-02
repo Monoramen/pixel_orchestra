@@ -108,13 +108,15 @@ static PICTURES: LazyLock<Pictures> = LazyLock::new(|| {
     let mut taken = HashSet::new();
     let mut pieces = Vec::new();
     for (building, at, level) in BUILT {
+        let mut drawn = building.drawn(building.size(), 0, 1);
+        building.paint(building.size(), 0, &mut drawn);
         let Drawn {
             sheet,
             highs,
             ups,
             low,
             ..
-        } = building.model(building.size()).draw_deep();
+        } = drawn;
         let corner = to_screen(at.as_vec2()).as_ivec2() + IVec2::Y * level + low;
         // Столбец экрана и полоса глубины → точки, сумма глубин.
         let mut parts: HashMap<(i32, i32), Vec<(IVec2, [u8; 4], f32, Up)>> = HashMap::new();

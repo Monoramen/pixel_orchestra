@@ -1,5 +1,5 @@
 //! Пауза: мир замирает, музыка смолкает. Можно продолжить, открыть настройки,
-//! уйти на поляну или выйти из игры.
+//! уйти на главный экран или выйти из игры.
 //! План — в `docs/Menu.md`.
 
 mod input;
@@ -18,7 +18,7 @@ use crate::{
     synth::Sounds,
     ui::Choice,
 };
-use layout::Button;
+use layout::{Button, Page};
 
 /// Что должно прозвучать.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,8 +32,7 @@ enum Sound {
 #[derive(Resource, Debug)]
 struct Pause {
     choice: Choice<Button>,
-    /// Вместо списка вопрос: выйти ли из игры.
-    is_asking: bool,
+    page: Page,
     /// Секунд с открытия.
     clock: f32,
 }
@@ -42,7 +41,7 @@ impl Default for Pause {
     fn default() -> Self {
         Self {
             choice: Choice::new(Button::Resume),
-            is_asking: false,
+            page: Page::Menu,
             clock: 0.0,
         }
     }
@@ -51,19 +50,25 @@ impl Default for Pause {
 impl Pause {
     /// Выбирает кнопку. Чем выше в списке, тем выше нота.
     fn focus_on(&mut self, button: Button) -> Option<Sound> {
-        let is_higher = button.rect().min.y < self.choice.focus().rect().min.y;
+        let height = |button| self.page.rect(button).min.y;
+        let is_higher = height(button) < height(self.choice.focus());
         self.choice.move_to(button, is_higher).map(Sound::Bell)
     }
 
-    /// Открывает вопрос о выходе или возвращает список.
-    fn ask(&mut self, is_asking: bool) {
-        self.is_asking = is_asking;
-        // Сначала выбран ответ, который ничего не портит.
-        self.choice = Choice::new(if is_asking {
-            Button::Stay
-        } else {
-            Button::Exit
-        });
+    fn is_asking(&self) -> bool {
+        self.page == Page::Asking
+    }
+
+    /// Открывает вопрос о выходе. Сначала выбран ответ, который ничего не портит.
+    fn ask(&mut self) {
+        self.page = Page::Asking;
+        self.choice = Choice::new(Button::Stay);
+    }
+
+    /// Возвращает к списку, на ту же кнопку.
+    fn stay(&mut self) {
+        self.page = Page::Menu;
+        self.choice = Choice::new(Button::Exit);
     }
 }
 
@@ -81,7 +86,7 @@ impl Plugin for PausePlugin {
             .add_plugins((input::InputPlugin, view::ViewPlugin))
             .add_systems(OnEnter(GameState::Paused), freeze)
             .add_systems(OnExit(GameState::Paused), unfreeze)
-            // С поляны тоже возвращаются сюда: музыка ждёт, пока ребёнок не окажется в мире.
+            // С главного экрана тоже возвращаются сюда: музыка ждёт, пока ребёнок не окажется в мире.
             .add_systems(OnEnter(GameState::Explore), resume_music);
     }
 }

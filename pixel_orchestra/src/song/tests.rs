@@ -19,6 +19,7 @@ fn playlist() -> App {
         .init_resource::<Sequencer>()
         .init_resource::<Sounds>()
         .init_resource::<Beats>()
+        .init_resource::<Delay>()
         .add_message::<StepDue>()
         .add_systems(Startup, crate::fill_song)
         .add_systems(Update, play_song);
@@ -249,6 +250,42 @@ fn recording_goes_to_the_nearest_step_and_does_not_double_the_note() {
     song.record(BASS, 50, PHRASE_STEPS - 1, 0.9);
     song.take_step(at(0));
     assert_eq!(pitches(&mut song, 0), [50]);
+}
+
+#[test]
+fn recording_under_late_sound_does_not_lose_the_next_round() {
+    let mut song = Song::all_open();
+    // Слышен шаг 5, а отправлены уже 6 и 7: в наушниках звук отстаёт.
+    for step in 5..=7 {
+        song.take_step(at(step));
+    }
+    assert_eq!(song.record(BASS, 48, 5, 0.8), 6);
+    assert_eq!(song.take_step(at(6)).len(), 1);
+}
+
+#[test]
+fn recorded_note_lasts_as_long_as_the_key_was_held() {
+    let mut song = Song::all_open();
+    let step = song.record(LEAD, 60, 3, 0.1);
+    song.record(LEAD, 64, 3, 0.1);
+    song.stretch(LEAD, step, 3.2 * step_seconds(90), 90);
+    // Вторую клавишу аккорда отпустили раньше.
+    song.stretch(LEAD, step, 0.4 * step_seconds(90), 90);
+    assert_eq!(song.step(LEAD, step).length, 3);
+    song.stretch(LEAD, step, 60.0, 90);
+    assert_eq!(usize::from(song.step(LEAD, step).length), PHRASE_STEPS);
+}
+
+#[test]
+fn card_replaces_the_estate_part_and_clearing_returns_it() {
+    let phrases = Phrases::built_in();
+    let mut song = Song::all_open();
+    song.record(KICK, 60, 0, 0.0);
+    assert!(song.has_estate_part(KICK), "запись ложится поверх");
+    song.put_card(find("crash").unwrap(), &phrases.of(Track::Kick)[0]);
+    assert!(!song.has_estate_part(KICK));
+    song.clear_track(KICK);
+    assert!(song.has_estate_part(KICK));
 }
 
 #[test]

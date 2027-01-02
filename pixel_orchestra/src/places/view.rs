@@ -1,23 +1,23 @@
-//! Показ выбора локации: окошко поверх поляны, перерисовывается каждый кадр.
+//! Показ выбора прогулки: окошко с карточками поверх главного экрана, перерисовывается каждый кадр.
 
 use bevy::prelude::*;
 
 use super::{
     Places,
-    layout::{ABOUT, Button, PANEL, PICTURE, TITLE, names},
+    layout::{ABOUT_Y, Button, NAME_Y, PICTURE, Place, TITLE, moved},
 };
 use crate::{
-    art::{GameArt, icons::Icon, pixels::PixelSheet, sources::decode},
-    camera::UiCamera,
+    art::{pixels::PixelSheet, sources::decode},
+    camera::{Screen, UiCamera},
     state::GameState,
     ui::{
-        Canvas, ICON_ROOM, Look, Tone, UI_Z, big_text_centered, board, draw_icon, icon_sheet,
-        picture, plank, play_sign, point_at_plank, shade,
+        Canvas, Print, Tone, UI_Z, card_plate, draw_close, picture, rect, repaint, shade,
+        small_plank, window,
     },
-    world::{Biome, Location},
+    world::Location,
 };
 
-/// Выше поляны, как и настройки.
+/// Выше главного экрана, как и настройки.
 const PLACES_Z: f32 = UI_Z + 30.0;
 
 #[derive(Component)]
@@ -26,35 +26,20 @@ struct PlacesScreen;
 #[derive(Component)]
 struct PlacesPicture;
 
-/// То, из чего рисуется каждый кадр и что не меняется.
+/// Открытки, по одной на место из [`Cards::all`].
 #[derive(Resource)]
-struct Stage {
-    /// Окошко с открыткой.
-    board: Canvas,
-    icons: PixelSheet,
-}
+struct Stage([PixelSheet; 2]);
 
-/// Открытка локации, её собирает `tools/place_previews.py`.
-fn postcard(location: Location) -> PixelSheet {
-    decode(match location {
-        Location::Ramon => include_bytes!("../../assets/places/ramon.png"),
+fn postcard(place: Place) -> PixelSheet {
+    decode(match place {
+        Place::Free(Location::Ramon) => include_bytes!("../../assets/places/estate.png"),
+        Place::Windows => include_bytes!("../../assets/places/windows.png"),
     })
 }
 
 impl Stage {
-    fn new(icons: PixelSheet) -> Self {
-        let mut canvas = Canvas::new(PANEL);
-        board(&mut canvas, PANEL);
-        big_text_centered(&mut canvas, TITLE.x, TITLE.y, "КУДА ПОЙДЁМ", '|');
-        for location in Location::ALL {
-            canvas.paste(PICTURE.min, &postcard(*location));
-            let [_, about] = names(*location);
-            canvas.text_centered(ABOUT.x, ABOUT.y, about, 'w');
-        }
-        Self {
-            board: canvas,
-            icons,
-        }
+    fn new() -> Self {
+        Self([Place::Free(Location::Ramon), Place::Windows].map(postcard))
     }
 }
 
@@ -62,7 +47,8 @@ pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnExit(GameState::Loading), spawn_view)
+        app.init_resource::<Screen>()
+            .add_systems(OnExit(GameState::Loading), spawn_view)
             .add_systems(OnEnter(GameState::Places), show)
             .add_systems(OnExit(GameState::Places), hide)
             .add_systems(PostUpdate, redraw.run_if(in_state(GameState::Places)));
@@ -71,11 +57,10 @@ impl Plugin for ViewPlugin {
 
 fn spawn_view(
     mut commands: Commands,
-    art: Res<GameArt>,
     mut images: ResMut<Assets<Image>>,
     camera: Single<Entity, With<UiCamera>>,
 ) {
-    let stage = Stage::new(icon_sheet(&art, &images));
+    commands.insert_resource(Stage::new());
     commands.entity(*camera).with_children(|parent| {
         parent
             .spawn((
@@ -85,13 +70,10 @@ fn spawn_view(
             ))
             .with_children(|screen| {
                 screen.spawn(shade(-0.5));
-                screen.spawn((
-                    PlacesPicture,
-                    picture(&mut images, stage.board.clone(), 0.0),
-                ));
+                let empty = Canvas::new(rect(0, 0, 320, 180));
+                screen.spawn((PlacesPicture, picture(&mut images, empty, 0.0)));
             });
     });
-    commands.insert_resource(stage);
 }
 
 fn show(mut screen: Single<&mut Visibility, With<PlacesScreen>>) {
@@ -106,89 +88,123 @@ fn redraw(
     time: Res<Time<Real>>,
     stage: Res<Stage>,
     mut places: ResMut<Places>,
+    screen: Res<Screen>,
     shown: Single<&Sprite, With<PlacesPicture>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     places.clock += time.delta_secs();
     if let Some(mut image) = images.get_mut(&shown.image) {
-        image.data = Some(draw(&stage, &places).rgba);
+        repaint(
+            &mut image,
+            draw(&stage, &places, screen.density()).into_sheet(),
+        );
     }
 }
 
-fn draw(stage: &Stage, places: &Places) -> Canvas {
-    let mut canvas = stage.board.clone();
-    for button in Button::all() {
-        let look = places.choice.look(button, places.clock);
-        let place = plank(
-            &mut canvas,
-            button.rect(),
-            button.name(),
-            look,
-            Tone::Usual,
-            ICON_ROOM,
-        );
-        let corner = place.min + IVec2::new(4, 1);
+fn draw(stage: &Stage, places: &Places, unit: i32) -> Canvas {
+    let mut canvas = Canvas::dense(rect(0, 0, 320, 180), unit);
+    let cards = places.cards;
+    window(&mut canvas, cards.window(), TITLE);
+    for (place, postcard) in cards.all().iter().zip(&stage.0) {
+        draw_card(&mut canvas, places, *place, postcard);
+    }
+    for button in cards.buttons() {
+        let look = places.choice.look(button);
+        let area = button.rect(cards);
         match button {
-            Button::Go(_) => {
-                play_sign(&mut canvas, corner + 8);
-                // Рамка открытки загорается вместе с плашкой.
-                let gold = if look == Look::Rest { ']' } else { '|' };
-                canvas.frame(PICTURE.inflate(2), 'k');
-                canvas.frame(PICTURE.inflate(1), gold);
+            Button::Close => draw_close(&mut canvas, cards.window(), look),
+            _ => {
+                small_plank(&mut canvas, area, button.name(cards), look, Tone::Usual);
             }
-            Button::Back => draw_icon(&mut canvas, &stage.icons, Icon::Home, true, corner, 1.0),
         }
     }
-    let beat = places.clock * Biome::default().bpm() as f32 / 60.0;
-    point_at_plank(&mut canvas, places.choice.focus().rect(), beat);
     canvas
+}
+
+fn draw_card(canvas: &mut Canvas, places: &Places, place: Place, postcard: &PixelSheet) {
+    let card = places.cards.card(place);
+    // Карточка загорается вместе со своей кнопкой.
+    let is_open = match places.choice.focus() {
+        Button::Go(_) => place != Place::Windows,
+        Button::Continue | Button::New => place == Place::Windows,
+        Button::Close => false,
+    };
+    card_plate(canvas, card, is_open);
+    let frame = moved(PICTURE, card.min);
+    canvas.frame(frame.inflate(1), if is_open { 'σ' } else { 'ε' });
+    // Картинка чуть больше рамки, видна её середина.
+    let size = IVec2::new(postcard.width as i32, postcard.height as i32);
+    let mut part = Canvas::new(frame);
+    part.paste(frame.min - (size - frame.size()) / 2, postcard);
+    canvas.paste(frame.min, &part.into_sheet());
+    let [name, about] = place.names();
+    let middle = card.center().x;
+    let color = if is_open { 'λ' } else { '▇' };
+    Print::Title.write_centered_shaded(canvas, middle, card.min.y + NAME_Y, name, color);
+    Print::Text.write_centered(canvas, middle, card.min.y + ABOUT_Y, about, 'Ψ');
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
-        art::{icons, pixels::with_silhouettes},
-        ui::rect,
-    };
+    use super::{super::layout::Cards, *};
+    use crate::ui::snapshot;
+    use crate::ui::{Choice, Look};
 
     #[test]
     fn every_postcard_fills_its_frame() {
-        for location in Location::ALL {
-            let card = postcard(*location);
+        for card in Stage::new().0 {
             let size = IVec2::new(card.width as i32, card.height as i32);
-            assert_eq!(size, PICTURE.size());
+            assert!(size.cmpge(PICTURE.size()).all());
             assert!(card.rgba.chunks(4).all(|dot| dot[3] == 255));
         }
+    }
+
+    #[test]
+    fn chosen_button_is_seen() {
+        let stage = Stage::new();
+        let cards = Cards::Walk { saved: true };
+        let mut seen = Vec::new();
+        for button in cards.buttons() {
+            let choice = Choice::new(button);
+            let places = Places {
+                cards,
+                choice,
+                ..default()
+            };
+            let picture = draw(&stage, &places, 1).rgba;
+            assert!(!seen.contains(&picture) && !picture.is_empty());
+            assert!(look_is_selected(&places, button));
+            seen.push(picture);
+        }
+    }
+
+    fn look_is_selected(places: &Places, button: Button) -> bool {
+        matches!(places.choice.look(button), Look::Selected)
     }
 
     /// Кадры для просмотра глазами: `cargo test save_places_pictures -- --ignored`.
     #[test]
     #[ignore = "пишет файлы"]
     fn save_places_pictures() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/places");
-        std::fs::create_dir_all(&folder).unwrap();
-        println!("{}", folder.canonicalize().unwrap().display());
-        let stage = Stage::new(with_silhouettes(icons::sheet()));
-        let mut back = Places::default();
-        back.focus_on(Button::Back);
-        let mut pressed = Places::default();
-        pressed.choice.press(Button::Go(Location::Ramon));
+        let stage = Stage::new();
+        let walk = |saved, focus| Places {
+            cards: Cards::Walk { saved },
+            choice: Choice::new(focus),
+            ..default()
+        };
+        let mut pressed = walk(true, Button::New);
+        pressed.choice.press(Button::New);
         let frames = [
-            ("ramon", Places::default()),
-            ("back", back),
+            ("free", Places::default()),
+            ("first", walk(false, Button::Go(Location::Ramon))),
+            ("saved", walk(true, Button::Continue)),
+            ("cross", walk(true, Button::Close)),
             ("pressed", pressed),
         ];
         for (name, places) in frames {
-            // Фон темнее панели, как поляна под ней.
-            let mut canvas = Canvas::new(rect(0, 0, 320, 180));
-            canvas.fill(canvas.area(), 'T');
-            let picture = draw(&stage, &places);
-            let corner = picture.area().min;
-            canvas.paste(corner, &picture.into_sheet());
-            let mut file = b"P6\n320 180\n255\n".to_vec();
-            file.extend(canvas.rgba.chunks(4).flat_map(|dot| &dot[..3]));
-            std::fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
+            // Фон темнее окна, как главный экран под ним.
+            let picture = draw(&stage, &places, snapshot::UNIT);
+            snapshot::save(&format!("places/{name}"), picture.area(), 'Q', &[picture]);
         }
     }
 }

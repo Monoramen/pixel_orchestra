@@ -102,7 +102,9 @@ impl Song {
 
     pub(super) fn lay_card(&mut self, sound: usize, phrase: &Phrase) {
         self.lay_sound(sound);
-        self.tracks[BANK[sound].track.index()].steps = phrase.steps;
+        let track = &mut self.tracks[BANK[sound].track.index()];
+        track.steps = phrase.steps;
+        track.without_estate = true;
     }
 
     /// Звуки дорожки, которые можно поставить: чьи карточки уже найдены и тот, что играет. Места в `BANK`.
@@ -113,6 +115,12 @@ impl Song {
                 backpack.has_any(*source) || self.source(track) == Some(*sound)
             })
             .map(|(_, sound)| sound)
+            .chain(
+                self.gifts
+                    .iter()
+                    .copied()
+                    .filter(|gift| BANK[*gift].track.index() == track),
+            )
             .collect()
     }
 
@@ -127,7 +135,9 @@ impl Song {
 
     /// Ставит на дорожку другой звук целиком, со всеми ручками. Ноты остаются.
     pub fn put_sound(&mut self, sound: usize) {
-        if self.source(BANK[sound].track.index()) != Some(sound) {
+        let track = BANK[sound].track.index();
+        let is_same = self.source(track) == Some(sound);
+        if !is_same || self.live_kit(track).is_some() {
             self.remember();
             self.lay_sound(sound);
         }
@@ -138,6 +148,14 @@ impl Song {
         if track.source != Some(sound) {
             track.source = Some(sound);
             track.kit = super::initial_kit(sound, self.ambient);
+        }
+        // Звук, выбранный игроком, заменяет и звук партии усадьбы.
+        let (track, kit) = (
+            BANK[sound].track.index(),
+            super::initial_kit(sound, self.ambient),
+        );
+        if let Some(live) = &mut self.live {
+            live.put(track, kit);
         }
     }
 }

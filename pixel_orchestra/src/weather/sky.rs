@@ -52,11 +52,11 @@ impl Weather {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Sun => "СОЛНЦЕ",
-            Self::Clouds => "ОБЛАКА",
-            Self::Wind => "ВЕТЕР",
-            Self::Rain => "ДОЖДЬ",
-            Self::Snow => "СНЕГ",
+            Self::Sun => "Солнце",
+            Self::Clouds => "Облака",
+            Self::Wind => "Ветер",
+            Self::Rain => "Дождь",
+            Self::Snow => "Снег",
         }
     }
 

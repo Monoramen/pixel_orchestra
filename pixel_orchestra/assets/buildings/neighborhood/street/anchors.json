@@ -1,0 +1,856 @@
+{
+  "cars/toyota_carina_e_east": {
+    "size": [
+      66,
+      47
+    ],
+    "ground": [
+      33,
+      34
+    ],
+    "plan": [
+      48,
+      18
+    ]
+  },
+  "cars/toyota_carina_e_north": {
+    "size": [
+      66,
+      47
+    ],
+    "ground": [
+      33,
+      34
+    ],
+    "plan": [
+      18,
+      48
+    ]
+  },
+  "cars/toyota_carina_e_west": {
+    "size": [
+      66,
+      47
+    ],
+    "ground": [
+      33,
+      34
+    ],
+    "plan": [
+      48,
+      18
+    ]
+  },
+  "cars/toyota_carina_e_south": {
+    "size": [
+      66,
+      47
+    ],
+    "ground": [
+      33,
+      34
+    ],
+    "plan": [
+      18,
+      48
+    ]
+  },
+  "cars/sedan_east": {
+    "size": [
+      66,
+      44
+    ],
+    "ground": [
+      33,
+      31
+    ],
+    "plan": [
+      46,
+      18
+    ]
+  },
+  "cars/sedan_north": {
+    "size": [
+      66,
+      44
+    ],
+    "ground": [
+      33,
+      31
+    ],
+    "plan": [
+      18,
+      46
+    ]
+  },
+  "cars/sedan_west": {
+    "size": [
+      66,
+      44
+    ],
+    "ground": [
+      33,
+      31
+    ],
+    "plan": [
+      46,
+      18
+    ]
+  },
+  "cars/sedan_south": {
+    "size": [
+      66,
+      44
+    ],
+    "ground": [
+      33,
+      31
+    ],
+    "plan": [
+      18,
+      46
+    ]
+  },
+  "cars/hatch_east": {
+    "size": [
+      58,
+      43
+    ],
+    "ground": [
+      29,
+      32
+    ],
+    "plan": [
+      38,
+      18
+    ]
+  },
+  "cars/hatch_north": {
+    "size": [
+      58,
+      43
+    ],
+    "ground": [
+      29,
+      32
+    ],
+    "plan": [
+      18,
+      38
+    ]
+  },
+  "cars/hatch_west": {
+    "size": [
+      58,
+      43
+    ],
+    "ground": [
+      29,
+      32
+    ],
+    "plan": [
+      38,
+      18
+    ]
+  },
+  "cars/hatch_south": {
+    "size": [
+      58,
+      43
+    ],
+    "ground": [
+      29,
+      32
+    ],
+    "plan": [
+      18,
+      38
+    ]
+  },
+  "cars/offroad_east": {
+    "size": [
+      66,
+      53
+    ],
+    "ground": [
+      33,
+      40
+    ],
+    "plan": [
+      44,
+      20
+    ]
+  },
+  "cars/offroad_north": {
+    "size": [
+      66,
+      53
+    ],
+    "ground": [
+      33,
+      40
+    ],
+    "plan": [
+      20,
+      44
+    ]
+  },
+  "cars/offroad_west": {
+    "size": [
+      66,
+      53
+    ],
+    "ground": [
+      33,
+      40
+    ],
+    "plan": [
+      44,
+      20
+    ]
+  },
+  "cars/offroad_south": {
+    "size": [
+      66,
+      53
+    ],
+    "ground": [
+      33,
+      40
+    ],
+    "plan": [
+      20,
+      44
+    ]
+  },
+  "cars/bus_east": {
+    "size": [
+      78,
+      60
+    ],
+    "ground": [
+      39,
+      44
+    ],
+    "plan": [
+      54,
+      22
+    ]
+  },
+  "cars/bus_north": {
+    "size": [
+      78,
+      60
+    ],
+    "ground": [
+      39,
+      44
+    ],
+    "plan": [
+      22,
+      54
+    ]
+  },
+  "cars/bus_west": {
+    "size": [
+      78,
+      60
+    ],
+    "ground": [
+      39,
+      44
+    ],
+    "plan": [
+      54,
+      22
+    ]
+  },
+  "cars/bus_south": {
+    "size": [
+      78,
+      60
+    ],
+    "ground": [
+      39,
+      44
+    ],
+    "plan": [
+      22,
+      54
+    ]
+  },
+  "cars/estate_east": {
+    "size": [
+      70,
+      53
+    ],
+    "ground": [
+      35,
+      40
+    ],
+    "plan": [
+      50,
+      18
+    ]
+  },
+  "cars/estate_north": {
+    "size": [
+      70,
+      53
+    ],
+    "ground": [
+      35,
+      40
+    ],
+    "plan": [
+      18,
+      50
+    ]
+  },
+  "cars/estate_west": {
+    "size": [
+      70,
+      53
+    ],
+    "ground": [
+      35,
+      40
+    ],
+    "plan": [
+      50,
+      18
+    ]
+  },
+  "cars/estate_south": {
+    "size": [
+      70,
+      53
+    ],
+    "ground": [
+      35,
+      40
+    ],
+    "plan": [
+      18,
+      50
+    ]
+  },
+  "cars/van_east": {
+    "size": [
+      76,
+      59
+    ],
+    "ground": [
+      38,
+      45
+    ],
+    "plan": [
+      52,
+      22
+    ]
+  },
+  "cars/van_north": {
+    "size": [
+      76,
+      59
+    ],
+    "ground": [
+      38,
+      45
+    ],
+    "plan": [
+      22,
+      52
+    ]
+  },
+  "cars/van_west": {
+    "size": [
+      76,
+      59
+    ],
+    "ground": [
+      38,
+      45
+    ],
+    "plan": [
+      52,
+      22
+    ]
+  },
+  "cars/van_south": {
+    "size": [
+      76,
+      59
+    ],
+    "ground": [
+      38,
+      45
+    ],
+    "plan": [
+      22,
+      52
+    ]
+  },
+  "cars/truck_east": {
+    "size": [
+      92,
+      66
+    ],
+    "ground": [
+      46,
+      48
+    ],
+    "plan": [
+      66,
+      24
+    ]
+  },
+  "cars/truck_north": {
+    "size": [
+      92,
+      66
+    ],
+    "ground": [
+      46,
+      48
+    ],
+    "plan": [
+      24,
+      66
+    ]
+  },
+  "cars/truck_west": {
+    "size": [
+      92,
+      66
+    ],
+    "ground": [
+      46,
+      48
+    ],
+    "plan": [
+      66,
+      24
+    ]
+  },
+  "cars/truck_south": {
+    "size": [
+      92,
+      66
+    ],
+    "ground": [
+      46,
+      48
+    ],
+    "plan": [
+      24,
+      66
+    ]
+  },
+  "cars/pickup_east": {
+    "size": [
+      74,
+      49
+    ],
+    "ground": [
+      37,
+      35
+    ],
+    "plan": [
+      52,
+      20
+    ]
+  },
+  "cars/pickup_north": {
+    "size": [
+      74,
+      49
+    ],
+    "ground": [
+      37,
+      35
+    ],
+    "plan": [
+      20,
+      52
+    ]
+  },
+  "cars/pickup_west": {
+    "size": [
+      74,
+      49
+    ],
+    "ground": [
+      37,
+      35
+    ],
+    "plan": [
+      52,
+      20
+    ]
+  },
+  "cars/pickup_south": {
+    "size": [
+      74,
+      49
+    ],
+    "ground": [
+      37,
+      35
+    ],
+    "plan": [
+      20,
+      52
+    ]
+  },
+  "orchard/apple_fruit": {
+    "size": [
+      85,
+      81
+    ],
+    "ground": [
+      42,
+      79
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/apple_summer": {
+    "size": [
+      85,
+      81
+    ],
+    "ground": [
+      42,
+      79
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/apple_bloom": {
+    "size": [
+      85,
+      81
+    ],
+    "ground": [
+      42,
+      79
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/pear_fruit": {
+    "size": [
+      64,
+      98
+    ],
+    "ground": [
+      30,
+      95
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/pear_summer": {
+    "size": [
+      64,
+      98
+    ],
+    "ground": [
+      30,
+      95
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/pear_bloom": {
+    "size": [
+      64,
+      98
+    ],
+    "ground": [
+      30,
+      95
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/cherry_fruit": {
+    "size": [
+      86,
+      69
+    ],
+    "ground": [
+      42,
+      67
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/cherry_summer": {
+    "size": [
+      86,
+      69
+    ],
+    "ground": [
+      42,
+      67
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/cherry_bloom": {
+    "size": [
+      86,
+      69
+    ],
+    "ground": [
+      42,
+      67
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/plum_fruit": {
+    "size": [
+      75,
+      81
+    ],
+    "ground": [
+      37,
+      78
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/plum_summer": {
+    "size": [
+      75,
+      81
+    ],
+    "ground": [
+      37,
+      78
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/plum_bloom": {
+    "size": [
+      75,
+      81
+    ],
+    "ground": [
+      37,
+      78
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/apricot_fruit": {
+    "size": [
+      92,
+      80
+    ],
+    "ground": [
+      46,
+      78
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/apricot_summer": {
+    "size": [
+      92,
+      80
+    ],
+    "ground": [
+      46,
+      78
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "orchard/apricot_bloom": {
+    "size": [
+      92,
+      80
+    ],
+    "ground": [
+      46,
+      78
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "bins/park": {
+    "size": [
+      20,
+      26
+    ],
+    "ground": [
+      10,
+      23
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "bins/hood": {
+    "size": [
+      28,
+      36
+    ],
+    "ground": [
+      14,
+      33
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "bins/street": {
+    "size": [
+      24,
+      30
+    ],
+    "ground": [
+      12,
+      24
+    ],
+    "plan": [
+      14,
+      10
+    ]
+  },
+  "bins/wheelie": {
+    "size": [
+      28,
+      33
+    ],
+    "ground": [
+      14,
+      29
+    ],
+    "plan": [
+      12,
+      12
+    ]
+  },
+  "bins/paper": {
+    "size": [
+      33,
+      40
+    ],
+    "ground": [
+      17,
+      34
+    ],
+    "plan": [
+      18,
+      15
+    ]
+  },
+  "bins/glass": {
+    "size": [
+      28,
+      38
+    ],
+    "ground": [
+      14,
+      31
+    ],
+    "plan": [
+      20,
+      20
+    ]
+  },
+  "bins/skip": {
+    "size": [
+      44,
+      37
+    ],
+    "ground": [
+      22,
+      29
+    ],
+    "plan": [
+      26,
+      18
+    ]
+  },
+  "bins/dumpster": {
+    "size": [
+      44,
+      46
+    ],
+    "ground": [
+      22,
+      37
+    ],
+    "plan": [
+      26,
+      18
+    ]
+  },
+  "landmarks/nikolskaya": {
+    "size": [
+      372,
+      353
+    ],
+    "ground": [
+      190,
+      262
+    ],
+    "plan": [
+      180,
+      264
+    ]
+  },
+  "landmarks/twin_towers": {
+    "size": [
+      1226,
+      685
+    ],
+    "ground": [
+      603,
+      492
+    ],
+    "plan": [
+      444,
+      852
+    ]
+  }
+}

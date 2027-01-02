@@ -160,7 +160,7 @@ fn spark(light: usize) -> Canvas {
 }
 
 /// Рисунок с тёмной каймой в одну точку: его видно и на траве, и на песке.
-fn outlined(rows: &[&str]) -> Symbols {
+pub(crate) fn outlined(rows: &[&str]) -> Symbols {
     let at = |x: i32, y: i32| {
         let row = usize::try_from(y).ok().and_then(|y| rows.get(y))?;
         let symbol = row.chars().nth(usize::try_from(x).ok()?)?;

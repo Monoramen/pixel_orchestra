@@ -11,6 +11,25 @@ const BLOCK: usize = 512;
 const SECONDS: usize = 20;
 
 fn main() {
+    // Худший случай волновых таблиц: все голоса движка, в каждом 14 копий.
+    let wide = TrackKit::new(MachineKind::Wavetable).with(ParamId::Knob3, 13.0);
+    let kit = Kit {
+        tracks: [wide; TRACKS],
+        ..Kit::default()
+    };
+    let mut engine = Engine::new(RATE as f32);
+    engine.load_kit(&kit);
+    let chords: Vec<_> = (0..24)
+        .map(|index| TimedEvent {
+            offset: 0,
+            event: Event::NoteOn {
+                track: index % 4,
+                key: 40 + index,
+                velocity: 1.0,
+            },
+        })
+        .collect();
+    run("24 голоса по 14 копий", engine, &chords);
     for machine in MachineKind::ALL {
         let name = format!("{TRACKS} × {machine:?}");
         measure(&name, [machine; TRACKS], 1);

@@ -4,8 +4,9 @@ use bevy::{math::IVec2, prelude::*};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    folk::{self, Clip, DRAW_FRAMES, Look, STRUM_FRAMES, Scene, Shot},
+    folk::{self, Clip, Look, Scene, Shot},
     hero,
+    modelled::{self, Who},
     pixels::PixelSheet,
     style::Style,
 };
@@ -19,15 +20,19 @@ pub enum Skin {
     Wizard,
     /// Странствующий музыкант с лютней.
     Minstrel,
+    /// Странник в чёрном балахоне с капюшоном, взрослых пропорций.
+    Street,
 }
 
 impl Skin {
-    pub const ALL: [Self; 2] = [Self::Wizard, Self::Minstrel];
+    pub const ALL: [Self; 3] = [Self::Wizard, Self::Minstrel, Self::Street];
 
+    /// Следующий герой по кругу.
     pub fn other(self) -> Self {
         match self {
             Self::Wizard => Self::Minstrel,
-            Self::Minstrel => Self::Wizard,
+            Self::Minstrel => Self::Street,
+            Self::Street => Self::Wizard,
         }
     }
 
@@ -36,6 +41,7 @@ impl Skin {
         match word {
             "wizard" => Some(Self::Wizard),
             "minstrel" => Some(Self::Minstrel),
+            "street" => Some(Self::Street),
             _ => None,
         }
     }
@@ -44,42 +50,45 @@ impl Skin {
     pub fn draw(self, figure: &hero::Figure, style: Style) -> PixelSheet {
         match self {
             Self::Wizard => person(&Look::WIZARD, figure, style),
-            Self::Minstrel => person(&Look::MINSTREL, figure, style),
+            Self::Minstrel => (*modelled::picture(Who::Bard, figure, style)).clone(),
+            Self::Street => (*modelled::picture(Who::Street, figure, style)).clone(),
         }
     }
 
-    /// Тень героя без него самого, той же величины, что и картинка героя.
+    /// Тень героя без него самого, у всех одна. Картинка со стороной `HERO_SIZE`.
     pub fn shadow(self, style: Style) -> PixelSheet {
         folk::shadow(style)
     }
 
-    /// Герой на поляне меню и пиксель кисти с палочкой. Музыкант вместо палочки играет на лютне.
+    /// Сторона его картинки в точках мира. Середина картинки у всех на одном месте.
+    pub fn side(self) -> usize {
+        match self {
+            Self::Wizard => hero::HERO_SIZE,
+            Self::Minstrel | Self::Street => modelled::SIDE,
+        }
+    }
+
+    /// Герой на главном экране и пиксель кисти с палочкой. Музыкант вместо палочки играет на лютне.
     /// `beat` — номер удара с дробью.
     pub fn draw_conductor(self, figure: &hero::Figure, beat: f32) -> (PixelSheet, Option<IVec2>) {
-        let frame = |clip: Clip, beats: f32, frames: usize| {
-            let part = beat.rem_euclid(beats) / beats;
-            Shot::of(figure).doing(clip, (part * frames as f32) as usize)
-        };
-        let picture = |look: &Look, shot: Shot| {
-            (*folk::picture(look, shot, Scene::default(), Style::Classic)).clone()
-        };
         match self {
             Self::Wizard => {
-                let shot = frame(Clip::Conduct, 2.0, Clip::Conduct.frames());
+                let frame = beat.rem_euclid(2.0) / 2.0 * Clip::Conduct.frames() as f32;
+                let shot = Shot::of(figure).doing(Clip::Conduct, frame as usize);
                 let hand = folk::raised_hand(&Look::WIZARD, shot);
-                (picture(&Look::WIZARD, shot), Some(hand))
+                let picture = folk::picture(&Look::WIZARD, shot, Scene::default(), Style::Classic);
+                ((*picture).clone(), Some(hand))
             }
-            Self::Minstrel => {
-                let shot = frame(Clip::Play, 1.0, STRUM_FRAMES);
-                let shot = shot.doing(Clip::Play, DRAW_FRAMES + usize::from(shot.frame));
-                (picture(&Look::MINSTREL, shot), None)
-            }
+            Self::Minstrel => ((*modelled::on_stage(Who::Bard, figure, beat)).clone(), None),
+            Self::Street => (
+                (*modelled::on_stage(Who::Street, figure, beat)).clone(),
+                None,
+            ),
         }
     }
 }
 
-/// Персонаж из генератора в обычном вечернем свете. Свет мира и игру на лютне музыканту
-/// добавляет модуль `minstrel`.
+/// Персонаж из генератора в обычном вечернем свете.
 fn person(look: &Look, figure: &hero::Figure, style: Style) -> PixelSheet {
     let (scene, shot) = (Scene::default(), Shot::of(figure));
     match &figure.axe {
@@ -130,7 +139,7 @@ mod tests {
             .into_iter()
             .flat_map(|skin| Style::ALL.map(|style| (skin, style)))
         {
-            let side = hero::HERO_SIZE * style.detail();
+            let side = skin.side() * style.detail();
             let width = side * WAYS.len();
             let mut rgb = [140, 150, 156].repeat(width * side * moments.len());
             for (row, (going, standing, speed)) in moments.into_iter().enumerate() {

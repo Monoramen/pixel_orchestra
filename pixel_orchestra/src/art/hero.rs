@@ -18,6 +18,15 @@ pub const TILT: f32 = 0.8;
 pub const CAPE_ROWS: usize = 6;
 pub const CAPE_COLUMNS: usize = 5;
 
+/// Дело, которое видно по всей фигуре. Показывают его герои с готовыми кадрами.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Deed {
+    Crouch,
+    /// Тянется к предмету и берёт его.
+    Reach,
+    Fall,
+}
+
 /// Поза героя. У ног и рук сначала левая, потом правая.
 #[derive(Debug, Clone, Copy)]
 pub struct Figure {
@@ -49,6 +58,8 @@ pub struct Figure {
     pub breeze: Vec2,
     /// Топор в правой руке, если он вынут.
     pub axe: Option<Axe>,
+    /// Чем занят и какая доля движения прошла, от 0 до 1.
+    pub deed: Option<(Deed, f32)>,
     /// В прыжке тень рисуется отдельно: она остаётся на земле.
     pub airborne: bool,
 }

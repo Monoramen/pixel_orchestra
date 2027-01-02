@@ -3,29 +3,33 @@
 //!
 //! Ноты и ручки лежат в `Song`: это та же песня, что и в музыкальной сетке.
 
+mod deck;
 mod draw;
-mod guitar;
+pub(crate) mod guitar;
 mod help;
 mod input;
 mod layout;
 mod sounds;
 mod view;
 
+pub use deck::Deck;
+pub(crate) use input::PlayLive;
 pub use input::uses;
 pub use layout::TOGGLE;
-pub use sounds::note_class;
+pub use sounds::{SOUNDS, note_class};
 
 use bevy::prelude::*;
+use bevy_seedling::prelude::Audio;
 use synth_engine::{Curve, MachineKind, ParamId, ParamInfo};
 
 use crate::{
     items::Backpack,
     phrases::{Chord, Step, chord, keys_of},
-    sequencer::StepAt,
+    sequencer::{StepAt, step_seconds},
     song::{GUEST, PlaySong, Song, TRACKS, strum},
     state::GameState,
     synth::{
-        CONCERT, PREVIEW_GATE, Sounds, When,
+        CONCERT, Delay, PREVIEW_GATE, SendLive, Sounds, When,
         bank::{Track, find},
     },
 };
@@ -61,13 +65,24 @@ struct Cue {
 }
 
 /// Клавиша, которую держат.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Held {
     finger: Finger,
     pad: usize,
     key: u8,
     /// Что начало звучать. Местность может смениться, пока клавишу держат, а отпустить надо то же самое.
     pitch: u8,
+    /// Куда нота записана и когда её нажали, по слышимым часам.
+    take: Option<Take>,
+}
+
+/// Записанная нота, длина которой станет известна, когда клавишу отпустят.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Take {
+    pad: usize,
+    step: usize,
+    from: f64,
+    bpm: u32,
 }
 
 /// Чем нажали клавишу пианино.
@@ -110,6 +125,8 @@ struct Groovebox {
     stroke: Option<bool>,
     until_preview: f32,
     outbox: Vec<Cue>,
+    /// Записанные ноты, которые только что отпустили.
+    released: Vec<Take>,
 }
 
 impl Default for Groovebox {
@@ -137,6 +154,7 @@ impl Default for Groovebox {
             stroke: None,
             until_preview: 0.0,
             outbox: Vec::new(),
+            released: Vec::new(),
         }
     }
 }
@@ -309,10 +327,20 @@ impl Groovebox {
         self.record(song, self.pad, Track::ALL[self.pad].home_keys()[0], current);
     }
 
-    fn record(&self, song: &mut Song, pad: usize, key: u8, current: Option<(StepAt, f64)>) {
-        if let (true, true, Some((step, passed))) = (self.recording, pad != GUEST, current) {
-            song.record(pad, key, step.step, passed);
-        }
+    fn record(
+        &self,
+        song: &mut Song,
+        pad: usize,
+        key: u8,
+        current: Option<(StepAt, f64)>,
+    ) -> Option<Take> {
+        let (at, passed) = current.filter(|_| self.recording && pad != GUEST)?;
+        Some(Take {
+            pad,
+            step: song.record(pad, key, at.step, passed),
+            from: at.seconds + passed * step_seconds(at.bpm),
+            bpm: at.bpm,
+        })
     }
 
     /// Нажатие на кнопку звука. Уже выбранный меняется на следующий найденный инструмент дорожки.
@@ -481,11 +509,13 @@ impl Groovebox {
         let together = self.held.iter().any(|held| held.pad == pad);
         self.chords[pad] = if together { self.chords[pad] } else { 0 } | 1 << key;
         let pitch = song.pitch(pad, key);
+        let take = self.record(song, pad, key, current);
         self.held.push(Held {
             finger,
             pad,
             key,
             pitch,
+            take,
         });
         self.shown_note = Some(key);
         self.root = None;
@@ -496,12 +526,14 @@ impl Groovebox {
             pitch,
             on: true,
         });
-        self.record(song, pad, key, current);
     }
 
     fn release_key(&mut self, finger: Finger) {
         while let Some(index) = self.held.iter().position(|held| held.finger == finger) {
-            let Held { pad, pitch, .. } = self.held.remove(index);
+            let Held {
+                pad, pitch, take, ..
+            } = self.held.remove(index);
+            self.released.extend(take);
             // Ту же клавишу может держать другой палец.
             if !self.held.iter().any(|h| (h.pad, h.pitch) == (pad, pitch)) {
                 self.outbox.push(Cue {
@@ -582,14 +614,20 @@ pub struct GrooveboxPlugin;
 impl Plugin for GrooveboxPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Groovebox>()
-            .add_plugins((input::InputPlugin, view::ViewPlugin))
+            .add_plugins((input::InputPlugin, view::ViewPlugin, deck::DeckPlugin))
+            // Ноты с клавиатуры не ждут остального кадра. Ручки движок получил ещё в прошлом.
             .add_systems(
-                Update,
-                mark_edited.after(input::HandleInput).before(PlaySong),
+                PreUpdate,
+                (finish_takes, send_sounds)
+                    .chain()
+                    .after(input::PlayLive)
+                    .before(SendLive)
+                    .run_if(not(in_state(GameState::Loading))),
             )
             .add_systems(
                 Update,
-                send_sounds
+                (fade, finish_takes, send_sounds)
+                    .chain()
                     .after(input::HandleInput)
                     // Сначала новые положения ручек, потом ноты.
                     .after(PlaySong)
@@ -598,26 +636,35 @@ impl Plugin for GrooveboxPlugin {
     }
 }
 
-/// Дорожка, открытая в приборе, звучит своим звуком, даже если на ней ещё нет шагов.
-fn mark_edited(state: Res<State<GameState>>, groovebox: Res<Groovebox>, mut song: ResMut<Song>) {
-    let open = *state.get() == GameState::Groovebox && groovebox.has_steps(&song);
-    let edited = open.then_some(groovebox.pad);
-    if song.edited() != edited {
-        song.set_edited(edited);
+/// Записанная нота тянется столько, сколько держали клавишу.
+fn finish_takes(
+    clock: Res<Time<Audio>>,
+    delay: Res<Delay>,
+    mut groovebox: ResMut<Groovebox>,
+    mut song: ResMut<Song>,
+) {
+    if groovebox.released.is_empty() {
+        return;
+    }
+    let now = delay.heard(&clock);
+    for take in groovebox.released.drain(..) {
+        song.stretch(take.pad, take.step, now - take.from, take.bpm);
     }
 }
 
-fn send_sounds(
-    time: Res<Time>,
-    song: Res<Song>,
-    mut groovebox: ResMut<Groovebox>,
-    mut sounds: ResMut<Sounds>,
-) {
+fn fade(time: Res<Time>, mut groovebox: ResMut<Groovebox>) {
     groovebox.until_preview -= time.delta_secs();
     groovebox.until_release -= time.delta_secs();
     if groovebox.until_release <= 0.0 && !groovebox.ringing.is_empty() {
         groovebox.mute_strings();
     }
+}
+
+fn send_sounds(song: Res<Song>, mut groovebox: ResMut<Groovebox>, mut sounds: ResMut<Sounds>) {
+    if groovebox.outbox.is_empty() {
+        return;
+    }
+    sounds.hurry();
     for cue in groovebox.outbox.drain(..) {
         let Cue {
             when,
@@ -625,18 +672,28 @@ fn send_sounds(
             pitch,
             on,
         } = cue;
+        // Атаку, которую игрок накрутил сам, слышно такой, какая она есть.
+        let attack = ParamId::AmpAttack;
+        let is_usual = song.kit(pad).params[attack.index()] == song.start_position(pad, attack);
+        let sharpen = |sounds: &mut Sounds, track| {
+            if on && is_usual {
+                sounds.sharpen(track, song.kit(pad), when);
+            }
+        };
         if pad == GUEST {
             if on {
                 sounds.press(CONCERT, pitch, 1.0, when);
             } else {
                 sounds.note_off(CONCERT, pitch, when);
             }
+            sharpen(&mut sounds, CONCERT);
             continue;
         }
         match song.source(pad) {
             Some(sound) if on => sounds.note_on(pad as u8, sound, pitch, 1.0, when),
             _ => sounds.note_off(pad as u8, pitch, when),
         }
+        sharpen(&mut sounds, pad as u8);
     }
 }
 

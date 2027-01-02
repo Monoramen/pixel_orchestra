@@ -72,11 +72,15 @@ impl<Seen: Fn(IVec2) -> bool> Marks<'_, Seen> {
     }
 }
 
+/// Сторона света: восьмые доли круга от севера по часовой стрелке.
+pub fn eighth(facing: Vec2) -> i32 {
+    let part = (facing.x.atan2(facing.y) / FRAC_PI_4).round() as i32;
+    part.rem_euclid(8)
+}
+
 /// Точки стрелки вокруг середины, ось Y вниз.
 fn arrow_dots(facing: Vec2) -> impl Iterator<Item = IVec2> {
-    // Восьмые доли круга от севера по часовой стрелке.
-    let part = (facing.x.atan2(facing.y) / FRAC_PI_4).round() as i32;
-    let part = part.rem_euclid(8);
+    let part = eighth(facing);
     let turn = move |at: IVec2| (0..part / 2).fold(at, |at, _| IVec2::new(-at.y, at.x));
     let rows = ARROWS[(part % 2) as usize];
     rows.into_iter().enumerate().flat_map(move |(y, row)| {

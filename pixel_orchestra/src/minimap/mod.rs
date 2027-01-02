@@ -9,6 +9,7 @@ mod draw;
 mod land;
 mod marks;
 mod screen;
+mod signs;
 
 use bevy::{
     ecs::system::SystemParam,
@@ -19,15 +20,21 @@ use bevy::{
 use crate::{
     camera::{CameraFollow, Corner, Screen, UiCamera},
     controls::Bindings,
-    items::{Backpack, Wakes},
+    items::{Backpack, Pin, Wakes},
     nature::Nature,
     player::Player,
+    scene::Walk,
     state::{GameState, in_world},
     ui::{Canvas, UI_Z, place, repaint},
-    world::{Chop, Ramon, WorldMap, survey::Survey, tile_at},
+    world::{
+        Chop, Ramon, WorldMap,
+        survey::{Survey, street_at},
+        tile_at,
+    },
 };
 use atlas::Atlas;
-use draw::{AREA, Scene, draw};
+pub use draw::AREA;
+use draw::{Scene, Seen, draw};
 use land::{Fog, Land};
 pub use screen::uses;
 
@@ -51,6 +58,15 @@ struct Known<'w> {
 }
 
 impl Known<'_> {
+    /// Появился рисунок, что-то срубили или герой открыл новую землю.
+    fn is_changed(&self) -> bool {
+        let is_new = self
+            .estate
+            .as_ref()
+            .is_some_and(|estate| estate.is_changed());
+        is_new || self.atlas.is_changed() || self.fog.is_changed()
+    }
+
     fn land(&self) -> Land<'_> {
         match self.is_estate {
             Some(_) => Land::Estate(self.estate.as_ref().map(|estate| &estate.0), &self.fog),
@@ -59,17 +75,32 @@ impl Known<'_> {
     }
 }
 
+/// Улица, на которой сейчас герой. Её имя — на табличке под мини-картой.
+#[derive(Resource, Debug, Default, PartialEq)]
+pub struct Street(pub Option<&'static str>);
+
 /// Герой на карте и куда ему идти.
 #[derive(SystemParam)]
 struct Shown<'w, 's> {
     known: Known<'w>,
     player: Single<'w, 's, &'static Player>,
     bag: Res<'w, Backpack>,
+    scene: Option<Res<'w, Walk>>,
 }
 
 impl Shown<'_, '_> {
+    /// Места прогулки, где звук уже найден.
+    fn found(&self) -> Vec<Pin> {
+        self.scene
+            .as_ref()
+            .map_or_else(Vec::new, |scene| scene.pins())
+    }
+
     /// Место, на которое показывает звёздочка.
     fn guide(&self, map: &WorldMap, wakes: &Wakes) -> Option<Vec2> {
+        if let Some(goal) = self.scene.as_ref().and_then(|scene| scene.goal()) {
+            return Some(self.known.land().place(goal));
+        }
         let hero = tile_at(self.player.pixel_position());
         let tile = self.bag.guide(map, wakes, hero)?;
         Some(self.known.land().place_of_tile(tile))
@@ -83,6 +114,7 @@ impl Plugin for MinimapPlugin {
         app.add_plugins(screen::ScreenPlugin)
             .init_resource::<Atlas>()
             .init_resource::<Fog>()
+            .init_resource::<Street>()
             .init_resource::<Bindings>()
             .init_resource::<Screen>()
             .add_message::<Chop>()
@@ -126,7 +158,7 @@ fn spawn_map(
     });
 }
 
-/// Рисунок усадьбы считается несколько секунд: пока ребёнок на поляне, он успеет.
+/// Рисунок усадьбы считается несколько секунд: пока ребёнок в меню, он успеет.
 fn start_drawing(mut commands: Commands) {
     let pool = AsyncComputeTaskPool::get_or_init(TaskPool::default);
     commands.insert_resource(Drawing(pool.spawn(async { Survey::new() })));
@@ -162,6 +194,7 @@ fn forget_felled(
 }
 
 /// Земля вокруг меняется, только когда герой перешёл на другой тайл или загрузился чанк.
+#[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
 fn look_around(
     player: Single<&Player>,
     map: Res<WorldMap>,
@@ -169,6 +202,7 @@ fn look_around(
     is_estate: Option<Res<Ramon>>,
     mut atlas: ResMut<Atlas>,
     mut fog: ResMut<Fog>,
+    mut street: ResMut<Street>,
     mut last: Local<Option<IVec2>>,
 ) {
     let hero = tile_at(player.pixel_position());
@@ -179,6 +213,8 @@ fn look_around(
     if is_estate.is_some() {
         let place = Land::Estate(None, &fog).place(player.pixel_position());
         fog.look_around(place);
+        let here = street_at(player.ground(), street.0);
+        street.set_if_neq(Street(here));
     } else {
         atlas.look_around(&map, hero, |tile| nature.has_brook(tile));
     }
@@ -192,6 +228,7 @@ fn show(state: Res<State<GameState>>, mut shown: Single<&mut Visibility, With<Ma
     });
 }
 
+#[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
 fn redraw(
     screen: Res<Screen>,
     shown: Shown,
@@ -199,9 +236,13 @@ fn redraw(
     wakes: Res<Wakes>,
     picture: Single<(&Sprite, &Visibility), With<MapPicture>>,
     mut images: ResMut<Assets<Image>>,
+    mut frame: Local<Option<Canvas>>,
+    mut drawn: Local<Option<Seen>>,
 ) {
     let (sprite, visibility) = *picture;
     if *visibility == Visibility::Hidden {
+        // Пока карты не видно, земля на ней могла измениться.
+        *drawn = None;
         return;
     }
     let land = shown.known.land();
@@ -213,8 +254,20 @@ fn redraw(
         start: land.place(map.start_position()),
         guide: shown.guide(&map, &wakes),
     };
-    if let Some(mut image) = images.get_mut(&sprite.image) {
-        repaint(&mut image, draw(&scene, wakes.pins()));
+    let pins: Vec<_> = wakes.pins().chain(shown.found()).collect();
+    let seen = Some(scene.seen(&pins));
+    if *drawn == seen && !shown.known.is_changed() {
+        return;
+    }
+    if frame
+        .as_ref()
+        .is_none_or(|frame| frame.unit() != scene.point)
+    {
+        *frame = Some(draw::frame(scene.point));
+    }
+    if let (Some(mut image), Some(frame)) = (images.get_mut(&sprite.image), frame.as_ref()) {
+        repaint(&mut image, draw(&scene, frame, &pins));
+        *drawn = seen;
     }
 }
 

@@ -1,5 +1,5 @@
 //! Боковая панель справа: трек, темп, громкость, скорость бега, погода, время года и суток.
-//! Открывается на прогулке язычком у края окна или клавишей, мир при этом не останавливается.
+//! Открывается на прогулке кнопкой с шестерёнкой или клавишей, мир при этом не останавливается.
 
 mod layout;
 mod view;
@@ -16,8 +16,9 @@ use bevy::{
 use bevy_seedling::prelude::{Audio, AudioTime};
 
 use crate::{
-    camera::{Corner, cursor_in_corner},
+    camera::{Corner, Screen, cursor_in_corner},
     controls::{Action, Controls},
+    hud::OpenPanels,
     light::{Daytime, Hour},
     player::Pace,
     sequencer::Sequencer,
@@ -26,14 +27,14 @@ use crate::{
     synth::Loudness,
     weather::{Season, Sky, Weather},
 };
-use layout::{PANEL, Row, Target};
+use layout::{PANEL, Row, Target, lift};
 
 /// За столько секунд панель выезжает.
 const SLIDE_SECONDS: f32 = 0.18;
 
 /// Состояние панели. От рендера не зависит.
 #[derive(Resource, Debug, Default)]
-struct Sidebar {
+pub struct Sidebar {
     is_open: bool,
     /// Насколько она выехала, от 0 до 1.
     shown: f32,
@@ -42,6 +43,14 @@ struct Sidebar {
 }
 
 impl Sidebar {
+    pub fn is_open(&self) -> bool {
+        self.is_open
+    }
+
+    pub fn toggle(&mut self) {
+        self.is_open = !self.is_open;
+    }
+
     fn advance(&mut self, seconds: f32) {
         let step = seconds / SLIDE_SECONDS;
         let goal = f32::from(u8::from(self.is_open));
@@ -131,19 +140,19 @@ impl World<'_> {
         let value = match row {
             Row::Tune => {
                 let choice = self.score.as_ref()?.choice();
-                choice.map_or("ПО СЕЗОНУ", Tune::name).into()
+                choice.map_or("По сезону", Tune::name).into()
             }
             Row::Tempo => self.sequencer.chosen_bpm().to_string(),
             Row::Loudness => format!("{}/{}", self.loudness.level() + 1, Loudness::COUNT),
             Row::Pace => format!("{}%", self.pace.percent()),
             Row::Weather => {
                 let weather = self.sky.chosen_weather();
-                weather.map_or("САМА", Weather::name).into()
+                weather.map_or("Сама", Weather::name).into()
             }
             Row::Season if !self.sky.has_year() => return None,
             Row::Season => {
                 let season = self.sky.chosen_season();
-                season.map_or("САМО", Season::name).into()
+                season.map_or("Само", Season::name).into()
             }
             Row::Hour => self.daytime.hour().name().into(),
         };
@@ -169,6 +178,7 @@ impl Plugin for SidebarPlugin {
                 PreUpdate,
                 (use_key, use_mouse)
                     .chain()
+                    .in_set(OpenPanels)
                     .after(InputSystems)
                     .run_if(in_state(GameState::Explore)),
             );
@@ -190,8 +200,11 @@ fn use_mouse(
     mut sidebar: ResMut<Sidebar>,
     mut world: World,
 ) {
-    let point = window.and_then(|window| cursor_in_corner(&window, *state.get(), Corner::TopRight));
-    let target = point.and_then(|point| Target::at(point, sidebar.slide()));
+    let target = window.and_then(|window| {
+        let point = cursor_in_corner(&window, *state.get(), Corner::TopRight)?;
+        let screen = Screen::new(window.physical_size(), *state.get());
+        Target::at(point, IVec2::new(sidebar.slide(), -lift(&screen)))
+    });
     sidebar.hover = target;
     let Some(target) = target else {
         return;
@@ -200,7 +213,7 @@ fn use_mouse(
         // Иначе герой махнул бы топором.
         mouse.reset(MouseButton::Left);
         match target {
-            Target::Tab => sidebar.is_open = !sidebar.is_open,
+            Target::Close => sidebar.is_open = !sidebar.is_open,
             Target::Row(row, Some(forward)) => world.change(row, forward),
             Target::Row(_, None) | Target::Panel => {}
         }
@@ -254,14 +267,15 @@ mod tests {
         assert_eq!(change(&mut app, Row::Tune, true), "AMI");
         assert!(app.world().resource::<Sequencer>().is_playing());
         assert_eq!(change(&mut app, Row::Tune, true), "CALLIMBA");
-        // Своего файла нет, поэтому за гитарой снова «по сезону».
-        assert_eq!(change(&mut app, Row::Tune, true), "ПРОСЁЛОК");
-        assert_eq!(change(&mut app, Row::Tune, true), "ПО СЕЗОНУ");
-        assert_eq!(change(&mut app, Row::Tune, false), "ПРОСЁЛОК");
+        // Своего файла нет, поэтому за сочинителем снова «по сезону».
+        assert_eq!(change(&mut app, Row::Tune, true), "Просёлок");
+        assert_eq!(change(&mut app, Row::Tune, true), "Сочинитель");
+        assert_eq!(change(&mut app, Row::Tune, true), "По сезону");
+        assert_eq!(change(&mut app, Row::Tune, false), "Сочинитель");
         assert_eq!(change(&mut app, Row::Pace, true), "125%");
-        assert_eq!(change(&mut app, Row::Weather, false), "СНЕГ");
-        assert_eq!(change(&mut app, Row::Season, true), "ЛЕТО");
-        assert_eq!(change(&mut app, Row::Hour, true), "НОЧЬ");
+        assert_eq!(change(&mut app, Row::Weather, false), "Снег");
+        assert_eq!(change(&mut app, Row::Season, true), "Лето");
+        assert_eq!(change(&mut app, Row::Hour, true), "Ночь");
         assert_eq!(change(&mut app, Row::Loudness, true), "5/5");
         assert_eq!(change(&mut app, Row::Loudness, true), "5/5");
         let bpm = change(&mut app, Row::Tempo, true);
@@ -269,21 +283,28 @@ mod tests {
     }
 
     #[test]
-    fn click_opens_the_panel_and_never_reaches_the_world() {
+    fn cross_closes_the_panel_and_the_click_never_reaches_the_world() {
         let mut app = game();
         let mut window = Window {
             resolution: crate::camera::WINDOW_SIZE.into(),
             ..default()
         };
-        // В окне 1280×720 точка интерфейса — два пикселя, а язычок стоит у правого края.
-        window.set_physical_cursor_position(Some(bevy::math::DVec2::new(1270.0, 2.0 * 74.0)));
+        // В окне 1280×720 точка интерфейса — два пикселя, а панель стоит у правого края.
+        let cross = layout::CLOSE.center() * 2;
+        let place = bevy::math::DVec2::new(f64::from(cross.x + 640), f64::from(cross.y));
+        window.set_physical_cursor_position(Some(place));
         app.world_mut().spawn((window, PrimaryWindow));
+        app.insert_resource(Sidebar {
+            is_open: true,
+            shown: 1.0,
+            hover: None,
+        });
         app.insert_state(GameState::Explore);
         app.update();
         let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
         mouse.press(MouseButton::Left);
         app.update();
-        assert!(app.world().resource::<Sidebar>().is_open);
+        assert!(!app.world().resource::<Sidebar>().is_open);
         let mouse = app.world().resource::<ButtonInput<MouseButton>>();
         assert!(!mouse.pressed(MouseButton::Left) && !mouse.just_pressed(MouseButton::Left));
     }

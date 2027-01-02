@@ -2,19 +2,26 @@
 
 use bevy::math::{IRect, IVec2};
 
-use crate::ui::{contains, rect};
+use crate::{
+    camera::{Corner, Screen, UI_SIZE},
+    ui::{contains, rect},
+};
 
-/// Панель под мини-картой и кнопками сетки и прибора.
-pub const PANEL: IRect = rect(198, 58, 122, 118);
-/// Язычок, за который её вытягивают. Он виден всегда.
-pub const TAB: IRect = rect(184, 62, 15, 24);
-/// Вся картинка: панель с язычком.
-pub const AREA: IRect = rect(184, 58, 136, 118);
-/// Верх заголовка.
-pub const TITLE: i32 = 64;
+/// Панель под мини-картой и столбиком кнопок.
+pub const PANEL: IRect = rect(198, 103, 122, 118);
+/// Крестик. Открывает панель кнопка с шестерёнкой, она в `hud`.
+pub const CLOSE: IRect = rect(302, 106, 13, 13);
+/// Левый край и верх заголовка.
+pub const TITLE: IVec2 = IVec2::new(206, 108);
 
-const ROWS: IVec2 = IVec2::new(202, 74);
-const ROW_SIZE: IVec2 = IVec2::new(114, 14);
+/// На сколько точек поднять панель: в совсем маленьком окне под картой она не поместится.
+pub fn lift(screen: &Screen) -> i32 {
+    let bottom = UI_SIZE.y as i32 - 2 * screen.shift(Corner::TopRight).y;
+    (PANEL.max.y + 4 - bottom).max(0)
+}
+
+const ROWS: IVec2 = IVec2::new(202, 122);
+const ROW_SIZE: IVec2 = IVec2::new(114, 13);
 const ARROW: i32 = 11;
 /// Место стрелки «меньше» в строке, левее неё название.
 const VALUE: i32 = 47;
@@ -43,13 +50,13 @@ impl Row {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Tune => "ТРЕК",
-            Self::Tempo => "ТЕМП",
-            Self::Loudness => "ГРОМКОСТЬ",
-            Self::Pace => "БЕГ",
-            Self::Weather => "ПОГОДА",
-            Self::Season => "ВРЕМЯ ГОДА",
-            Self::Hour => "СУТКИ",
+            Self::Tune => "Трек",
+            Self::Tempo => "Темп",
+            Self::Loudness => "Громкость",
+            Self::Pace => "Бег",
+            Self::Weather => "Погода",
+            Self::Season => "Время года",
+            Self::Hour => "Сутки",
         }
     }
 
@@ -82,8 +89,7 @@ impl Row {
 /// Что под курсором.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
-    /// Язычок: открыть или закрыть.
-    Tab,
+    Close,
     /// Строка и куда её крутит нажатие. Левее левой стрелки нажимать нечего.
     Row(Row, Option<bool>),
     /// Просто панель: нажатие в мир не проходит.
@@ -91,11 +97,11 @@ pub enum Target {
 }
 
 impl Target {
-    /// `slide` — на сколько точек панель сейчас сдвинута вправо.
-    pub fn at(point: IVec2, slide: i32) -> Option<Self> {
-        let point = point - IVec2::X * slide;
-        if contains(TAB, point) {
-            return Some(Self::Tab);
+    /// `shift` — на сколько точек панель сейчас сдвинута, ось Y вниз.
+    pub fn at(point: IVec2, shift: IVec2) -> Option<Self> {
+        let point = point - shift;
+        if contains(CLOSE, point) {
+            return Some(Self::Close);
         }
         if let Some(row) = Row::ALL.into_iter().find(|row| contains(row.rect(), point)) {
             let way = if contains(row.arrow(false), point) {
@@ -111,8 +117,10 @@ impl Target {
 
 #[cfg(test)]
 mod tests {
+    use bevy::math::UVec2;
+
     use super::*;
-    use crate::{groovebox, sequencer, ui::font};
+    use crate::ui::font;
 
     #[test]
     fn rows_fit_the_panel_and_names_stay_left_of_the_arrows() {
@@ -121,22 +129,40 @@ mod tests {
             assert!(contains(PANEL, place.min) && contains(PANEL, place.max - 1));
             assert!(place.min.x + 4 + font::width(row.name()) < row.arrow(false).min.x);
             assert!(row.name().chars().all(font::is_known));
-            let press = |area: IRect| Target::at(area.center(), 0);
+            let press = |area: IRect| Target::at(area.center(), IVec2::ZERO);
             assert_eq!(press(row.arrow(false)), Some(Target::Row(row, Some(false))));
             assert_eq!(press(row.arrow(true)), Some(Target::Row(row, Some(true))));
             assert_eq!(press(row.value()), Some(Target::Row(row, Some(true))));
         }
-        for other in [groovebox::TOGGLE, sequencer::TOGGLE] {
-            assert!(AREA.intersect(other).is_empty());
+        assert_eq!(CLOSE.intersect(PANEL.inflate(-3)), CLOSE);
+    }
+
+    #[test]
+    fn panel_lies_under_the_map_and_inside_any_window() {
+        use crate::{camera::MIN_WINDOW_SIZE, minimap, state::GameState};
+        const { assert!(PANEL.min.y > minimap::AREA.max.y) };
+        for (window, is_lifted) in [
+            (MIN_WINDOW_SIZE, true),
+            (UVec2::new(1280, 720), false),
+            (UVec2::new(1920, 1080), false),
+            (UVec2::new(2560, 1440), false),
+        ] {
+            let screen = Screen::new(window, GameState::Explore);
+            let lift = lift(&screen);
+            assert_eq!(lift > 0, is_lifted, "{window}");
+            let corner = screen.shift(Corner::TopRight);
+            let area = screen.area();
+            assert!(PANEL.max.y - lift + corner.y <= area.max.y, "{window}");
+            assert!(PANEL.min.y - lift + corner.y >= area.min.y, "{window}");
         }
     }
 
     #[test]
-    fn closed_panel_leaves_only_the_tab() {
-        let slide = PANEL.width();
-        let shown = TAB.center() + IVec2::X * slide;
-        assert!(shown.x < 320);
-        assert_eq!(Target::at(shown, slide), Some(Target::Tab));
-        assert_eq!(Target::at(Row::Tune.rect().center(), slide), None);
+    fn closed_panel_is_not_pressed() {
+        let slide = IVec2::X * PANEL.width();
+        for area in [CLOSE, Row::Tune.rect(), PANEL] {
+            assert!(Target::at(area.center(), IVec2::ZERO).is_some());
+            assert_eq!(Target::at(area.center(), slide), None);
+        }
     }
 }

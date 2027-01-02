@@ -14,7 +14,10 @@ mod modal;
 mod rhodes;
 mod rim;
 mod snare;
+mod spectra;
 mod tom;
+mod unison;
+mod wavetable;
 
 pub(crate) use guitar::string_of;
 
@@ -137,6 +140,10 @@ machines! {
     Rhodes = rhodes::Rhodes,
     /// Электрогитара: струна, два датчика и ламповый усилитель. Отпущенная клавиша глушит струну.
     Guitar = guitar::Guitar,
+    /// Шесть посчитанных волн, до 14 расстроенных копий. Тянет ноту, пока держат клавишу.
+    Spectra = spectra::Spectra,
+    /// Двенадцать волновых таблиц, остальное как у `Spectra`.
+    Wavetable = wavetable::Wavetable,
 }
 
 impl MachineKind {
@@ -144,7 +151,12 @@ impl MachineKind {
     pub fn is_held(self) -> bool {
         matches!(
             self,
-            Self::DualVco | Self::Air | Self::Rhodes | Self::Guitar
+            Self::DualVco
+                | Self::Air
+                | Self::Rhodes
+                | Self::Guitar
+                | Self::Spectra
+                | Self::Wavetable
         )
     }
 
@@ -152,7 +164,13 @@ impl MachineKind {
     pub fn is_melodic(self) -> bool {
         matches!(
             self,
-            Self::DualVco | Self::Modal | Self::Chip | Self::Rhodes | Self::Guitar
+            Self::DualVco
+                | Self::Modal
+                | Self::Chip
+                | Self::Rhodes
+                | Self::Guitar
+                | Self::Spectra
+                | Self::Wavetable
         )
     }
 
@@ -162,7 +180,10 @@ impl MachineKind {
 
     /// За сколько секунд высота доезжает от прошлой ноты до новой.
     pub(crate) fn glide(self, knobs: &[f32; KNOBS]) -> f32 {
-        if self == Self::DualVco { knobs[7] } else { 0.0 }
+        match self {
+            Self::DualVco | Self::Spectra | Self::Wavetable => knobs[7],
+            _ => 0.0,
+        }
     }
 }
 

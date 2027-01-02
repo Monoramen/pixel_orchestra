@@ -1,0 +1,85 @@
+{
+  "frame": [
+    78,
+    56
+  ],
+  "ground": [
+    39,
+    38
+  ],
+  "start": "east",
+  "step_degrees": 5,
+  "counterclockwise": true,
+  "combined": "toyota_carina_e_open.png",
+  "foreground": "toyota_carina_e_door.png",
+  "columns": 8,
+  "rows": 72,
+  "base": {
+    "file": "toyota_carina_e_body.png",
+    "columns": 9,
+    "rows": 8,
+    "order": "row-major"
+  },
+  "door": "front_left",
+  "opening_degrees": [
+    0,
+    5,
+    14,
+    26,
+    39,
+    51,
+    60,
+    65
+  ],
+  "open": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "close": [
+    7,
+    6,
+    5,
+    4,
+    3,
+    2,
+    1,
+    0
+  ],
+  "fps": 14,
+  "loop": false,
+  "hold_frame": 7,
+  "anchors": {
+    "axes": [
+      "forward",
+      "left",
+      "up"
+    ],
+    "origin": "ground_center",
+    "hinge": [
+      10,
+      9,
+      6
+    ],
+    "approach": [
+      -5,
+      15,
+      0
+    ],
+    "sill": [
+      2,
+      9,
+      5
+    ],
+    "seat": [
+      3,
+      5,
+      9
+    ]
+  }
+}

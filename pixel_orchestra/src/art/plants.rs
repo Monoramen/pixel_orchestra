@@ -5,7 +5,7 @@
 use bevy::math::{IVec2, Vec2};
 
 use super::{
-    flora,
+    flora, models,
     palette::TRANSPARENT,
     pixels::{PixelSheet, Symbols, build_sheet},
 };
@@ -42,6 +42,7 @@ pub(super) const LIGHT: Vec2 = Vec2::new(-0.5, -0.86);
 
 /// Место кадра в листе. Порядок совпадает с порядком в `sheet`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub enum Plant {
     BigTree,
     BigTreeSecond,
@@ -185,27 +186,27 @@ pub fn sheet() -> PixelSheet {
         stones(&['1', '2', '3']),
         stones(&['D', 'E']),
         lantern(),
-        flora::fern(1),
-        flora::fern(2),
-        flora::toadstools(),
-        flora::brown_mushrooms(),
+        models::wild(Plant::Fern),
+        models::wild(Plant::FernSecond),
+        models::wild(Plant::Toadstools),
+        models::wild(Plant::BrownMushrooms),
         flora::rose_hip(),
-        flora::cattail(1),
-        flora::cattail(2),
-        flora::water_lily(true),
-        flora::water_lily(false),
+        models::wild(Plant::Cattail),
+        models::wild(Plant::CattailSecond),
+        models::wild(Plant::WaterLily),
+        models::wild(Plant::LilyPads),
         flora::mossy_stump(),
         flora::log(),
         flora::anthill(),
         flora::lichen_stone(),
-        flora::lily_of_the_valley(),
-        flora::anemones(),
-        flora::chanterelles(),
+        models::wild(Plant::LilyOfTheValley),
+        models::wild(Plant::Anemones),
+        models::wild(Plant::Chanterelles),
         flora::guelder_rose(),
-        flora::lyme_grass(1),
-        flora::lyme_grass(2),
-        flora::seaweed(1),
-        flora::seaweed(2),
+        models::wild(Plant::LymeGrass),
+        models::wild(Plant::LymeGrassSecond),
+        models::wild(Plant::Seaweed),
+        models::wild(Plant::SeaweedSecond),
         shadow(15.0, 5.0),
         shadow(8.0, 3.0),
     ];

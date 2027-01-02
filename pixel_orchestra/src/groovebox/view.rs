@@ -5,23 +5,23 @@ use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
-use bevy_seedling::prelude::{Audio, AudioTime};
+use bevy_seedling::prelude::Audio;
 
 use super::{
     Groovebox,
     draw::{Scene, draw},
     input::Focus,
-    layout::{DEVICE, TOGGLE},
+    layout::DEVICE,
 };
 use crate::{
-    art::{GameArt, icons::Icon, pixels::PixelSheet},
-    camera::{Corner, UiCamera},
+    art::{GameArt, pixels::PixelSheet},
+    camera::{Corner, Screen, UiCamera},
     items::Backpack,
     sequencer::Sequencer,
-    song::Song,
+    song::{Song, ramon::Arrangement},
     state::GameState,
-    synth::Scope,
-    ui::{Look, UI_Z, icon, icon_sheet, place, round_button},
+    synth::{Delay, Scope},
+    ui::{self, UI_Z, icon_sheet, place, shade},
 };
 
 /// Сколько секунд светится сработавший звук.
@@ -34,7 +34,8 @@ pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnExit(GameState::Loading), spawn_view)
+        app.init_resource::<Screen>()
+            .add_systems(OnExit(GameState::Loading), spawn_view)
             .add_systems(OnEnter(GameState::Groovebox), show)
             .add_systems(OnExit(GameState::Groovebox), hide)
             .add_systems(PostUpdate, redraw.run_if(in_state(GameState::Groovebox)));
@@ -43,7 +44,6 @@ impl Plugin for ViewPlugin {
 
 fn spawn_view(
     mut commands: Commands,
-    art: Res<GameArt>,
     mut images: ResMut<Assets<Image>>,
     camera: Single<Entity, With<UiCamera>>,
 ) {
@@ -60,15 +60,16 @@ fn spawn_view(
         RenderAssetUsages::default(),
     ));
     commands.entity(*camera).with_children(|screen| {
-        screen.spawn(Corner::TopRight).with_children(|corner| {
-            corner.spawn(round_button(&mut images, TOGGLE, 'n', Look::Rest, UI_Z));
-            corner.spawn((icon(&art, Icon::Knob), place(TOGGLE, UI_Z + 0.2)));
-        });
         screen.spawn(Corner::Panel).with_child((
             Device,
-            Sprite::from_image(image),
+            Sprite {
+                custom_size: Some(DEVICE.size().as_vec2()),
+                ..Sprite::from_image(image)
+            },
             place(DEVICE, UI_Z),
             Visibility::Hidden,
+            // Мир под прибором темнеет, а кнопки в углу остаются яркими.
+            children![shade(-0.5)],
         ));
     });
 }
@@ -85,30 +86,36 @@ fn hide(mut device: Single<&mut Visibility, With<Device>>) {
 fn redraw(
     groovebox: Res<Groovebox>,
     backpack: Res<Backpack>,
-    song: Res<Song>,
+    (song, score): (Res<Song>, Option<Res<Arrangement>>),
     sequencer: Res<Sequencer>,
     focus: Res<Focus>,
     scope: Res<Scope>,
     clock: Res<Time<Audio>>,
+    delay: Res<Delay>,
     device: Single<&Sprite, With<Device>>,
     art: Res<GameArt>,
     mut icons: Local<Option<PixelSheet>>,
     mut images: ResMut<Assets<Image>>,
+    screen: Res<Screen>,
 ) {
     let icons = icons.get_or_insert_with(|| icon_sheet(&art, &images));
     let current = sequencer.current();
     let scene = Scene {
         backpack: &backpack,
         song: &song,
+        score: score.as_deref(),
         wave: scope.read(),
         playing: sequencer.is_playing(),
         bpm: sequencer.chosen_bpm(),
         step: current.map(|step| step.step),
-        flash: current.is_some_and(|step| clock.now().0 - step.seconds < FLASH_SECONDS),
+        flash: current.is_some_and(|step| delay.heard(&clock) - step.seconds < FLASH_SECONDS),
         focus: &focus,
         icons,
     };
     if let Some(mut image) = images.get_mut(&device.image) {
-        image.data = Some(draw(&groovebox, &scene).rgba);
+        ui::repaint(
+            &mut image,
+            draw(&groovebox, &scene, screen.ui()).into_sheet(),
+        );
     }
 }

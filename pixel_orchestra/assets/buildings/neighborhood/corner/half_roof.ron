@@ -1,0 +1,53 @@
+// Дом на двух хозяев: одна половина крыши оцинкована, другая красная.
+(
+    size: (168, 124),
+    shadow: 34,
+    body: Parts([
+        Walls(
+            at: (6, 12, 0), size: (92, 104, 56),
+            south: [
+                Rect(x: [0], y: 0, size: (92, 56), color: 'l'),
+                Rect(x: [0], y: 14, size: (92, 1), color: 'm'),
+                Rect(x: [0], y: 19, size: (92, 1), color: 'm'),
+                Rect(x: [0], y: 24, size: (92, 1), color: 'm'),
+                Rect(x: [0], y: 29, size: (92, 1), color: 'm'),
+                Rect(x: [0], y: 34, size: (92, 1), color: 'm'),
+                Rect(x: [0], y: 39, size: (92, 1), color: 'm'),
+                Rect(x: [0], y: 44, size: (92, 1), color: 'm'),
+                Rect(x: [0], y: 49, size: (92, 1), color: 'm'),
+                Rect(x: [0], y: 54, size: (92, 1), color: 'm'),
+                Rect(x: [0], y: 0, size: (92, 8), color: 'x'),
+                Rect(x: [0], y: 8, size: (92, 2), color: 'i'),
+                Window(x: [26, 66], y: 22, size: (16, 22), bar: '@'),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (104, 56), color: 'l'),
+            ],
+        ),
+        Walls(
+            at: (98, 12, 0), size: (64, 104, 56),
+            south: [
+                Plinth(9),
+                Window(x: [46], y: 22, size: (16, 22), bar: '@'),
+                PanelDoor(x: 18, y: 9, size: (18, 34)),
+            ],
+            east: [
+                Plinth(9),
+                Window(x: [32, 74], y: 22, size: (16, 22), bar: '@'),
+            ],
+        ),
+        Block(at: (2, 8, 56), size: (164, 112, 3), skin: Plain('w', 'Ч', 'Ш')),
+        Roof(
+            at: (0, 4, 59), size: (100, 120, 42), shape: Ridged,
+            skin: Gabled(gable: 'l', tones: ('w', 'l', 'm'), step: 12),
+        ),
+        Roof(
+            at: (100, 4, 59), size: (68, 120, 42), shape: Ridged,
+            skin: Gabled(gable: 'Ы', tones: ('&', '%', 'ю'), step: 10),
+        ),
+        Flight(at: (104, 2, 0), size: (24, 10, 8), steps: 2, deep: 8, skin: Plain('a', 'i', 'x')),
+        Block(at: (100, 0, 46), size: (34, 14, 3), skin: Plain('&', '%', 'ю')),
+        Chimney(at: (62, 58, 84), h: 32),
+        Bush(at: (18, 2, 0), side: 18),
+    ]),
+)

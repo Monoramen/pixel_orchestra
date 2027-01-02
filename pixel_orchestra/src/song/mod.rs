@@ -3,7 +3,9 @@
 mod beats;
 mod edit;
 mod history;
+mod live;
 pub(crate) mod ramon;
+mod sheet;
 mod strum;
 
 use bevy::prelude::*;
@@ -15,13 +17,15 @@ use crate::{
     sequencer::{SendSteps, Sequencer, StepAt, StepDue, step_seconds},
     state::GameState,
     synth::{
-        PREVIEW_GATE, Sounds, When,
+        Delay, PREVIEW_GATE, Sounds, When,
         bank::{BANK, Track},
     },
 };
 pub use beats::{Beat, Beats, Pulse};
 pub use edit::rung_key;
 use history::History;
+use live::{Edits, Live, LiveKey, LiveKits};
+pub use sheet::Sheet;
 pub use strum::strum;
 
 pub const TRACKS: usize = Track::ALL.len();
@@ -41,6 +45,8 @@ pub struct SongTrack {
     steps: [Step; PHRASE_STEPS],
     /// Номер текущей MIDI-фразы. Ручная правка оставляет на дорожке свой такт.
     phrase: Option<usize>,
+    /// Партия усадьбы на этой дорожке молчит: вместо неё карточка, или её выключили.
+    without_estate: bool,
 }
 
 type Tracks = [SongTrack; TRACKS];
@@ -88,7 +94,9 @@ pub struct Song {
     pub(crate) ambient: bool,
     tracks: Tracks,
     guest: Option<Guest>,
-    history: History<(Tracks, Option<Guest>)>,
+    /// Звуки партии усадьбы, пока она играет.
+    live: Option<Live>,
+    history: History<(Tracks, Option<Guest>, Option<Edits>)>,
     /// Ручка, которую сейчас крутят: весь поворот отменяется одним нажатием.
     turned: Option<(usize, ParamId)>,
     /// Сдвиг высоты от местности, в полутонах.
@@ -97,8 +105,11 @@ pub struct Song {
     sent: Option<usize>,
     /// Нота записана в шаг, который вот-вот наступит, и её уже слышно: один раз пропустить.
     skip: Vec<(usize, usize, u8)>,
-    /// Дорожка, открытая в приборе: партия Рамони уступает ей место, даже если шагов ещё нет.
-    edited: Option<usize>,
+    /// Громкость дорожек в этом такте и в следующем: ноль — дорожка молчит, а её ноты целы.
+    gains: [f32; TRACKS],
+    next_gains: [f32; TRACKS],
+    /// Звуки, которые открыла прогулка: источников в мире у них нет.
+    gifts: Vec<usize>,
 }
 
 impl Default for Song {
@@ -110,14 +121,18 @@ impl Default for Song {
                 kit: track.first_sound().kit(),
                 steps: [Step::default(); PHRASE_STEPS],
                 phrase: None,
+                without_estate: false,
             }),
             guest: None,
+            live: None,
             history: History::default(),
             turned: None,
             shift: 0,
             sent: None,
             skip: Vec::new(),
-            edited: None,
+            gains: [1.0; TRACKS],
+            next_gains: [1.0; TRACKS],
+            gifts: Vec::new(),
         }
     }
 }
@@ -175,6 +190,35 @@ impl Song {
         song
     }
 
+    /// Пустая песня с тем же гостем в приборе.
+    pub(crate) fn blank(&self) -> Self {
+        Self {
+            guest: self.guest,
+            ..Self::default()
+        }
+    }
+
+    /// Звук можно выбирать в сетке и приборе, хотя карточки у него нет.
+    pub(crate) fn give(&mut self, sound: usize) {
+        if !self.gifts.contains(&sound) {
+            self.gifts.push(sound);
+        }
+    }
+
+    /// Насколько слышны дорожки. Вступает с начала такта, ноты и ручки не меняются.
+    pub(crate) fn set_gains(&mut self, gains: [f32; TRACKS]) {
+        self.next_gains = gains;
+    }
+
+    /// Первый шаг такта: с него слышна новая громкость дорожек.
+    pub(crate) fn start_bar(&mut self) {
+        self.gains = self.next_gains;
+    }
+
+    pub(crate) fn is_heard(&self, track: usize) -> bool {
+        self.gains[track] > 0.0
+    }
+
     /// Находка открывает дорожку своего звука. Уже открытую не меняет.
     pub fn open(&mut self, sound: usize) -> bool {
         let track = &mut self.tracks[BANK[sound].track.index()];
@@ -219,13 +263,9 @@ impl Song {
         self.tracks.get(track)?.source
     }
 
-    /// Какую дорожку сейчас слушают в приборе.
-    pub fn set_edited(&mut self, track: Option<usize>) {
-        self.edited = track;
-    }
-
-    pub fn edited(&self) -> Option<usize> {
-        self.edited
+    /// Звучит ли на дорожке партия усадьбы. Своя запись ей не мешает, а карточка её заменяет.
+    pub fn has_estate_part(&self, track: usize) -> bool {
+        !self.tracks[track].without_estate
     }
 
     /// Играет ли дорожка на гитаре: её аккорды звучат боем по струнам.
@@ -233,7 +273,30 @@ impl Song {
         self.is_open(track) && self.kit(track).machine == MachineKind::Guitar
     }
 
+    /// Звук партии усадьбы на этой дорожке. `None`, если её нет или её заменила карточка.
+    pub(crate) fn live_kit(&self, track: usize) -> Option<&TrackKit> {
+        let is_free = track == GUEST || self.has_estate_part(track);
+        self.live.as_ref().filter(|_| is_free)?.kit(track)
+    }
+
+    /// Показывает в приборе звуки играющей партии. Её дорожки открыты, даже если в мире их ещё не нашли.
+    pub(crate) fn set_live(&mut self, playing: Option<(LiveKey, LiveKits)>) {
+        let Some((key, kits)) = playing else {
+            self.live = None;
+            return;
+        };
+        for track in Track::ALL {
+            self.open(track.first_sound_index());
+        }
+        self.live
+            .get_or_insert_with(|| Live::new(key))
+            .show(key, kits);
+    }
+
     pub fn kit(&self, track: usize) -> &TrackKit {
+        if let Some(kit) = self.live_kit(track) {
+            return kit;
+        }
         match &self.guest {
             Some(guest) if track == GUEST => &guest.kit,
             _ => &self.tracks[track].kit,
@@ -268,7 +331,8 @@ impl Song {
 impl Song {
     pub fn remember(&mut self) {
         self.turned = None;
-        self.history.remember((self.tracks, self.guest));
+        let edits = self.live.as_ref().map(Live::edits);
+        self.history.remember((self.tracks, self.guest, edits));
     }
 
     pub fn can_undo(&self) -> bool {
@@ -278,8 +342,11 @@ impl Song {
     /// Возвращает прежние ноты и звук. Дорожки, открытые с тех пор, остаются открытыми.
     pub fn undo(&mut self) {
         self.turned = None;
-        if let Some((tracks, guest)) = self.history.undo() {
+        if let Some((tracks, guest, edits)) = self.history.undo() {
             self.guest = guest;
+            if let (Some(live), Some(edits)) = (&mut self.live, edits) {
+                live.undo(edits);
+            }
             for (now, before) in self.tracks.iter_mut().zip(tracks) {
                 if before.source.is_some() {
                     *now = before;
@@ -297,6 +364,7 @@ impl Song {
             self.remember();
             for track in &mut self.tracks {
                 track.steps = [Step::default(); PHRASE_STEPS];
+                track.without_estate = false;
             }
         }
     }
@@ -305,7 +373,15 @@ impl Song {
         if track != GUEST && !self.is_track_empty(track) {
             self.remember();
             self.tracks[track].steps = [Step::default(); PHRASE_STEPS];
+            self.tracks[track].without_estate = false;
         }
+    }
+
+    /// Выключает партию усадьбы на дорожке или возвращает её.
+    pub fn toggle_estate_part(&mut self, track: usize) {
+        self.remember();
+        let track = &mut self.tracks[track];
+        track.without_estate = !track.without_estate;
     }
 
     /// Ставит ручку. Повороты одной ручки подряд отменяются вместе.
@@ -314,7 +390,11 @@ impl Song {
             self.remember();
             self.turned = Some((track, param));
         }
-        self.kit_mut(track).params[param.index()] = position;
+        let is_live = self.live_kit(track).is_some();
+        match &mut self.live {
+            Some(live) if is_live => live.turn(track, param, position),
+            _ => self.kit_mut(track).params[param.index()] = position,
+        }
     }
 
     /// Ручку отпустили: следующий поворот отменяется отдельно.
@@ -324,6 +404,11 @@ impl Song {
 
     pub fn set_machine(&mut self, track: usize, machine: MachineKind) {
         self.remember();
+        let is_live = self.live_kit(track).is_some();
+        if let Some(live) = self.live.as_mut().filter(|_| is_live) {
+            live.set_machine(track, machine);
+            return;
+        }
         self.kit_mut(track).set_machine(machine);
         // Своя модель звука возвращается такой, какой была в банке.
         if let Some(sound) = self.source(track) {
@@ -337,6 +422,14 @@ impl Song {
 
     /// Начальное положение ручки: как в банке, а у другой машины — обычное.
     pub fn start_position(&self, track: usize, param: ParamId) -> f32 {
+        if let Some(live) = self
+            .live
+            .as_ref()
+            .filter(|_| self.live_kit(track).is_some())
+            && let Some(start) = live.start(track, param)
+        {
+            return start;
+        }
         if let (GUEST, Some(guest)) = (track, &self.guest) {
             return guest.start.params[param.index()];
         }
@@ -351,21 +444,34 @@ impl Song {
         start.params[param.index()]
     }
 
-    /// Записывает сыгранную ноту в ближайший шаг. `passed` — сколько шага уже прошло, от 0 до 1.
-    pub fn record(&mut self, track: usize, key: u8, step: usize, passed: f64) {
+    /// Записывает сыгранную ноту в ближайший шаг и возвращает его. `step` — шаг, который слышен,
+    /// `passed` — сколько его уже прошло, от 0 до 1.
+    pub fn record(&mut self, track: usize, key: u8, step: usize, passed: f64) -> usize {
+        // В наушниках звук отстаёт, и отправлено бывает на несколько шагов больше, чем слышно.
+        let is_next_sent = self.sent.is_some_and(|sent| sent != step);
         let step = if passed < 0.5 {
             step
         } else {
             let next = (step + 1) % PHRASE_STEPS;
-            if self.sent != Some(next) {
+            if !is_next_sent {
                 self.skip.push((track, next, key));
             }
             next
         };
-        let step = &mut self.tracks[track].steps[step];
-        step.keys |= 1 << key;
-        step.length = step.length.max(1);
-        step.loud = true;
+        let note = &mut self.tracks[track].steps[step];
+        note.keys |= 1 << key;
+        note.length = note.length.max(1);
+        note.loud = true;
+        step
+    }
+
+    /// Записанную клавишу отпустили: нота тянется столько, сколько её держали, но не короче соседних в аккорде.
+    pub fn stretch(&mut self, track: usize, step: usize, seconds: f64, bpm: u32) {
+        let length = (seconds / step_seconds(bpm)).round();
+        let length = length.clamp(1.0, PHRASE_STEPS as f64) as usize;
+        if length > usize::from(self.step(track, step).length) {
+            self.set_length(track, step, length);
+        }
     }
 }
 
@@ -419,11 +525,21 @@ impl Song {
 
     /// Какая клавиша движка прозвучит вместо записанной: у звука и у местности свои сдвиги.
     pub fn pitch(&self, track: usize, key: u8) -> u8 {
-        if track == GUEST {
-            return key.saturating_add_signed(self.shift).min(127);
+        self.pitch_at(track, key, self.shift)
+    }
+
+    fn pitch_at(&self, track: usize, key: u8, shift: i8) -> u8 {
+        let is_drum = Track::ALL.get(track).is_some_and(|track| track.is_drum());
+        // Звук партии берёт клавиши как есть: сдвиг банка к нему не относится.
+        if !is_drum && (track == GUEST || self.live_kit(track).is_some()) {
+            return key.saturating_add_signed(shift).min(127);
         }
         let sound = self.source(track);
-        self.pitch_with(sound.unwrap_or(Track::ALL[track].first_sound_index()), key)
+        shifted(
+            sound.unwrap_or(Track::ALL[track.min(TRACKS - 1)].first_sound_index()),
+            key,
+            shift,
+        )
     }
 
     /// То же для звука банка, который сейчас может и не стоять на дорожке.
@@ -455,6 +571,9 @@ impl Song {
             let Some(sound) = *source else {
                 continue;
             };
+            if !self.is_heard(track) {
+                continue;
+            }
             let up = self.is_guitar(track) && strum::goes_up(at.step);
             for (key, late) in strum(step.keys, up) {
                 let late = if self.is_guitar(track) { late } else { 0.0 };
@@ -468,8 +587,8 @@ impl Song {
                 notes.push(Note {
                     track,
                     sound,
-                    pitch: shifted(sound, key, at.shift),
-                    velocity: velocity(step.loud),
+                    pitch: self.pitch_at(track, key, at.shift),
+                    velocity: velocity(step.loud) * self.gains[track],
                     late,
                     seconds: (length as f64 - GAP) * step_seconds(at.bpm),
                 });
@@ -483,7 +602,7 @@ impl Song {
     fn beats(&self, at: StepAt) -> impl Iterator<Item = Beat> {
         let step_length = step_seconds(at.bpm);
         (0..TRACKS)
-            .filter(move |track| self.is_open(*track))
+            .filter(move |track| self.is_open(*track) && self.is_heard(*track))
             .filter_map(move |track| {
                 let step = self.step(track, at.step);
                 let held = |key| self.held_steps(track, at.step, key);
@@ -510,6 +629,7 @@ impl Plugin for SongPlugin {
         app.init_resource::<Song>()
             .init_resource::<Sounds>()
             .init_resource::<Beats>()
+            .init_resource::<Delay>()
             .add_systems(
                 Update,
                 play_song
@@ -520,11 +640,13 @@ impl Plugin for SongPlugin {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
 fn play_song(
     mut arrangement: Option<ResMut<ramon::Arrangement>>,
     phrases: Option<Res<Phrases>>,
     sequencer: Res<Sequencer>,
     clock: Res<Time<Audio>>,
+    delay: Res<Delay>,
     mut due: MessageReader<StepDue>,
     mut song: ResMut<Song>,
     mut sounds: ResMut<Sounds>,
@@ -533,13 +655,16 @@ fn play_song(
     song.shift = sequencer.shift();
     sounds.set_tempo(sequencer.bpm() as f32);
     if let Some(score) = arrangement.as_deref_mut() {
-        score.prepare(&song, &mut sounds);
+        score.prepare(&mut song, &mut sounds);
     } else {
         for track in 0..TRACKS {
             sounds.set_kit(track as u8, song.kit(track));
         }
     }
     for StepDue(step) in due.read() {
+        if step.step == 0 {
+            song.start_bar();
+        }
         // После задержки кадра транспорт может пропустить крайние шаги такта.
         if song.sent.is_some_and(|last| step.step < last)
             && let Some(phrases) = &phrases
@@ -548,7 +673,7 @@ fn play_song(
         }
         if let Some(score) = arrangement.as_deref_mut() {
             if step.step == 0 {
-                score.start_bar(&song, &mut sounds);
+                score.start_bar(&mut song, &mut sounds);
             }
             score.play(*step, &mut sounds, &mut beats);
         }
@@ -561,7 +686,7 @@ fn play_song(
             sounds.note_off(track, note.pitch, end);
         }
     }
-    beats.advance(clock.now().0);
+    beats.advance(delay.heard(&clock));
 }
 
 #[cfg(test)]

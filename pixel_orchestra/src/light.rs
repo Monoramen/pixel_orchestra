@@ -24,7 +24,7 @@ pub use hour::{Daytime, Hour};
 /// Выше всего мира, ниже интерфейса.
 pub const LIGHT_Z: f32 = 98.0;
 
-/// Цвет и непрозрачность от ночи до места у самого огня, как в `docs/STYLES.md`.
+/// Цвет и непрозрачность от ночи до места у самого огня, как в `docs/STYLE.md`.
 const LEVELS: [([u8; 3], f32); 5] = [
     ([0x18, 0x10, 0x44], 0.50),
     ([0x3e, 0x12, 0x34], 0.36),
@@ -70,6 +70,8 @@ pub struct Glow {
     power: f32,
     offset: Vec2,
     flickers: bool,
+    /// Куда светит фара, как в [`Light`]. У остальных ноль.
+    way: Vec2,
 }
 
 impl Glow {
@@ -78,6 +80,7 @@ impl Glow {
         power: 1.0,
         offset: FLAME,
         flickers: true,
+        way: Vec2::ZERO,
     };
     /// Фонарь парка в усадьбе: горит ровно, место уже указано на высоте света.
     pub const LAMP: Self = Self {
@@ -85,6 +88,7 @@ impl Glow {
         power: 1.0,
         offset: Vec2::ZERO,
         flickers: false,
+        way: Vec2::ZERO,
     };
     /// Предмет слегка светится, чтобы его было легко заметить.
     pub const ITEM: Self = Self {
@@ -92,6 +96,7 @@ impl Glow {
         power: 0.8,
         offset: Vec2::ZERO,
         flickers: false,
+        way: Vec2::ZERO,
     };
     /// Огонёк, который надо собрать.
     pub const SPARK: Self = Self {
@@ -99,13 +104,32 @@ impl Glow {
         power: 0.8,
         offset: Vec2::ZERO,
         flickers: false,
+        way: Vec2::ZERO,
     };
     pub const HERO: Self = Self {
         radius: 44.0,
         power: 0.5,
         offset: Vec2::ZERO,
         flickers: false,
+        way: Vec2::ZERO,
     };
+
+    /// Ровный свет такого радиуса и силы от 0 до 1: место уже указано.
+    pub fn lit(radius: f32, power: f32) -> Self {
+        Self {
+            radius,
+            power,
+            ..Self::LAMP
+        }
+    }
+
+    /// Луч по земле: `way` — направление на экране, `long` — длина на ровном месте.
+    pub fn beam(way: Vec2, long: f32, power: f32) -> Self {
+        Self {
+            way: (way * FLAT).normalize_or_zero(),
+            ..Self::lit(long, power)
+        }
+    }
 
     /// Свет источника, который проснулся на долю `awake`: спящий светит вполсилы.
     /// У фонаря меньше круг, у остальных слабее свет.
@@ -137,27 +161,42 @@ impl Glow {
             center: place + self.offset,
             radius: self.radius,
             power: self.power,
+            way: self.way,
         }
     }
 }
 
-/// Круг света в пикселях мира.
+/// Земля на экране сжата по высоте вдвое: так она снова становится ровной.
+const FLAT: Vec2 = Vec2::new(1.0, 2.0);
+
+/// Круг света в пикселях мира или луч фары.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Light {
     pub center: Vec2,
     pub radius: f32,
     pub power: f32,
+    /// Направление луча на ровной земле. Ноль — светит во все стороны.
+    pub way: Vec2,
 }
 
-/// Самая яркая для точки `place` лампа и сила её света там, от 0 до 1.
-pub(crate) fn brightest(place: Vec2, lamps: impl Iterator<Item = Light>) -> Option<(Vec2, f32)> {
-    lamps
-        .map(|lamp| {
-            let far = lamp.center.distance_squared(place) / (lamp.radius * lamp.radius);
-            (lamp.center, (1.0 - far) * lamp.power)
-        })
-        .filter(|(_, power)| *power > 0.0)
-        .max_by(|a, b| a.1.total_cmp(&b.1))
+impl Light {
+    /// Сила света в точке мира: снаружи круга и луча ноль или меньше.
+    fn at(&self, place: Vec2) -> f32 {
+        /// Ширина луча у самой фары и на сколько он расходится с каждой точкой пути.
+        const START: f32 = 9.0;
+        const SPREAD: f32 = 0.36;
+        let from = place - self.center;
+        if self.way == Vec2::ZERO {
+            return (1.0 - from.length_squared() / (self.radius * self.radius)) * self.power;
+        }
+        let from = from * FLAT;
+        let along = from.dot(self.way);
+        let side = from.perp_dot(self.way) / (START + SPREAD * along.max(0.0));
+        if along < 0.0 || side.abs() >= 1.0 {
+            return 0.0;
+        }
+        (1.0 - along / self.radius) * (1.0 - side * side).sqrt() * self.power
+    }
 }
 
 #[derive(Component)]
@@ -387,13 +426,10 @@ fn shine(corner: IVec2, size: IVec2, lights: &[Light]) -> Vec<f32> {
         let to = lamp.center + lamp.radius - corner.as_vec2();
         let from = from.floor().as_ivec2().clamp(IVec2::ZERO, size);
         let to = to.ceil().as_ivec2().clamp(IVec2::ZERO, size);
-        let square = lamp.radius * lamp.radius;
         for y in from.y..to.y {
-            let up = (corner.y + y) as f32 + 0.5 - lamp.center.y;
             let row = (size.y - 1 - y) * size.x;
             for x in from.x..to.x {
-                let across = (corner.x + x) as f32 + 0.5 - lamp.center.x;
-                let light = (1.0 - (across * across + up * up) / square) * lamp.power;
+                let light = lamp.at((corner + IVec2::new(x, y)).as_vec2() + 0.5);
                 let dot = &mut shine[(row + x) as usize];
                 *dot = dot.max(light);
             }
@@ -459,6 +495,7 @@ mod tests {
             center: (center + place).as_vec2(),
             radius: 30.0,
             power: 1.0,
+            way: Vec2::ZERO,
         };
         let night = alpha(center, &[], place);
         assert!(alpha(center, &[lamp], place) < night / 2);
@@ -472,12 +509,25 @@ mod tests {
             center: Vec2::new(40.0, 30.0),
             radius: 30.0,
             power: 1.0,
+            way: Vec2::ZERO,
         };
         let daytime = Daytime::default();
         paint_softly(&mut rgba, IVec2::ZERO, &[lamp], Shade::overcast(), &daytime);
         let night = at(&rgba, IVec2::new(-40, 0));
         assert!(at(&rgba, IVec2::new(40, 30)) < night);
         assert!((night + 1..220).contains(&at(&rgba, corner())));
+    }
+
+    #[test]
+    fn beam_shines_only_ahead_and_gets_wider() {
+        let beam = Glow::beam(Vec2::new(1.0, -0.5), 100.0, 1.0).shine(Vec2::ZERO);
+        let at = |x: f32, y: f32| beam.at(Vec2::new(x, y));
+        assert!(at(20.0, -10.0) > at(50.0, -25.0) && at(50.0, -25.0) > 0.0);
+        assert!(at(-5.0, 2.5) <= 0.0 && at(80.0, -40.0) <= 0.0);
+        // Поперёк луча: у фары там темно, дальше уже светло.
+        let beside = Vec2::new(1.0, 0.5) * 10.0;
+        assert!(at(beside.x, beside.y) <= 0.0);
+        assert!(at(40.0 + beside.x, -20.0 + beside.y) > 0.0);
     }
 
     #[test]

@@ -23,6 +23,8 @@ pub const CONCERT: u8 = 11;
 const CALM: f32 = 0.03;
 /// Шесть дорожек вместе громче, чем нужно: с таким запасом лимитер почти не работает.
 const MASTER_DECIBELS: f32 = -3.0;
+/// Самая долгая атака у ноты, сыгранной вживую, в секундах.
+const LIVE_ATTACK: f32 = 0.005;
 /// Сколько держится нота, которую играют на пробу.
 pub const PREVIEW_GATE: f64 = 0.2;
 
@@ -75,6 +77,8 @@ pub struct Sounds {
     blowing: [bool; Storm::COUNT],
     /// Отправленные заранее ноты больше не нужны.
     is_hushed: bool,
+    /// В очереди есть нота, сыгранная вживую: конца кадра она не ждёт.
+    is_urgent: bool,
 }
 
 impl Default for Sounds {
@@ -88,6 +92,7 @@ impl Default for Sounds {
             next_spare: 0,
             blowing: [false; Storm::COUNT],
             is_hushed: false,
+            is_urgent: false,
         }
     }
 }
@@ -152,6 +157,29 @@ impl Sounds {
         }
     }
 
+    /// Отправить очередь, не дожидаясь конца кадра.
+    pub fn hurry(&mut self) {
+        self.is_urgent = true;
+    }
+
+    /// Нота, только что начатая на дорожке, вступает сразу. Мягкая атака хороша в записи,
+    /// а под пальцами она слышна как опоздание. Звать сразу после самой ноты.
+    pub fn sharpen(&mut self, track: u8, kit: &TrackKit, when: When) {
+        let param = ParamId::AmpAttack;
+        let info = param.info(kit.machine);
+        if info.to_units(kit.params[param.index()]) > LIVE_ATTACK {
+            let value = info.to_position(LIVE_ATTACK);
+            self.events.push((
+                when,
+                Event::Lock {
+                    track,
+                    param,
+                    value,
+                },
+            ));
+        }
+    }
+
     /// Нажимает клавишу на дорожке, где стоит звук не из банка.
     pub fn press(&mut self, track: u8, key: u8, velocity: f32, when: When) {
         let event = Event::NoteOn {
@@ -165,6 +193,11 @@ impl Sounds {
     /// Педаль: пока она нажата, отпущенные клавиши звучат.
     pub fn pedal(&mut self, track: u8, down: bool, when: When) {
         self.events.push((when, Event::Pedal { track, down }));
+    }
+
+    /// Дорожка на миг приседает, чтобы пропустить удар бочки.
+    pub fn duck(&mut self, track: u8, depth: f32, when: When) {
+        self.events.push((when, Event::Duck { track, depth }));
     }
 
     pub fn note_off(&mut self, track: u8, key: u8, when: When) {
@@ -228,6 +261,12 @@ impl Sounds {
         self.events.push((when, event));
     }
 
+    /// Клюв дятла: сухой стук на запасной дорожке, где шаги его не перебьют.
+    pub fn peck(&mut self, strength: f32, when: When) {
+        let track = self.take_spare(&Foley::Wood.kit());
+        self.press(track, Foley::Wood.key(4, 0), strength, when);
+    }
+
     /// Погода с силой от 0 до 1. Звать каждый кадр: нота тянется, пока сила не упадёт до нуля.
     pub fn blow(&mut self, storm: Storm, strength: f32) {
         let track = STORMS[storm.index()];
@@ -281,11 +320,21 @@ impl Sounds {
         SPARE[place]
     }
 
+    /// Настройки, которые есть у движка.
+    #[cfg(test)]
+    pub fn kit(&self) -> &Kit {
+        &self.kit
+    }
+
     /// Всё, что ждёт отправки движку.
     #[cfg(test)]
     pub fn events(&self) -> &[(When, Event)] {
         &self.events
     }
+}
+
+pub(super) fn is_urgent(sounds: Res<Sounds>) -> bool {
+    sounds.is_urgent
 }
 
 pub(super) fn send(
@@ -320,10 +369,11 @@ pub(super) fn send(
         };
     }
     let is_hushed = std::mem::take(&mut sounds.is_hushed);
+    let is_urgent = std::mem::take(&mut sounds.is_urgent);
     if synth.is_ready() {
         let events = sounds.events.drain(..);
         let events = events.map(|(when, event)| (moment(when), event)).collect();
-        synth.send(is_hushed, events);
+        synth.send(is_hushed, is_urgent, events);
     } else {
         // Узла ещё нет: ноты пропадают, а настройки надо будет отправить заново.
         sounds.events.clear();

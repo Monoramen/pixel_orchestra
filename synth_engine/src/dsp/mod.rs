@@ -1,6 +1,7 @@
 //! Кирпичики обработки звука.
 
 pub mod adsr;
+pub mod comb;
 pub mod crush;
 pub mod drive;
 pub mod env;
@@ -13,6 +14,8 @@ pub mod oversample;
 pub mod pulse;
 pub mod resonator;
 pub mod smooth;
+pub mod tables;
+pub mod vowel;
 
 /// Ниже этого уровня (−100 дБ) звук считается затихшим.
 pub const SILENCE: f32 = 1e-5;

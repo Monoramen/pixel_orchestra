@@ -11,6 +11,8 @@ const PRODUCT_PER_BAR: f64 = 128.0;
 const BEATS_PER_BAR: f64 = 4.0;
 /// Столько случайных значений за один период.
 const RANDOM_STEPS: f64 = 16.0;
+/// Столько случайных точек за период у блуждающей волны.
+const WANDER_POINTS: f64 = 4.0;
 /// Крутизна экспоненты: к концу периода остаётся `e^-5`, меньше процента.
 const EXP_STEEPNESS: f64 = 5.0;
 /// Самое долгое нарастание, в тактах.
@@ -29,10 +31,15 @@ pub enum LfoWave {
     Ramp,
     /// 16 случайных ступенек за период.
     Random,
+    /// Плавно блуждает и никогда не повторяется.
+    Wander,
+    /// Восемь ровных ступеней вверх.
+    Stairs,
 }
 
 impl LfoWave {
-    pub const ALL: [Self; 7] = [
+    /// Новые волны дописывать в конец: номера лежат в сохранённых песнях.
+    pub const ALL: [Self; 9] = [
         Self::Triangle,
         Self::Sine,
         Self::Square,
@@ -40,6 +47,8 @@ impl LfoWave {
         Self::Exponential,
         Self::Ramp,
         Self::Random,
+        Self::Wander,
+        Self::Stairs,
     ];
 
     /// `phase` от 0 до 1. Экспонента и подъём идут от 0 до 1, остальные волны от −1 до 1.
@@ -60,7 +69,8 @@ impl LfoWave {
                 ((-EXP_STEEPNESS * phase).exp() - end) / (1.0 - end)
             }
             Self::Ramp => phase,
-            Self::Random => 0.0,
+            Self::Random | Self::Wander => 0.0,
+            Self::Stairs => (phase * 8.0).floor() / 3.5 - 1.0,
         }
     }
 }
@@ -94,8 +104,9 @@ pub enum Destination {
 }
 
 impl Destination {
-    /// Два последних места имеют смысл только для второго LFO: он управляет первым.
-    pub const ALL: [Self; 18] = [
+    /// Ручки LFO имеют смысл только для старшего: третий управляет вторым и первым, второй — первым.
+    /// Новые места дописывать в конец: номера лежат в сохранённых песнях.
+    pub const ALL: [Self; 24] = [
         Self::None,
         Self::Pitch,
         Self::Param(ParamId::Knob1),
@@ -114,6 +125,12 @@ impl Destination {
         Self::Param(ParamId::FilterDepth),
         Self::Param(ParamId::Lfo1Speed),
         Self::Param(ParamId::Lfo1Depth),
+        Self::Param(ParamId::Lfo2Speed),
+        Self::Param(ParamId::Lfo2Depth),
+        Self::Param(ParamId::Drift),
+        Self::Param(ParamId::AmpDecay),
+        Self::Param(ParamId::AmpRelease),
+        Self::Param(ParamId::FilterDecay),
     ];
 }
 
@@ -212,10 +229,22 @@ impl Lfo {
         if settings.wave == LfoWave::Random {
             return self.random(cycles * RANDOM_STEPS, f64::from(settings.start));
         }
+        if settings.wave == LfoWave::Wander {
+            return self.wander((cycles + f64::from(settings.start)) * WANDER_POINTS);
+        }
         let position = cycles + f64::from(settings.start);
         // У крошечного отрицательного числа `rem_euclid` округляется до единицы.
         let phase = position.rem_euclid(1.0);
         settings.wave.at(if phase < 1.0 { phase } else { 0.0 })
+    }
+
+    /// Случайные точки, между которыми волна идёт без изломов.
+    fn wander(&self, position: f64) -> f64 {
+        let step = position.floor();
+        let at = |step: f64| f64::from(hash(!self.seed, step as i64 as u32));
+        let part = position - step;
+        let part = part * part * (3.0 - 2.0 * part);
+        at(step) + (at(step + 1.0) - at(step)) * part
     }
 
     /// `slew` — какую долю ступеньки занимает переход от прошлого значения.
@@ -318,6 +347,7 @@ mod tests {
             (LfoWave::Saw, [1.0, 0.5, 0.0, -0.5]),
             (LfoWave::Exponential, [1.0, 0.2817, 0.0759, 0.0169]),
             (LfoWave::Ramp, [0.0, 0.25, 0.5, 0.75]),
+            (LfoWave::Stairs, [-1.0, -0.4286, 0.1429, 0.7143]),
         ];
         for (wave, expected) in cases {
             for (quarter, expected) in expected.into_iter().enumerate() {
@@ -325,6 +355,28 @@ mod tests {
                 assert!((value - expected).abs() < 1e-3, "{wave:?}: {value}");
             }
         }
+    }
+
+    #[test]
+    fn wander_is_smooth_and_does_not_repeat() {
+        let settings = settings(LfoWave::Wander, LfoMode::Free);
+        let mut lfo = Lfo::new(3);
+        let values: Vec<_> = (0..(8.0 / TICK) as usize)
+            .map(|_| lfo.advance(&settings, 120.0, TICK))
+            .collect();
+        assert!(values.iter().all(|value| value.abs() <= 1.0));
+        assert!(
+            values
+                .windows(2)
+                .all(|pair| (pair[1] - pair[0]).abs() < 0.01)
+        );
+        // Период — две секунды.
+        let second = values.len() / 4;
+        assert!((values[second / 2] - values[second + second / 2]).abs() > 1e-3);
+        let (min, max) = values
+            .iter()
+            .fold((1.0_f32, -1.0_f32), |(a, b), x| (a.min(*x), b.max(*x)));
+        assert!(max - min > 0.8, "{min} {max}");
     }
 
     #[test]

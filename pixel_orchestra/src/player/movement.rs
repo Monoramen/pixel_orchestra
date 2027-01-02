@@ -122,6 +122,15 @@ pub fn move_with_collisions(map: &WorldMap, level: Level, mut position: Vec2, de
         return position;
     }
     let step = delta / steps;
+    // Машина подъехала вплотную или калитка закрылась прямо на герое: пусть выйдет, а не застрянет.
+    let is_ground = level == Level::Ground;
+    let has_car = is_ground && !map.is_car_at(feet(position));
+    let has_gate = is_ground && !map.is_gate_at(feet(position));
+    let is_open = |place| {
+        can_stand(map, level, place)
+            && !(has_car && map.is_car_at(feet(place)))
+            && !(has_gate && map.is_gate_at(feet(place)))
+    };
     for _ in 0..steps as u32 {
         for axis_step in [Vec2::new(step.x, 0.0), Vec2::new(0.0, step.y)] {
             let aside = Vec2::new(axis_step.y, axis_step.x)
@@ -133,7 +142,7 @@ pub fn move_with_collisions(map: &WorldMap, level: Level, mut position: Vec2, de
                 .map(|far| axis_step + aside * far)
                 .filter(|shift| shift.dot(step) > 0.0)
                 .map(|shift| position + shift)
-                .find(|place| can_stand(map, level, *place));
+                .find(|place| is_open(*place));
             position = free.unwrap_or(position);
         }
     }
@@ -141,11 +150,14 @@ pub fn move_with_collisions(map: &WorldMap, level: Level, mut position: Vec2, de
 }
 
 fn can_stand(map: &WorldMap, level: Level, position: Vec2) -> bool {
-    let feet = Rect {
+    !map.is_blocked_at(level, feet(position))
+}
+
+fn feet(position: Vec2) -> Rect {
+    Rect {
         min: position + FEET.min,
         max: position + FEET.max,
-    };
-    !map.is_blocked_at(level, feet)
+    }
 }
 
 #[cfg(test)]

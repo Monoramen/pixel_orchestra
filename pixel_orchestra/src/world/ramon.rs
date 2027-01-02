@@ -7,24 +7,34 @@
 //! Масштаб 10,5 точки на метр: герой ростом 32 точки, в дверь и в ворота он проходит.
 mod bridge;
 mod buildings;
+mod corner;
 pub(super) mod dress;
 mod facade;
 mod footing;
-pub(super) mod haunts;
+pub(crate) mod garage;
+pub(crate) mod gates;
+pub(crate) mod haunts;
+mod line;
 pub mod litter;
 mod park;
 mod plan;
 pub mod puddles;
 mod relief;
+mod square;
 mod stairs;
 mod steps;
+mod street;
 pub mod survey;
+mod town;
+pub mod visit;
+mod walks;
+mod yards;
 
 use std::{collections::HashMap, sync::LazyLock};
 
 use super::{
     CHUNK_SIZE, Cell, Chunk, Ground, Object, TILE_SIZE, depth,
-    iso::{STRIP, Up, shaded, to_screen},
+    iso::{Drawn, STRIP, Up, shaded, to_screen},
     noise::{chance, hash},
     tile_at,
     view::{FADED, fade},
@@ -42,32 +52,12 @@ use buildings::{
 };
 use footing::Footing;
 use plan::{Cover, Near, PLAN, Roof, from_middle};
-pub(crate) use relief::along_ground;
-#[cfg(test)]
-pub(super) use relief::on_screen;
+pub(crate) use relief::on_screen;
 use relief::{Kind, LOWER, Surface, UPPER};
+pub(crate) use relief::{along_ground, height_at};
 
 /// Перед воротами, на оси усадьбы.
 pub const START: IVec2 = IVec2::new(12, -3);
-
-/// Тот же дворец, что на карте, только со стороны реки в сумерках.
-pub(crate) fn menu_palace() -> PixelSheet {
-    let mut drawn = Palace.model(Palace.size()).draw_at_tilt(0.18);
-    for (pixel, symbol) in drawn.sheet.rgba.chunks_exact_mut(4).zip(drawn.colors) {
-        if pixel[3] == 0 {
-            continue;
-        }
-        if symbol == 'J' {
-            pixel.copy_from_slice(&[255, 202, 106, 255]);
-        } else {
-            let [r, g, b] = [pixel[0], pixel[1], pixel[2]];
-            pixel[0] = (f32::from(r) * 0.76 + 9.0) as u8;
-            pixel[1] = (f32::from(g) * 0.68 + 10.0) as u8;
-            pixel[2] = (f32::from(b) * 0.78 + 38.0) as u8;
-        }
-    }
-    drawn.sheet
-}
 
 /// Ось усадьбы в точках плана: на ней ворота, цветник и вход во дворец.
 const AXIS: i32 = 136;
@@ -144,16 +134,20 @@ enum Depth {
     Flat(f32),
     /// По линии вдоль моста: столько точек от его южного края.
     Bridge(f32),
+    /// Открытая калитка: у столбов и створок своя. Число — место закрытой в `SITES`.
+    Gate(usize),
 }
 
 static SITES: LazyLock<Vec<Site>> = LazyLock::new(sites);
 /// Самая длинная тень и запас на край плана.
-const SITE_REACH: f32 = 72.0;
+const SITE_REACH: f32 = 84.0;
 static SITES_NEAR: LazyLock<Near<Site>> = LazyLock::new(|| {
     let mut near = Near::default();
     for site in SITES.iter() {
-        let (low, size) = (site.at.as_vec2(), site.size.as_vec2());
-        near.insert(low - SITE_REACH, low + size + SITE_REACH, *site);
+        let corners = site.footing().corners();
+        let low = corners.into_iter().fold(Vec2::MAX, Vec2::min);
+        let high = corners.into_iter().fold(Vec2::MIN, Vec2::max);
+        near.insert(low - SITE_REACH, high + SITE_REACH, *site);
     }
     near
 });
@@ -183,8 +177,18 @@ static PICTURES: LazyLock<Vec<Picture>> = LazyLock::new(|| {
         leaves: None,
         depth: Depth::Flat(piece.floor),
     });
-    let sites = SITES.iter().copied().map(Site::picture);
-    sites.chain(pieces).chain(bridge).collect()
+    // Домов в кварталах сотни: на одном ядре они рисовались бы несколько секунд.
+    let sites = survey::in_parts(SITES.len() as i32, |index| SITES[index as usize].picture());
+    // Картинки открытых калиток идут в том же порядке, что и сами калитки.
+    let opened = SITES.iter().enumerate().filter_map(|(index, site)| {
+        Some(Picture {
+            depth: Depth::Gate(index),
+            ..site.opened()?.picture()
+        })
+    });
+    let opened: Vec<_> = opened.collect();
+    let all = sites.into_iter().chain(opened).chain(pieces);
+    all.chain(bridge).collect()
 });
 
 /// Здания с местом и размером основания. Где они стоят, сказано здесь, а какие они —
@@ -302,6 +306,9 @@ fn sites() -> Vec<Site> {
         turn: thing.turn,
         ..site((thing.building, thing.at, thing.size))
     }));
+    for bed in BEDS {
+        bed_fence(&mut sites, bed);
+    }
     for line in &PLAN.fences {
         // Ограда парка замкнута, остальные — короткие линии у ворот с часами.
         let is_park = line.len() > 2 && line.first() == line.last();
@@ -311,7 +318,49 @@ fn sites() -> Vec<Site> {
             }
         }
     }
+    let town = town::sites(&sites);
+    sites.extend(town);
+    let parked = town::things(&sites);
+    sites.extend(parked);
     sites
+}
+
+/// Низкая оградка вокруг партера: ромб чуть больше цветника, посередине каждой стороны проход.
+fn bed_fence(sites: &mut Vec<Site>, bed: Vec2) {
+    /// От середины партера до оградки вдоль стороны, половина прохода и толщина.
+    const HALF: f32 = 134.0;
+    const PASS: f32 = 30.0;
+    const THICK: i32 = 5;
+    let mut put = |middle: Vec2, long: i32, turn: i32| {
+        let size = IVec2::new(THICK, long);
+        sites.push(Site {
+            building: LowFence,
+            at: (middle - size.as_vec2() / 2.0).round().as_ivec2(),
+            size,
+            turn,
+            level: relief::height(middle).round() as i32,
+        });
+    };
+    for [way, other] in [BED_WAYS, [BED_WAYS[1], BED_WAYS[0]]] {
+        let turn = park::small_turn(Vec2::Y, way);
+        for side in [-1.0, 1.0] {
+            let line = bed + other * HALF * side;
+            for end in [-1.0, 1.0] {
+                let (gate, corner) = (line + way * PASS * end, line + way * HALF * end);
+                put(gate, THICK, 0);
+                // Панель заходит под столбики.
+                put(gate.midpoint(corner), (HALF - PASS) as i32 - 2, turn);
+            }
+        }
+        // Два угла из четырёх: остальные поставит другая пара сторон.
+        for end in [-1.0, 1.0] {
+            put(
+                bed + (way + other * (way.x.signum())) * HALF * end,
+                THICK,
+                0,
+            );
+        }
+    }
 }
 
 /// Кусок ограды. У ворот своего столба на конце нет: она упирается в столб ворот.
@@ -459,6 +508,20 @@ fn fence(sites: &mut Vec<Site>, is_park: bool, stretch: Stretch) {
     }
 }
 
+/// Постройка в своих цветах и её листва.
+type Painted = (Drawn, Option<dress::Leaves>);
+
+fn draw(building: Building, size: IVec2, turn: i32, seed: u32) -> Painted {
+    let mut drawn = building.drawn(size, turn, seed);
+    // Листву ищут по цветам палитры, поэтому раньше, чем красят.
+    let mut leaves = dress::Leaves::new(building, &drawn);
+    building.paint(size, turn, &mut drawn);
+    if let Some(leaves) = &mut leaves {
+        leaves.follow_look(&drawn);
+    }
+    (drawn, leaves)
+}
+
 impl Site {
     fn footing(self) -> Footing {
         Footing::new(self.at, self.size, self.turn)
@@ -470,16 +533,24 @@ impl Site {
     }
 
     fn picture(self) -> Picture {
-        let model = self.building.model(self.size);
-        let model = match self.turn {
-            0 => model,
-            turn => model.turned(self.size.as_vec2() / 2.0, turn),
-        };
-        let drawn = model.draw_deep();
+        // Деревьев в садах сотни, а рисунок у каждой породы один.
+        static ORCHARD: LazyLock<Vec<(Building, Painted)>> = LazyLock::new(|| {
+            let fruits = town::FRUITS.map(Orchard);
+            let draw = |building: Building| (building, draw(building, building.size(), 0, 1));
+            fruits.into_iter().map(draw).collect()
+        });
+        let seed = hash(0, 151, self.at);
+        let ready = ORCHARD
+            .iter()
+            .find(|(building, _)| *building == self.building);
+        let (drawn, leaves) = ready.map_or_else(
+            || draw(self.building, self.size, self.turn, seed),
+            |(_, drawn)| drawn.clone(),
+        );
         Picture {
             corner: self.corner().as_ivec2() + drawn.low,
             site: self,
-            leaves: dress::Leaves::new(self.building, &drawn),
+            leaves,
             sheet: drawn.sheet,
             ups: drawn.ups,
             depth: Depth::Site,
@@ -488,6 +559,9 @@ impl Site {
 
     /// Стоит ли постройка ближе `gap` точек от точки плана.
     fn is_near(self, plan: Vec2, gap: f32) -> bool {
+        if self.building == TwinTowers {
+            return town::towers_are_near(self.at, plan, gap);
+        }
         if self.turn != 0 {
             return self.footing().is_near(plan, gap);
         }
@@ -502,8 +576,26 @@ impl Site {
     fn stops(self, plan: Vec2, gap: f32) -> bool {
         match self.building {
             GateArch => false,
-            _ => self.is_near(plan, gap),
+            _ => {
+                self.is_near(plan, gap)
+                    && !(self.gateway().is_some() && self.is_in_gateway(plan, gap))
+            }
         }
+    }
+
+    /// Проходят ли здесь насквозь: в калитку. Расти и стоять тут нельзя ничему.
+    fn is_passable(self) -> bool {
+        self.gateway().is_some()
+    }
+
+    /// Между столбами калитки. Закрыта ли она, решает `gates`.
+    fn is_in_gateway(self, plan: Vec2, gap: f32) -> bool {
+        let from = self.footing().inside(plan);
+        let (along, long) = match self.size.x > self.size.y {
+            true => (from.x, self.size.x),
+            false => (from.y, self.size.y),
+        };
+        (gates::POST + gap..long as f32 - gates::POST - gap).contains(&along)
     }
 
     /// Высота на экране, по которой столбец `x` мира встаёт в глубину. Внутрь здания не войти,
@@ -547,6 +639,7 @@ impl Picture {
             Depth::Site => self.site.floor(x),
             Depth::Flat(floor) => floor,
             Depth::Bridge(north) => bridge::Layer::floor(north, x),
+            Depth::Gate(site) => gates::floor(&SITES[site], x),
         }
     }
 
@@ -564,21 +657,73 @@ impl Picture {
 
     /// Закрывает ли здание большую часть героя.
     fn hides(&self, hero: Rect) -> bool {
-        let seen = hero.intersect(self.rect());
-        if seen.is_empty() || hero.min.y <= self.floor_at(hero.center().x) {
-            return false;
-        }
-        let dots = seen.min.as_ivec2() - self.corner;
-        let size = seen.size().as_ivec2();
-        let solid = (0..size.x * size.y)
-            .map(|index| dots + IVec2::new(index % size.x, index / size.x))
-            .filter(|dot| {
-                let row = self.sheet.height - 1 - dot.y as usize;
-                self.sheet.rgba[(row * self.sheet.width + dot.x as usize) * 4 + 3] > 0
-            })
-            .count();
-        solid as f32 > hero.size().element_product() * 0.4
+        hides(&self.sheet, self.rect(), hero, |x| self.floor_at(x))
     }
+}
+
+/// Закрывает ли картинка, которая стоит в `whole`, большую часть героя. `floor` — высота,
+/// по которой её столбец встаёт в глубину.
+fn hides(sheet: &PixelSheet, whole: Rect, hero: Rect, floor: impl Fn(f32) -> f32) -> bool {
+    let seen = hero.intersect(whole);
+    if seen.is_empty() || hero.min.y <= floor(hero.center().x) {
+        return false;
+    }
+    let dots = (seen.min - whole.min).as_ivec2();
+    let size = seen.size().as_ivec2();
+    let solid = (0..size.x * size.y)
+        .map(|index| dots + IVec2::new(index % size.x, index / size.x))
+        .filter(|dot| {
+            let row = sheet.height - 1 - dot.y as usize;
+            sheet.rgba[(row * sheet.width + dot.x as usize) * 4 + 3] > 0
+        })
+        .count();
+    solid as f32 > hero.size().element_product() * 0.4
+}
+
+/// Точка плана на земле под точкой мира.
+pub(crate) fn plan_at(world: Vec2) -> Vec2 {
+    relief::seen(world).plan
+}
+
+/// Середина ближайшей к точке плана скамьи.
+pub(crate) fn bench_near(plan: Vec2) -> Vec2 {
+    let benches = SITES
+        .iter()
+        .filter(|site| matches!(site.building, Bench(_)));
+    let middles = benches.map(|site| site.footing().middle);
+    let near = middles.min_by(|a, b| a.distance(plan).total_cmp(&b.distance(plan)));
+    near.expect("в парке есть скамьи")
+}
+
+/// Кусок фасада дворца. `part` — место на его картинке от левого верхнего угла, ось Y вниз,
+/// `paint` — новый цвет точки или `None`, если её не видно. Возвращает кусок, его середину
+/// в мире и глубину чуть ближе стены.
+pub(crate) fn palace_part(
+    part: URect,
+    paint: impl Fn(IVec2, [u8; 4]) -> Option<[u8; 4]>,
+) -> (PixelSheet, Vec3) {
+    let mut pictures = PICTURES.iter();
+    let palace = pictures.find(|picture| picture.site.building == Palace);
+    let palace = palace.expect("дворец стоит на карте");
+    let size = part.size();
+    let rgba = (0..size.x * size.y).flat_map(|index| {
+        let local = UVec2::new(index % size.x, index / size.x);
+        let at = (part.min + local).as_usizevec2();
+        let start = (at.y * palace.sheet.width + at.x) * 4;
+        let old = &palace.sheet.rgba[start..start + 4];
+        paint(local.as_ivec2(), [old[0], old[1], old[2], old[3]]).unwrap_or([0; 4])
+    });
+    let sheet = PixelSheet {
+        width: size.x as usize,
+        height: size.y as usize,
+        rgba: rgba.collect(),
+    };
+    let whole = palace.rect();
+    let corner = Vec2::new(whole.min.x, whole.max.y);
+    let middle = corner + (part.min.as_vec2() + size.as_vec2() / 2.0) * Vec2::new(1.0, -1.0);
+    // Кусок задевает соседние столбцы картинки: он должен быть ближе каждого из них.
+    let ends = [part.min.x, part.max.x].map(|x| palace.floor_at(whole.min.x + x as f32));
+    (sheet, middle.extend(depth(ends[0].min(ends[1]) - 12.0)))
 }
 
 /// Круглая клумба парка на плане.
@@ -651,10 +796,10 @@ fn is_shaded(plan: Vec2, seen: relief::Seen) -> bool {
             if (site.level as f32 - seen.height).abs() > 60.0 {
                 return false;
             }
-            if site.turn != 0 {
+            if site.turn != 0 || site.is_passable() {
                 let long = site.building.shadow() as i32;
                 let mut steps = (0..=long).step_by(2).map(|step| step as f32);
-                return steps.any(|step| site.is_near(plan - Vec2::new(step, step * 0.3), 0.0));
+                return steps.any(|step| site.stops(plan - Vec2::new(step, step * 0.3), 0.0));
             }
             let from = plan - site.at.as_vec2();
             let size = site.size.as_vec2();
@@ -682,6 +827,9 @@ fn paving(cover: Cover, plan: Vec2) -> [u8; 4] {
             .any(|near| !is_paved(near))
     };
     let look = hash(0, 76, dot.div_euclid(IVec2::splat(2))) % 24;
+    if cover == Cover::Plaza {
+        return plaza_tile(dot);
+    }
     stone(match cover {
         Cover::Road => match look {
             _ if is_edge() => 'm',
@@ -710,6 +858,23 @@ fn paving(cover: Cover, plan: Vec2) -> [u8; 4] {
             _ => 'm',
         },
     })
+}
+
+/// Мелкая песочная плитка площади. Поясами потемнее она делится на большие квадраты.
+fn plaza_tile(dot: IVec2) -> [u8; 4] {
+    const TILE: i32 = 12;
+    const SQUARE: i32 = 8;
+    let tile = dot.div_euclid(IVec2::splat(TILE));
+    let is_seam = dot.rem_euclid(IVec2::splat(TILE)).min_element() == 0;
+    let is_belt = tile.rem_euclid(IVec2::splat(SQUARE)).min_element() == 0;
+    let color = match hash(0, 191, tile) % 6 {
+        _ if is_seam => 'D',
+        _ if is_belt => 'E',
+        0 => 'E',
+        1 => 'I',
+        _ => 'F',
+    };
+    mix(stone(color), stone('a'), 0.25)
 }
 
 /// Плиты террас — из того же светлого камня, что грот и лестницы.
@@ -754,8 +919,16 @@ fn ground_color(pixel: IVec2) -> [u8; 4] {
     let light = slope_light(climb, pixel);
     let sun = stone('4');
     let cover = PLAN.cover(plan);
-    if is_paved(cover) {
-        let color = paving(cover, plan);
+    let street = match cover {
+        Cover::Sidewalk | Cover::Footpath => {
+            street::color(plan).or_else(|| street::walk_color(plan))
+        }
+        _ => street::color(plan),
+    };
+    // Край грунтовой дороги неровный: там видна трава.
+    let is_grass = street.is_some_and(|color| color[3] == 0);
+    if is_paved(cover) && !is_grass {
+        let color = street.unwrap_or_else(|| paving(cover, plan));
         let color = match light {
             ..0 => mix(color, night, 0.09 * -light as f32),
             _ => mix(color, stone('w'), 0.09 * light as f32),
@@ -844,7 +1017,19 @@ fn is_busy(plan: Vec2) -> bool {
         (half, -half),
         (-half, half),
     ];
+    let in_gateway = || {
+        let mut sites = SITES_NEAR.at(plan).iter();
+        sites.any(|site| {
+            // Открытым створкам тоже нужно место.
+            let gap = match site.gateway() {
+                Some(_) => TILE_SIZE * 2.5,
+                None => TILE_SIZE,
+            };
+            site.is_passable() && site.is_near(plan, gap)
+        })
+    };
     occupied(plan)
+        || in_gateway()
         || near
             .into_iter()
             .any(|(x, y)| is_paved(cover_at(plan + Vec2::new(x, y))))
@@ -858,6 +1043,11 @@ fn cell(tile: IVec2) -> Cell {
         object: Some(object),
     };
     if let Some((object, _)) = PLANTED.get(&tile) {
+        // Сквозь куст проходят, но не в стену, к которой он прижался, и не за край карты.
+        let is_end = occupied(plan) || relief::is_edge(middle) || from_middle(plan) > 1.0;
+        if *object == Object::Bush && is_end {
+            return solid(Object::Wall);
+        }
         return solid(*object);
     }
     if let Some(dots) = steps::dots(tile) {
@@ -924,6 +1114,10 @@ fn planted() -> HashMap<IVec2, (Object, Plant)> {
         }
     }
     for (cell, middle, thick) in PLAN.groves() {
+        // До леса вокруг ещё далеко: этих клеток на карте большинство.
+        if from_middle(middle) > 1.4 {
+            continue;
+        }
         let part = |salt| (hash(0, salt, cell) % 1000) as f32 / 1000.0;
         let plan = middle + (Vec2::new(part(84), part(85)) - 0.5) * 36.0;
         let from = from_middle(plan);
@@ -931,7 +1125,7 @@ fn planted() -> HashMap<IVec2, (Object, Plant)> {
         // Лес за краем растёт и поперёк дорог, иначе казалось бы, что по ним можно уйти.
         let is_yard = plan.cmpge(CENTER_YARD.0).all() && plan.cmplt(CENTER_YARD.1).all();
         let is_taken = from <= 1.0 && is_busy(plan) || occupied(plan) || is_yard;
-        let is_lawn = PLAN.cover(plan) == Cover::Lawn;
+        let is_lawn = matches!(PLAN.cover(plan), Cover::Lawn | Cover::Lot);
         if from > 1.3 || is_taken || is_lawn || part(86) * 9.0 >= f32::from(thick) {
             continue;
         }
@@ -954,6 +1148,9 @@ fn planted() -> HashMap<IVec2, (Object, Plant)> {
         if hides_stairs(plan)
             || hides_mill(plan)
             || hides_tower(plan)
+            || town::is_hidden_by(plan)
+            || town::hides_street(plan)
+            || PLAN.is_by_walk(plan, 18.0)
             || bridge::is_hidden_by(plan)
             || park::hides_things(plan)
         {
@@ -1093,6 +1290,7 @@ pub(super) fn chunk(coord: IVec2) -> Chunk {
     let mut chunk = Chunk::from_fn(|local| cell(coord * CHUNK_SIZE + local));
     chunk.dots = steps::in_chunk(coord);
     chunk.decks = bridge::in_chunk(coord);
+    chunk.gates = gates::in_chunk(coord);
     chunk
 }
 
@@ -1118,6 +1316,42 @@ fn cut(sheet: &PixelSheet, whole: Rect, part: Rect) -> PixelSheet {
 /// Кусок постройки. Внутри — её номер: прозрачными все куски становятся вместе.
 #[derive(Component)]
 pub struct Part(usize);
+
+/// Картинка калитки: которой и открытой ли.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct GateLook {
+    number: usize,
+    is_open: bool,
+}
+
+/// Калитка ли на картинке с этим номером.
+fn gate_look(picture: usize) -> Option<GateLook> {
+    let is_open = picture >= SITES.len();
+    let number = match is_open {
+        true => Some(picture - SITES.len()).filter(|number| *number < gates::closed().count()),
+        false => gates::number(picture),
+    };
+    number.map(|number| GateLook { number, is_open })
+}
+
+/// Видна ли картинка сейчас: у калитки их две, открытая и закрытая.
+#[cfg(test)]
+pub(super) fn is_shown(picture: usize, map: &super::WorldMap) -> bool {
+    gate_look(picture).is_none_or(|look| look.is_open == map.is_gate_open(look.number))
+}
+
+/// Показывает калитки такими, какие они сейчас.
+pub(super) fn show_gates(
+    map: Res<super::WorldMap>,
+    mut looks: Query<(&GateLook, &mut Visibility)>,
+) {
+    for (look, mut visibility) in &mut looks {
+        visibility.set_if_neq(match look.is_open == map.is_gate_open(look.number) {
+            true => Visibility::Inherited,
+            false => Visibility::Hidden,
+        });
+    }
+}
 
 /// Место чанка в мире.
 pub(super) fn area_of(coord: IVec2) -> Rect {
@@ -1170,13 +1404,14 @@ pub(super) fn spawn_buildings(
     for (index, image) in pieces {
         let picture = &PICTURES[*index];
         let shown = picture.rect().intersect(area);
+        let look = gate_look(*index);
         for (strip, floor) in picture.strips() {
             let part = strip.intersect(area);
             if part.is_empty() {
                 continue;
             }
             let left = part.min.x - shown.min.x;
-            commands.spawn((
+            let mut piece = commands.spawn((
                 ChildOf(root),
                 Part(*index),
                 Sprite {
@@ -1185,6 +1420,14 @@ pub(super) fn spawn_buildings(
                 },
                 Transform::from_translation(part.center().extend(depth(floor))),
             ));
+            if let Some(look) = look {
+                // Открытой калитка бывает реже, её покажет `show_gates`.
+                let visibility = match look.is_open {
+                    true => Visibility::Hidden,
+                    false => Visibility::Inherited,
+                };
+                piece.insert((look, visibility));
+            }
         }
     }
 }
@@ -1227,15 +1470,15 @@ mod tests {
     /// Вся область и лес вокруг неё.
     fn all_chunks() -> impl Iterator<Item = IVec2> {
         let side = CHUNK_SIZE as f32 * TILE_SIZE;
-        (-24..=24)
-            .flat_map(|x| (-16..=16).map(move |y| IVec2::new(x, y)))
+        (-88..=24)
+            .flat_map(|x| (-20..=32).map(move |y| IVec2::new(x, y)))
             .filter(move |coord| {
                 let middle = (coord.as_vec2() + 0.5) * side;
                 from_middle(relief::seen(middle).plan) < 1.45
             })
     }
 
-    static ESTATE: LazyLock<(WorldMap, HashSet<IVec2>)> = LazyLock::new(|| {
+    pub(super) static ESTATE: LazyLock<(WorldMap, HashSet<IVec2>)> = LazyLock::new(|| {
         let mut map = WorldMap::new(START);
         for coord in all_chunks() {
             map.insert(coord, chunk(coord));
@@ -1271,6 +1514,10 @@ mod tests {
             ("водонапорная башня", -1400.0, -1180.0),
             ("площадь", -1000.0, 700.0),
             ("Школьная улица", 1200.0, -300.0),
+            ("улица Мосина", -2600.0, -2300.0),
+            ("улица 50 лет ВЛКСМ", -8000.0, -4800.0),
+            ("перекрёсток с улицей Ленина", -12720.0, -5960.0),
+            ("улица Ленина, 9", -12620.0, -6690.0),
         ] {
             let tile = tile_at(relief::on_screen(Vec2::new(x, y)));
             let is_near = (-1..=1)
@@ -1384,6 +1631,10 @@ mod tests {
             let plan = plan_of(*tile);
             assert!(from_middle(plan) <= 1.0, "{tile}");
             assert!(map.cell(*tile).is_some());
+            // Там, где преграды по точкам, середина клетки бывает и в столбе.
+            if steps::dots(*tile).is_some() {
+                continue;
+            }
             let mut sites = SITES_NEAR.at(plan).iter();
             let wall = sites.find(|site| site.stops(plan, 0.0));
             assert!(wall.is_none(), "{wall:?}, {tile}");
@@ -1409,6 +1660,9 @@ mod tests {
                     | Cafe
                     | RedHouse
                     | EducationCenter
+                    | Town(..)
+                    | Flats(..)
+                    | TwinTowers
             );
             if !is_house {
                 continue;
@@ -1516,7 +1770,8 @@ mod tests {
                 Cover::Lawn => [90, 140, 80],
                 Cover::Lot => [170, 140, 110],
                 Cover::Road => [150, 150, 155],
-                Cover::Gravel | Cover::Brick => [200, 195, 185],
+                Cover::Gravel | Cover::Brick | Cover::Sidewalk | Cover::Plaza => [200, 195, 185],
+                Cover::Footpath => [185, 150, 110],
             };
             let light = 1.0 + relief::climb(plan).dot(Vec2::new(0.8, 0.8));
             let dark = if from_middle(plan) > 1.0 { 0.5 } else { 1.0 };
@@ -1681,7 +1936,7 @@ mod tests {
             spawn_buildings(&mut world.commands(), root, coord, &pieces);
         }
         world.flush();
-        let mut shown = 0.0;
+        let mut shown = 0.0_f64;
         let mut sprites = world.query::<(&Part, &Sprite, &Transform)>();
         for (Part(index), sprite, transform) in sprites.iter(&world) {
             let size = sprite.rect.expect("кусок вырезан").size();
@@ -1689,12 +1944,12 @@ mod tests {
             assert_eq!(place.min, place.min.round());
             let whole = PICTURES[*index].rect();
             assert_eq!(place.intersect(whole), place);
-            shown += size.element_product();
+            shown += f64::from(size.element_product());
         }
         let all = PICTURES
             .iter()
-            .map(|picture| picture.rect().size().element_product());
-        assert_eq!(shown, all.sum::<f32>());
+            .map(|picture| f64::from(picture.rect().size().element_product()));
+        assert_eq!(shown, all.sum::<f64>());
     }
 
     /// Каждое здание отдельно, на белом фоне: `cargo test save_building_pictures -- --ignored`.

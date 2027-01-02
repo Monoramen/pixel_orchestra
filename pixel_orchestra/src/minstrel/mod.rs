@@ -1,7 +1,7 @@
 //! Странствующий музыкант: чем он занят, когда не идёт, и как мир на него светит.
 //!
 //! Ходит, прыгает и рубит он как все герои, этим ведает `player`. Здесь — игра на лютне в такт песне,
-//! внимание к спящим источникам, радость находке и частицы вокруг. Рисует его `art::folk`.
+//! внимание к спящим источникам, радость находке и частицы вокруг. Кадры ему даёт `art::modelled`.
 
 pub(crate) mod aura;
 mod strum;
@@ -14,28 +14,27 @@ use bevy_seedling::prelude::{Audio, AudioTime};
 use crate::{
     art::{
         GameArt,
-        folk::{self, Clip, Look, Scene, Shot, Spark},
+        folk::{Clip, Shot},
         hero::Figure,
+        modelled::{self, Who},
         painted,
         pixels::PixelSheet,
         skin::Skin,
         style::Style,
     },
     controls::{Action, Bindings, Controls},
-    items::{SourceWoke, Touched, Wakes},
-    light::{Glow, LIGHT_Z, brightest},
+    items::{SourceWoke, Wakes},
+    light::{Glow, LIGHT_Z},
     player::{DrawPlayer, MovePlayer, Player},
     sequencer::{Sequencer, StepDue},
     song::{Beats, PlaySong},
     state::{GameState, in_world},
     synth::{Foley, Sounds, When, bank::Track},
-    weather::{Daylight, Sky},
-    world::{CurrentBiome, SHADOWS_Z},
+    world::SHADOWS_Z,
 };
 use aura::{Aura, Source};
 use strum::{Strum, Strummer};
 
-const REACH_FRAME: f32 = 0.07;
 const JOY_FRAME: f32 = 0.09;
 const LISTEN_FRAME: f32 = 0.28;
 /// Столько музыкант стоит без дела, прежде чем начнёт прислушиваться.
@@ -59,7 +58,6 @@ const WITH_SONG: f32 = 0.4;
 enum Act {
     #[default]
     None,
-    Reach(f32),
     Rejoice(f32),
     Listen(f32),
 }
@@ -69,7 +67,6 @@ impl Act {
     fn frame(self) -> Option<(Clip, usize)> {
         let (clip, age, long, rounds) = match self {
             Self::None => return None,
-            Self::Reach(age) => (Clip::Interact, age, REACH_FRAME, 1),
             Self::Rejoice(age) => (Clip::Celebrate, age, JOY_FRAME, JOYS),
             Self::Listen(age) => (Clip::Listen, age, LISTEN_FRAME, usize::MAX),
         };
@@ -80,7 +77,7 @@ impl Act {
     fn advance(&mut self, seconds: f32) {
         match self {
             Self::None => {}
-            Self::Reach(age) | Self::Rejoice(age) | Self::Listen(age) => *age += seconds,
+            Self::Rejoice(age) | Self::Listen(age) => *age += seconds,
         }
         if self.frame().is_none() {
             *self = Self::None;
@@ -93,7 +90,6 @@ pub struct Minstrel {
     act: Act,
     strummer: Strummer,
     aura: Aura,
-    scene: Scene,
     /// Сколько секунд стоит без дела.
     idle: f32,
     /// Номер последней показанной ноты мелодии.
@@ -104,7 +100,7 @@ impl Minstrel {
     /// Что музыкант делает в этой позе. Шаг, прыжок и топор важнее всего остального.
     fn shot(&self, figure: &Figure) -> Shot {
         let shot = Shot::of(figure);
-        if shot.clip != Clip::Idle {
+        if shot.clip != Clip::Idle || figure.deed.is_some() {
             return shot;
         }
         match self.act.frame() {
@@ -117,14 +113,14 @@ impl Minstrel {
     }
 
     pub fn picture(&self, figure: &Figure, style: Style) -> Arc<PixelSheet> {
-        let look = &Look::MINSTREL;
         let shot = self.shot(figure);
-        match &figure.axe {
-            Some(axe) if shot.clip == Clip::Chop => {
-                Arc::new(folk::chopping(look, figure, axe, self.scene, style))
-            }
-            _ => folk::picture(look, shot, self.scene, style),
-        }
+        let clip = match shot.clip {
+            Clip::Play => modelled::Clip::Play,
+            Clip::Listen => modelled::Clip::Listen,
+            Clip::Celebrate => modelled::Clip::Celebrate,
+            _ => return modelled::picture(Who::Bard, figure, style),
+        };
+        modelled::still(Who::Bard, figure, clip, shot.frame.into(), style)
     }
 }
 
@@ -148,7 +144,7 @@ impl Plugin for MinstrelPlugin {
                     (
                         (rejoice, act, listen).run_if(in_state(GameState::Explore)),
                         strike,
-                        catch_light,
+                        flash,
                     )
                         .chain()
                         .after(MovePlayer)
@@ -194,16 +190,20 @@ fn rejoice(mut woke: MessageReader<SourceWoke>, mut minstrel: ResMut<Minstrel>) 
     }
 }
 
-/// Клавиша музыки достаёт и убирает лютню, кнопка действия протягивает руку.
+/// Клавиша музыки достаёт и убирает лютню.
 fn act(
     time: Res<Time>,
     controls: Controls,
-    touched: Res<Touched>,
     player: Single<&Player>,
     mut minstrel: ResMut<Minstrel>,
 ) {
+    if player.is_reaching() {
+        // Сначала возьмёт предмет, потом обрадуется.
+        minstrel.strummer.drop_at_once();
+        return;
+    }
     minstrel.act.advance(time.delta_secs());
-    let is_busy = player.is_airborne() || player.is_swinging();
+    let is_busy = player.is_airborne() || player.is_swinging() || player.is_low();
     if is_busy || player.velocity() != Vec2::ZERO {
         minstrel.strummer.drop_at_once();
         if matches!(minstrel.act, Act::Listen(_)) {
@@ -214,12 +214,6 @@ fn act(
     if controls.just_pressed(Action::Play) {
         minstrel.strummer.toggle();
         minstrel.act = Act::None;
-    }
-    // Радость не прерывается: ребёнок часто жмёт кнопку ещё раз.
-    let can_reach = matches!(minstrel.act, Act::None | Act::Listen(_));
-    if controls.just_pressed(Action::Act) && touched.is_some() && can_reach {
-        minstrel.strummer.drop_at_once();
-        minstrel.act = Act::Reach(0.0);
     }
 }
 
@@ -233,6 +227,8 @@ fn listen(
     let is_idle = player.velocity() == Vec2::ZERO
         && !player.is_airborne()
         && !player.is_swinging()
+        && !player.is_low()
+        && !player.is_reaching()
         && minstrel.strummer.is_away();
     let is_listening = matches!(minstrel.act, Act::Listen(_));
     if !is_idle || !(is_listening || minstrel.act == Act::None) {
@@ -317,36 +313,9 @@ fn pluck(strum: &Strum, strength: f32, shift: i8, sounds: &mut Sounds) {
     }
 }
 
-/// Откуда на музыканта светит и какого цвета этот свет.
-fn catch_light(
-    sky: Res<Sky>,
-    biome: Res<CurrentBiome>,
-    player: Single<(&Player, &mut Glow)>,
-    lamps: Query<(&Glow, &Transform), Without<Player>>,
-    mut minstrel: ResMut<Minstrel>,
-) {
-    let (player, mut glow) = player.into_inner();
-    let place = player.pixel_position();
-    let daylight = match sky.shade().softly(player.ground().as_ivec2()) {
-        light if light < 0.25 => Daylight::Ray,
-        light if light < 0.6 => Daylight::Sun,
-        light if light < 0.85 => Daylight::Edge,
-        _ => Daylight::Cloud,
-    };
-    let mut scene = Scene::new(daylight, biome.0);
-    let lamps = lamps
-        .iter()
-        .map(|(glow, transform)| glow.shine(transform.translation.truncate()));
-    if let Some((lamp, power)) = brightest(place, lamps) {
-        scene = scene.with_lamp(lamp - place, power);
-    }
-    let (flash, is_down) = minstrel.strummer.flash();
-    if flash > 0.35 {
-        scene = scene.with_spark(if is_down { Spark::Gold } else { Spark::Teal });
-    }
-    if minstrel.scene != scene {
-        minstrel.scene = scene;
-    }
+/// В миг удара по струнам свет вокруг музыканта шире.
+fn flash(minstrel: Res<Minstrel>, mut glow: Single<&mut Glow, With<Player>>) {
+    let (flash, _) = minstrel.strummer.flash();
     // Свет вокруг меняется ступенями: каждая перемена перерисовывает темноту.
     glow.set_if_neq(Glow::HERO.wider((flash * 3.0).ceil() / 3.0 * FLASH_LIGHT));
 }

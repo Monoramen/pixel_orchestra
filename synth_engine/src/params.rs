@@ -59,12 +59,20 @@ pub enum ParamId {
     Lfo2Phase,
     Lfo2Mode,
     Lfo2Depth,
+    Lfo3Speed,
+    Lfo3Mult,
+    Lfo3Fade,
+    Lfo3Dest,
+    Lfo3Wave,
+    Lfo3Phase,
+    Lfo3Mode,
+    Lfo3Depth,
 }
 
 impl ParamId {
     pub const COUNT: usize = Self::ALL.len();
 
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 49] = [
         Self::Knob1,
         Self::Knob2,
         Self::Knob3,
@@ -106,6 +114,14 @@ impl ParamId {
         Self::Lfo2Phase,
         Self::Lfo2Mode,
         Self::Lfo2Depth,
+        Self::Lfo3Speed,
+        Self::Lfo3Mult,
+        Self::Lfo3Fade,
+        Self::Lfo3Dest,
+        Self::Lfo3Wave,
+        Self::Lfo3Phase,
+        Self::Lfo3Mode,
+        Self::Lfo3Depth,
     ];
 
     pub const fn index(self) -> usize {
@@ -156,6 +172,7 @@ const fn lfo_infos(cc: u8) -> [(ParamInfo, u8); 8] {
 
 const LFO1: [(ParamInfo, u8); 8] = lfo_infos(102);
 const LFO2: [(ParamInfo, u8); 8] = lfo_infos(110);
+const LFO3: [(ParamInfo, u8); 8] = lfo_infos(80);
 
 const fn seconds(name: &'static str, min: f32, max: f32, default: f32) -> ParamInfo {
     ParamInfo::exponential(name, Unit::Seconds, min, max, default)
@@ -202,6 +219,14 @@ static COMMON: [(ParamInfo, u8); ParamId::COUNT - crate::machine::KNOBS] = [
     LFO2[5],
     LFO2[6],
     LFO2[7],
+    LFO3[0],
+    LFO3[1],
+    LFO3[2],
+    LFO3[3],
+    LFO3[4],
+    LFO3[5],
+    LFO3[6],
+    LFO3[7],
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]

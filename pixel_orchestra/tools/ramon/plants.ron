@@ -1,0 +1,72 @@
+// Какая модель сцены Blender каким растением стоит в игре. Порядок моделей — порядок колонок листа.
+// Читают это структуры в `src/art/models/export.rs`, запускает `cargo test export_ramon_plants -- --ignored`.
+(
+    scene: "tools/ramon/scenes/Ramon.blend",
+    // Во сколько раз рендер подробнее игры.
+    supersample: 4,
+    // Наклон камеры для изометрии 2:1, в градусах.
+    camera: (60, 0, 45),
+    // `floor` — ряд кадра, на котором стоит самая нижняя точка растения.
+    trees: (
+        floor: 109,
+        models: [
+            (BigTree, "01 • Дуб"),
+            (BigTreeSecond, "02 • Клён"),
+            (BigTreeThird, "03 • Дуб"),
+            (BigAutumnTree, "04 • Клён осенний"),
+            (SmallTree, "05 • Дуб молодой"),
+            (SmallTreeSecond, "06 • Клён молодой"),
+            (SmallAutumnTree, "07 • Клён осенний молодой"),
+            (Birch, "08 • Берёза"),
+            (BirchSecond, "09 • Берёза"),
+            (Pine, "10 • Сосна"),
+            (PineSecond, "11 • Сосна"),
+            (Spruce, "12 • Ель"),
+            (SpruceSecond, "13 • Ель"),
+            (SmallSpruce, "14 • Ель молодая"),
+            (Linden, "15 • Липа"),
+            (LindenSecond, "16 • Липа"),
+            (SmallLinden, "17 • Липа молодая"),
+        ],
+    ),
+    shrubs: (
+        floor: 44,
+        models: [
+            (Round, "01 • Куст круглый"),
+            (Broad, "02 • Куст широкий"),
+            (Ember, "03 • Шиповник"),
+            (Snowball, "04 • Калина"),
+            (WhiteFlowers, "05 • Белые цветы"),
+            (PinkFlowers, "06 • Розовые цветы"),
+            (GoldFlowers, "07 • Золотые цветы"),
+            (Daisies, "08 • Ромашки"),
+        ],
+    ),
+    flora: (
+        floor: 46,
+        models: [
+            (LilyOfTheValley, "09 • Ландыши"),
+            (Anemones, "10 • Ветреница и хохлатка"),
+            (WaterLily, "11 • Кувшинка"),
+            (LilyPads, "12 • Листья кувшинки"),
+            (Toadstools, "01 • Мухоморы"),
+            (BrownMushrooms, "02 • Коричневые грибы"),
+            (Chanterelles, "03 • Лисички"),
+            (Fern, "06 • Папоротник"),
+            (FernSecond, "07 • Папоротник"),
+            (Cattail, "08 • Рогоз"),
+            (CattailSecond, "09 • Рогоз"),
+            (LymeGrass, "10 • Колосняк"),
+            (LymeGrassSecond, "11 • Колосняк"),
+            (Seaweed, "12 • Водоросли"),
+            (SeaweedSecond, "13 • Водоросли"),
+        ],
+    ),
+    grass: (
+        floor: 13,
+        models: [
+            (Grass, "04 • Низкая трава"),
+            (TallGrass, "05 • Высокая трава"),
+        ],
+    ),
+)

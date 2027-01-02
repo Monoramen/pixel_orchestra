@@ -1,0 +1,21 @@
+// Открытый металлический контейнер.
+(
+    size: (26, 18),
+    shadow: 8,
+    body: Parts([
+        Block(at: (2, 2, 1), size: (22, 14, 15), skin: Plain('ь', 'ъ', '0')),
+        Block(at: (1, 1, 5), size: (24, 16, 11), skin: Plain('ь', 'ъ', '0')),
+        Block(at: (3, 0, 5), size: (2, 1, 11), skin: Plain('ь', 'ы', 'ъ')),
+        Block(at: (9, 0, 5), size: (2, 1, 11), skin: Plain('ь', 'ы', 'ъ')),
+        Block(at: (15, 0, 5), size: (2, 1, 11), skin: Plain('ь', 'ы', 'ъ')),
+        Block(at: (21, 0, 5), size: (2, 1, 11), skin: Plain('ь', 'ы', 'ъ')),
+        Block(at: (25, 3, 5), size: (1, 2, 11), skin: Plain('ь', 'ъ', '0')),
+        Block(at: (25, 12, 5), size: (1, 2, 11), skin: Plain('ь', 'ъ', '0')),
+        Block(at: (0, 0, 16), size: (26, 18, 2), skin: Plain('ь', 'ъ', '0')),
+        Block(at: (1, 1, 18), size: (24, 16, 1), skin: Plain('z', 'K', 'k')),
+        Ball(at: (2, 5, 17), size: (7, 8, 7), skin: Plain('K', 'q', 'q')),
+        Ball(at: (11, 5, 17), size: (7, 8, 9), skin: Plain('K', 'q', 'q')),
+        Ball(at: (17, 5, 17), size: (7, 8, 7), skin: Plain('K', 'q', 'q')),
+        Block(at: (13, 7, 25), size: (2, 2, 2), skin: Plain('x', 'q', 'K')),
+    ]),
+)

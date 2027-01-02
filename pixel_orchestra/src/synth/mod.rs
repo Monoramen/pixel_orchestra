@@ -4,23 +4,31 @@
 
 mod ambience;
 pub mod bank;
+mod delay;
+#[cfg(windows)]
+mod exclusive;
 mod foley;
 mod instruments;
 mod live;
 mod loudness;
+mod output;
 mod queue;
 mod storm;
+mod stream;
 
+pub use delay::Delay;
 pub use foley::Foley;
 pub use instruments::{SOURCES, Source, sources_of, track_icon};
 pub use live::{SCOPE_POINTS, Scope};
-pub use loudness::Loudness;
+pub use loudness::{Loudness, Mute};
+pub use output::{Fast, Output};
 pub use queue::{CONCERT, Drone, PREVIEW_GATE, Sounds, When, start_kit};
 pub use storm::Storm;
 
 use bevy::prelude::*;
 use bevy_seedling::{
-    context::{StreamRestartEvent, StreamStartEvent},
+    context::{AudioContextConfig, StreamRestartEvent, StreamStartEvent},
+    platform::cpal::CpalPlatformPlugin,
     pool::label::PoolLabel,
     prelude::*,
 };
@@ -34,6 +42,14 @@ pub(crate) use loudness::MASTER_VOLUME;
 /// Хватает на все ударные на самом быстром темпе вместе с нотами от нажатий.
 const VOICES: usize = 32;
 
+/// Столько событий движок принимает за раз. При открытии песни уходят ручки всех дорожек сразу,
+/// а лишнее `firewheel` складывал бы, выделяя память прямо в звуковом потоке.
+const SETTINGS_AT_ONCE: usize = 2048;
+
+/// Здесь уходят в движок ноты, сыгранные вживую. Класть их в `Sounds` надо раньше, в том же `PreUpdate`.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SendLive;
+
 /// Голоса, которыми звучат свои WAV.
 #[derive(PoolLabel, Debug, Clone, PartialEq, Eq, Hash)]
 struct NotePool;
@@ -42,8 +58,17 @@ pub struct SynthPlugin;
 
 impl Plugin for SynthPlugin {
     fn build(&self, app: &mut App) {
+        let mut context = AudioContextConfig::default();
+        context.0.event_queue_capacity = SETTINGS_AT_ONCE;
+        context.0.immediate_event_capacity = SETTINGS_AT_ONCE;
+        app.insert_resource(context);
         // Стандартный граф bevy_seedling уже ставит лимитер после главной шины.
-        app.add_plugins((SeedlingPlugins, NotesPlugin, ambience::AmbiencePlugin));
+        app.add_plugins((
+            SeedlingPlugins.build().disable::<CpalPlatformPlugin>(),
+            stream::StreamPlugin,
+            NotesPlugin,
+            ambience::AmbiencePlugin,
+        ));
     }
 }
 
@@ -54,12 +79,20 @@ impl Plugin for NotesPlugin {
     fn build(&self, app: &mut App) {
         app.register_simple_node::<SynthNode>()
             .init_resource::<Scope>()
+            .init_resource::<Delay>()
+            .init_resource::<Output>()
             .init_resource::<Sounds>()
             .init_resource::<Loudness>()
+            .init_resource::<Mute>()
             .add_systems(Startup, (spawn_voices, spawn_synth))
             .add_systems(Update, loudness::set_master_volume)
             // Bevy_seedling забирает события в `Last`, а складывают их сюда в `Update`.
             .add_systems(PostUpdate, queue::send)
+            // Сыгранное вживую не ждёт конца кадра.
+            .add_systems(
+                PreUpdate,
+                queue::send.in_set(SendLive).run_if(queue::is_urgent),
+            )
             .add_observer(
                 |_: On<StreamStartEvent>, server: Res<AssetServer>, sounds: ResMut<Sounds>| {
                     load_samples(&server, sounds);
@@ -86,7 +119,7 @@ fn spawn_voices(mut commands: Commands) {
 
 fn spawn_synth(
     mut commands: Commands,
-    scope: Res<Scope>,
+    (scope, delay): (Res<Scope>, Res<Delay>),
     song: Option<Res<crate::song::Song>>,
     ramon: Option<Res<crate::song::ramon::Arrangement>>,
     mut sounds: ResMut<Sounds>,
@@ -98,6 +131,7 @@ fn spawn_synth(
         .spawn(SynthNode {
             kit,
             scope,
+            delay: delay.clone(),
             ambient,
             sends: ramon.map(|_| crate::song::ramon::SENDS),
         })

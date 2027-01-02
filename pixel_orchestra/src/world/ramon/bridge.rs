@@ -25,7 +25,7 @@ use crate::{
 
 /// Юго-западный угол и размер: столбы стоят по углам.
 const AT: IVec2 = IVec2::new(1243, 900);
-const SIZE: Vec2 = Vec2::new(114.0, 56.0);
+pub const SIZE: Vec2 = Vec2::new(114.0, 56.0);
 /// Высота насыпей: на ней кончается настил.
 const BANK: f32 = 28.0;
 /// Насыпи уже моста, места по другой оси.
@@ -239,13 +239,16 @@ impl Layer {
 /// Картинка моста по слоям: дальние и ближние столбы ниже насыпи, настил с дальними перилами
 /// и ближние перила.
 pub fn layers() -> Vec<Layer> {
+    let size = SIZE.as_ivec2();
+    let mut drawn = Building::LoversBridge.drawn(size, 0, 1);
+    Building::LoversBridge.paint(size, 0, &mut drawn);
     let Drawn {
         sheet,
         highs,
         ups,
         low,
         ..
-    } = Building::LoversBridge.model(SIZE.as_ivec2()).draw_deep();
+    } = drawn;
     let corner = to_screen(AT.as_vec2()).as_ivec2() + IVec2::Y * *ROAD as i32 + low;
     let layer_of = |index: usize| {
         let (x, y) = (index % sheet.width, sheet.height - 1 - index / sheet.width);

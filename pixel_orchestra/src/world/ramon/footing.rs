@@ -13,10 +13,14 @@ pub struct Footing {
 impl Footing {
     /// `at` — юго-западный угол до поворота, поворот на `turn` градусов — вокруг середины.
     pub fn new(at: IVec2, size: IVec2, turn: i32) -> Self {
-        let half = size.as_vec2() / 2.0;
+        Self::around(at.as_vec2() + size.as_vec2() / 2.0, size.as_vec2(), turn)
+    }
+
+    /// То же вокруг любой точки плана: едущая машина не стоит по целым точкам.
+    pub fn around(middle: Vec2, size: Vec2, turn: i32) -> Self {
         Self {
-            middle: at.as_vec2() + half,
-            half,
+            middle,
+            half: size / 2.0,
             way: Vec2::from_angle((turn as f32).to_radians()),
         }
     }
@@ -39,6 +43,20 @@ impl Footing {
     pub fn is_near(&self, plan: Vec2, gap: f32) -> bool {
         let from = (self.inside(plan) - self.half).abs();
         from.cmplt(self.half + gap).all()
+    }
+
+    /// Оно же с запасом `gap` со всех сторон.
+    pub fn wider(self, gap: f32) -> Self {
+        Self {
+            half: self.half + gap,
+            ..self
+        }
+    }
+
+    /// Сколько точек плана до основания. Внутри ноль.
+    pub fn away(&self, plan: Vec2) -> f32 {
+        let from = (self.inside(plan) - self.half).abs();
+        (from - self.half).max(Vec2::ZERO).length()
     }
 
     pub fn corners(&self) -> [Vec2; 4] {

@@ -48,8 +48,6 @@ fn game(rows: &[&str]) -> App {
         .init_resource::<Time<Audio>>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<Assets<Image>>()
-        .init_resource::<CurrentBiome>()
-        .insert_resource(Sky::new(1, None))
         .insert_resource(parse(rows))
         .insert_resource(Phrases::built_in())
         .insert_resource(GameArt::default())

@@ -1,30 +1,36 @@
-//! Общие кирпичики интерфейса, внешний вид — по `docs/STYLES.md`.
+//! Общие кирпичики интерфейса, внешний вид — по `docs/STYLE.md`.
 //! Прямоугольники заданы в пикселях холста 320×180 от левого верхнего угла,
 //! а показываются дочерними сущностями камеры интерфейса.
 
 mod canvas;
 mod choice;
-mod face;
 pub mod font;
 mod glass;
-mod letters;
-mod medallion;
+pub mod mono;
 mod notes;
 mod plank;
+mod print;
+#[cfg(test)]
+pub mod snapshot;
+mod strip;
+mod stud;
+mod wand;
 
-pub use canvas::Canvas;
+pub use canvas::{Canvas, DENSEST};
 pub use choice::{Choice, MenuKeys, PENTATONIC, confirm, uses};
-pub use face::draw_hero_face;
-pub use glass::{Group, flourish, mark, panel, ribbon, slab};
-pub use letters::{LETTER_SIZE, letter};
-pub use medallion::{Look, Medallion, play_sign, spark, wand};
+pub use glass::{SIDE, case, panel, slab};
 pub use notes::{
     CARD_SIZE, CellLook, NoteLook, bar, card, card_notes, card_step, cell, empty_card, flying_note,
-    note_name, ramp, step_notes,
+    note_name, pitch_ramp, ramp, step_notes,
 };
 pub use plank::{
-    ICON_ROOM, Tone, big_text, big_text_centered, big_width, board, plank, point_at_plank,
+    HEAD, ICON_ROOM, Tone, WINDOW_ROUND, big_width, board, button, card_plate, close_rect,
+    draw_close, fade, label_color, plank, point_at_plank, small_plank, window,
 };
+pub use print::Print;
+pub use strip::{arrow, faint_hit, faint_note, note_end, play_button, text_button};
+pub use stud::{Sign, draw_sign, stud, stud_plate};
+pub use wand::{Look, spark, wand};
 
 use bevy::{math::IRect, prelude::*};
 
@@ -80,33 +86,24 @@ pub fn shade(z: f32) -> (Sprite, Transform) {
     (sprite, place)
 }
 
-/// Готовый рисунок на своём месте холста.
+/// Готовый рисунок на своём месте холста. Размер задан точками интерфейса: сама картинка бывает плотнее.
 pub fn picture(images: &mut Assets<Image>, canvas: Canvas, z: f32) -> (Sprite, Transform) {
     let area = canvas.area();
     let image = images.add(canvas.into_sheet().into_image());
-    (Sprite::from_image(image), place(area, z))
+    let sprite = Sprite {
+        custom_size: Some(area.size().as_vec2()),
+        ..Sprite::from_image(image)
+    };
+    (sprite, place(area, z))
 }
 
-/// Показывает новый рисунок вместо прежнего. Он может быть и другого размера: точек в окне бывает разное число.
+/// Показывает новый рисунок вместо прежнего. Он может быть и другого размера: пикселей в точке бывает разное число.
 pub fn repaint(image: &mut Image, sheet: PixelSheet) {
     if image.size() == UVec2::new(sheet.width as u32, sheet.height as u32) {
         image.data = Some(sheet.rgba);
     } else {
         *image = sheet.into_image();
     }
-}
-
-/// Обычный медальон без значка на своём месте холста.
-pub fn round_button(
-    images: &mut Assets<Image>,
-    area: IRect,
-    light: char,
-    look: Look,
-    z: f32,
-) -> (Sprite, Transform) {
-    let mut canvas = Canvas::new(area.inflate(9));
-    Medallion::small(area.center(), light).draw(&mut canvas, look);
-    picture(images, canvas, z)
 }
 
 pub fn icon(art: &GameArt, icon: Icon) -> Sprite {

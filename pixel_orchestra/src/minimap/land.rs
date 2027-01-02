@@ -10,16 +10,16 @@ use crate::{
     art::palette,
     world::{
         TILE_SIZE,
-        survey::{self, LEVELS, SIDE, Survey},
+        survey::{self, LEVELS, SIZE, Survey},
     },
 };
 
 /// Сторона клетки тумана в точках рисунка.
 pub const FOG_CELL: i32 = 8;
-/// Клеток тумана в стороне карты.
-pub const FOG_SIDE: i32 = SIDE / FOG_CELL;
+/// Клеток тумана на карте.
+pub const FOG_SIZE: IVec2 = IVec2::new(SIZE.x / FOG_CELL, SIZE.y / FOG_CELL);
 /// На таком расстоянии от героя туман расходится. Мини-карта видит не дальше.
-pub const FOG_SIGHT: f32 = 180.0;
+pub const FOG_SIGHT: f32 = 310.0;
 
 /// Туман над усадьбой: где героя ещё не было.
 #[derive(Resource)]
@@ -27,7 +27,7 @@ pub struct Fog(Vec<bool>);
 
 impl Default for Fog {
     fn default() -> Self {
-        Self(vec![false; (FOG_SIDE * FOG_SIDE) as usize])
+        Self(vec![false; FOG_SIZE.element_product() as usize])
     }
 }
 
@@ -36,12 +36,12 @@ impl Fog {
     pub fn look_around(&mut self, hero: Vec2) {
         let cell = |place: Vec2| (place / FOG_CELL as f32).floor().as_ivec2();
         let low = cell(hero - FOG_SIGHT).max(IVec2::ZERO);
-        let high = cell(hero + FOG_SIGHT).min(IVec2::splat(FOG_SIDE - 1));
+        let high = cell(hero + FOG_SIGHT).min(FOG_SIZE - 1);
         for y in low.y..=high.y {
             for x in low.x..=high.x {
                 let middle = (IVec2::new(x, y).as_vec2() + 0.5) * FOG_CELL as f32;
                 if middle.distance(hero) <= FOG_SIGHT {
-                    self.0[(y * FOG_SIDE + x) as usize] = true;
+                    self.0[(y * FOG_SIZE.x + x) as usize] = true;
                 }
             }
         }
@@ -49,8 +49,8 @@ impl Fog {
 
     pub fn is_open(&self, place: Vec2) -> bool {
         let cell = (place / FOG_CELL as f32).floor().as_ivec2();
-        let is_here = cell.min_element() >= 0 && cell.max_element() < FOG_SIDE;
-        is_here && self.0[(cell.y * FOG_SIDE + cell.x) as usize]
+        let is_here = cell.min_element() >= 0 && cell.cmplt(FOG_SIZE).all();
+        is_here && self.0[(cell.y * FOG_SIZE.x + cell.x) as usize]
     }
 
     pub fn cells(&self) -> impl Iterator<Item = bool> {
@@ -123,9 +123,9 @@ impl Land<'_> {
             Self::Tiles(atlas) => palette::rgba(atlas.at(tile_of(dot))?),
             Self::Estate(survey, _) => {
                 let sheet = survey?.level(level);
-                let side = sheet.width as i32;
-                let is_here = dot.min_element() >= 0 && dot.max_element() < side;
-                let start = ((dot.y * side + dot.x) * 4) as usize;
+                let size = IVec2::new(sheet.width as i32, sheet.height as i32);
+                let is_here = dot.min_element() >= 0 && dot.cmplt(size).all();
+                let start = ((dot.y * size.x + dot.x) * 4) as usize;
                 is_here.then(|| std::array::from_fn(|part| sheet.rgba[start + part]))
             }
         }
@@ -145,24 +145,28 @@ impl Land<'_> {
         }
     }
 
-    /// Три масштаба большой карты в окне такого размера: первый показывает как можно больше.
-    pub fn scales(self, window: UVec2) -> [Scale; 3] {
+    /// Четыре масштаба большой карты в окне такого размера: первый показывает как можно больше.
+    pub fn scales(self, window: UVec2) -> [Scale; 4] {
         match self {
             Self::Tiles(_) => {
                 let pixels = (window.y as i32 / 360).max(2);
-                [1, 2, 4].map(|times| Scale::new(0, pixels * times))
+                [1, 2, 4, 8].map(|times| Scale::new(0, pixels * times))
             }
             Self::Estate(..) => {
                 const ALL: [Scale; LEVELS + 2] = [
+                    Scale::new(3, 1),
                     Scale::new(2, 1),
                     Scale::new(1, 1),
                     Scale::new(0, 1),
                     Scale::new(0, 2),
                     Scale::new(0, 4),
                 ];
-                let is_whole = |scale: &Scale| SIDE as f32 * scale.zoom() <= window.y as f32;
+                let is_whole = |scale: &Scale| {
+                    let size = SIZE.as_vec2() * scale.zoom();
+                    size.cmple(window.as_vec2()).all()
+                };
                 let first = ALL[..3].iter().rposition(is_whole).unwrap_or(0);
-                [ALL[first], ALL[first + 1], ALL[first + 2]]
+                std::array::from_fn(|step| ALL[first + step])
             }
         }
     }
@@ -186,9 +190,9 @@ mod tests {
         assert!(fog.is_open(hero + Vec2::X * (FOG_SIGHT - 10.0)));
         assert!(!fog.is_open(hero + Vec2::X * (FOG_SIGHT + 10.0)));
         // У края карты клеток меньше, но ничего не ломается.
-        fog.look_around(Vec2::splat(SIDE as f32 + 50.0));
-        assert!(fog.is_open(hero) && fog.is_open(Vec2::splat(SIDE as f32 - 1.0)));
-        assert!(!fog.is_open(Vec2::splat(SIDE as f32 + 1.0)));
+        fog.look_around(SIZE.as_vec2() + 50.0);
+        assert!(fog.is_open(hero) && fog.is_open(SIZE.as_vec2() - 1.0));
+        assert!(!fog.is_open(SIZE.as_vec2() + 1.0));
     }
 
     #[test]
@@ -199,8 +203,9 @@ mod tests {
                 let zooms = land.scales(UVec2::new(width, height)).map(Scale::zoom);
                 assert!(zooms[1] == 2.0 * zooms[0] && zooms[2] == 2.0 * zooms[1]);
                 if matches!(land, Land::Estate(..)) {
-                    let side = SIDE as f32 * zooms[0];
-                    assert!(side <= height as f32 && side * 2.5 > height as f32);
+                    let size = SIZE.as_vec2() * zooms[0];
+                    let window = Vec2::new(width as f32, height as f32);
+                    assert!(size.cmple(window).all() && (size * 2.5).cmpgt(window).any());
                 }
             }
         }

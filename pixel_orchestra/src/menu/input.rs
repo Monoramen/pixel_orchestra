@@ -1,17 +1,16 @@
-//! Управление поляной: мышь, клавиатура и геймпад.
+//! Управление главным экраном: мышь, клавиатура и геймпад.
 
 use bevy::{prelude::*, window::PrimaryWindow};
 
 use super::{
     Menu, Sound,
-    layout::{Button, Spot},
+    layout::{Button, Spot, Word},
 };
 use crate::{
     camera::{Screen, cursor_on_canvas},
-    items::Backpack,
     settings::Tab,
     state::GameState,
-    synth::{SOURCES, Sounds},
+    synth::Sounds,
     transition::Transition,
     ui::{MenuKeys, confirm},
 };
@@ -33,7 +32,6 @@ impl Sound {
     fn play(self, sounds: &mut Sounds) {
         match self {
             Self::Bell(semitones) => sounds.ring(semitones, 0.0),
-            Self::Musician(kind) => sounds.play(SOURCES[kind].sound()),
             Self::Press => confirm(sounds),
         }
     }
@@ -41,12 +39,13 @@ impl Sound {
 
 fn activate(
     button: Button,
+    menu: &mut Menu,
     next: &mut NextState<GameState>,
     tab: &mut Tab,
     exit: &mut MessageWriter<AppExit>,
 ) {
     match button {
-        // Поляна остаётся видна под окошком, круг света не нужен.
+        // Картинка остаётся видна под окошком, круг света не нужен.
         Button::Play => next.set(GameState::Places),
         Button::Heroes | Button::Settings => {
             *tab = if button == Button::Heroes {
@@ -56,6 +55,7 @@ fn activate(
             };
             next.set(GameState::Settings);
         }
+        Button::View => menu.scene = menu.scene.other(),
         Button::Exit => {
             exit.write(AppExit::Success);
         }
@@ -66,7 +66,7 @@ fn activate(
 fn use_mouse(
     mouse: Res<ButtonInput<MouseButton>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    backpack: Res<Backpack>,
+    screen: Res<Screen>,
     mut menu: ResMut<Menu>,
     mut sounds: ResMut<Sounds>,
     transition: Res<Transition>,
@@ -81,8 +81,7 @@ fn use_mouse(
     if transition.is_running() {
         return;
     }
-    let area = Screen::new(window.physical_size(), GameState::Menu).area();
-    let spot = point.and_then(|at| Spot::at(super::layout::local(at, area)));
+    let spot = point.and_then(|point| Spot::at(point, Word::new(&screen)));
     let button = match spot {
         Some(Spot::Button(button)) => Some(button),
         _ => None,
@@ -92,21 +91,19 @@ fn use_mouse(
         sound.play(&mut sounds);
     }
     if mouse.just_pressed(MouseButton::Left)
-        && let Some(sound) = spot.and_then(|spot| menu.press(spot, &backpack))
+        && let Some(spot) = spot
     {
-        sound.play(&mut sounds);
+        menu.press(spot).play(&mut sounds);
     }
     if mouse.just_released(MouseButton::Left)
         && let Some(button) = menu.choice.release(button)
     {
-        activate(button, &mut next, &mut tab, &mut exit);
+        activate(button, &mut menu, &mut next, &mut tab, &mut exit);
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
 fn use_buttons(
     keys: MenuKeys,
-    backpack: Res<Backpack>,
     mut menu: ResMut<Menu>,
     mut sounds: ResMut<Sounds>,
     transition: Res<Transition>,
@@ -125,14 +122,12 @@ fn use_buttons(
     }
 
     let focus = menu.choice.focus();
-    if keys.confirm_pressed()
-        && let Some(sound) = menu.press(Spot::Button(focus), &backpack)
-    {
-        sound.play(&mut sounds);
+    if keys.confirm_pressed() {
+        menu.press(Spot::Button(focus)).play(&mut sounds);
     }
     if keys.confirm_released()
         && let Some(button) = menu.choice.release(Some(focus))
     {
-        activate(button, &mut next, &mut tab, &mut exit);
+        activate(button, &mut menu, &mut next, &mut tab, &mut exit);
     }
 }

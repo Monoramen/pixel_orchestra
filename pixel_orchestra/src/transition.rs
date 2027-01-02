@@ -5,7 +5,6 @@ use bevy::prelude::*;
 use crate::{
     art::{palette, pixels::PixelSheet},
     camera::{CameraFollow, Screen, UI_SIZE, UiCamera},
-    menu::STAGE_SHIFT,
     state::GameState,
     ui::UI_Z,
 };
@@ -14,8 +13,6 @@ use crate::{
 const HALF_SECONDS: f32 = 0.2;
 /// В мире герой стоит чуть ниже этой точки холста.
 const CENTER: Vec2 = Vec2::new(160.0, 100.0);
-/// На поляне сцена с героем правее.
-const GLADE_CENTER: Vec2 = Vec2::new(CENTER.x + STAGE_SHIFT.x as f32, CENTER.y);
 const Z: f32 = UI_Z + 50.0;
 
 #[derive(Resource, Debug, Default)]
@@ -121,27 +118,20 @@ fn advance(
 
 fn draw_curtain(
     transition: Res<Transition>,
-    state: Res<State<GameState>>,
     screen: Res<Screen>,
     curtain: Single<(&Sprite, &mut Transform, &mut Visibility), With<Curtain>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let (sprite, mut transform, mut visibility) = curtain.into_inner();
     transform.scale = Vec2::splat(screen.cover()).extend(1.0);
-    let center = if matches!(state.get(), GameState::Menu | GameState::Places) {
-        // Картинка круга растянута на всё окно, а поляна нет.
-        CENTER + (GLADE_CENTER - CENTER) / screen.cover()
-    } else {
-        CENTER
-    };
-    let radius = transition.radius(center);
+    let radius = transition.radius(CENTER);
     *visibility = if radius.is_some() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
     };
     if let Some(mut image) = images.get_mut(&sprite.image) {
-        image.data = Some(paint(center, radius).rgba);
+        image.data = Some(paint(CENTER, radius).rgba);
     }
 }
 

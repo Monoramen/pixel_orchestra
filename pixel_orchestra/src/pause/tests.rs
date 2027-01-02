@@ -6,7 +6,6 @@ use bevy::{state::app::StatesPlugin, window::PrimaryWindow};
 
 use super::*;
 use crate::{
-    art::{GameArt, icons, pixels::with_silhouettes},
     camera::{UI_SIZE, UiCamera},
     state::{StatePlugin, in_world},
     transition::TransitionPlugin,
@@ -34,10 +33,7 @@ fn game() -> App {
         Update,
         (|mut frames: ResMut<WorldFrames>| frames.0 += 1).run_if(in_world),
     );
-    let icons = with_silhouettes(icons::sheet()).into_image();
-    let icons = app.world_mut().resource_mut::<Assets<Image>>().add(icons);
-    app.insert_resource(GameArt { icons, ..default() })
-        .add_plugins((PausePlugin, TransitionPlugin));
+    app.add_plugins((PausePlugin, TransitionPlugin));
     let world = app.world_mut();
     world.spawn((UiCamera, Transform::default(), Visibility::default()));
     let resolution = UI_SIZE.into();
@@ -137,7 +133,7 @@ fn grid_is_closed_by_escape_without_a_pause() {
 }
 
 #[test]
-fn home_leads_to_the_glade_and_music_waits_for_the_world() {
+fn home_leads_to_the_main_screen_and_music_waits_for_the_world() {
     let mut app = game();
     app.world_mut().resource_mut::<Sequencer>().play(0.0);
     tap(&mut app, KeyCode::Escape);
@@ -175,29 +171,23 @@ fn hero_is_changed_by_the_key_in_the_world_and_in_the_menus() {
     assert_eq!(skin(&app), Skin::Minstrel, "на прогулке");
     tap(&mut app, KeyCode::Escape);
     tap(&mut app, KeyCode::KeyC);
-    assert_eq!(skin(&app), Skin::Wizard, "на паузе");
+    assert_eq!(skin(&app), Skin::Street, "на паузе");
     enter(&mut app, GameState::Groovebox);
     tap(&mut app, KeyCode::KeyC);
-    assert_eq!(skin(&app), Skin::Wizard, "в приборе это нота");
+    assert_eq!(skin(&app), Skin::Street, "в приборе это нота");
     enter(&mut app, GameState::Menu);
     tap(&mut app, KeyCode::KeyC);
-    assert_eq!(skin(&app), Skin::Minstrel, "на поляне");
+    assert_eq!(skin(&app), Skin::Wizard, "на главном экране, по кругу");
 }
 
 #[test]
-fn settings_and_controls_open_their_tabs() {
-    let buttons = [
-        (Button::Settings, Tab::Graphics),
-        (Button::Controls, Tab::Controls),
-    ];
-    for (button, tab) in buttons {
-        let mut app = game();
-        tap(&mut app, KeyCode::Escape);
-        focus_on(&mut app, button);
-        tap(&mut app, KeyCode::Enter);
-        assert_eq!(state(&app), GameState::Settings);
-        assert_eq!(*app.world().resource::<Tab>(), tab);
-    }
+fn settings_open_from_the_pause() {
+    let mut app = game();
+    tap(&mut app, KeyCode::Escape);
+    focus_on(&mut app, Button::Settings);
+    tap(&mut app, KeyCode::Enter);
+    assert_eq!(state(&app), GameState::Settings);
+    assert_eq!(*app.world().resource::<Tab>(), Tab::Graphics);
 }
 
 #[test]
@@ -207,16 +197,16 @@ fn game_asks_before_it_closes() {
     for answer in [KeyCode::Escape, KeyCode::Enter] {
         focus_on(&mut app, Button::Exit);
         tap(&mut app, KeyCode::Enter);
-        assert!(app.world().resource::<Pause>().is_asking);
+        assert!(app.world().resource::<Pause>().is_asking());
         // Выбран безопасный ответ, а `Esc` возвращает к списку, не в мир.
         tap(&mut app, answer);
-        assert!(!app.world().resource::<Pause>().is_asking);
+        assert!(!app.world().resource::<Pause>().is_asking());
         assert_eq!(state(&app), GameState::Paused);
         assert_eq!(app.should_exit(), None);
     }
     tap(&mut app, KeyCode::Enter);
     let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-    keys.press(KeyCode::ArrowDown);
+    keys.press(KeyCode::ArrowRight);
     app.update();
     let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
     keys.clear();

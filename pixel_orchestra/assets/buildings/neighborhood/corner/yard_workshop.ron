@@ -1,0 +1,67 @@
+// Мастерская во дворе дома 9/2 на улице Ленина: три пристройки подряд под синей, серой и белой крышей.
+(
+    size: (210, 84),
+    shadow: 24,
+    body: Parts([
+        // Тёплая часть под синим железом.
+        Walls(
+            at: (5, 14, 0), size: (56, 62, 46),
+            south: [
+                Plinth(7),
+                Window(x: [38], y: 18, size: (18, 18), bar: '@'),
+                Rect(x: [6], y: 0, size: (16, 32), color: 'b'),
+                Rect(x: [8], y: 2, size: (12, 28), color: 't'),
+            ],
+            east: [
+                Plinth(7),
+            ],
+        ),
+        Block(at: (2, 10, 46), size: (62, 70, 3), skin: Plain('u', 'U', 'U')),
+        Roof(
+            at: (0, 7, 49), size: (66, 76, 26), shape: Ridged,
+            skin: Gabled(gable: 'Ж', tones: ('C', 'u', 'U'), step: 9),
+        ),
+        // Сама мастерская: дощатые ворота и большое окно над верстаком.
+        Walls(
+            at: (61, 14, 0), size: (86, 62, 46),
+            south: [
+                Rect(x: [0], y: 0, size: (86, 46), color: '8'),
+                Rect(x: [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72, 78, 84], y: 0, size: (1, 46), color: '7'),
+                Rect(x: [0], y: 0, size: (86, 5), color: 'x'),
+                Rect(x: [0], y: 5, size: (86, 2), color: 'i'),
+                Gates(x: [26], y: 2, size: (38, 36)),
+                Casement(x: [66], y: 18, size: (26, 20)),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (62, 46), color: '8'),
+                Rect(x: [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60], y: 0, size: (1, 46), color: '7'),
+            ],
+        ),
+        Block(at: (61, 10, 46), size: (88, 70, 3), skin: Plain('i', 'x', 'q')),
+        Roof(
+            at: (66, 7, 49), size: (82, 76, 26), shape: Ridged,
+            skin: Gabled(gable: '8', tones: ('i', 'x', 'q'), step: 5),
+        ),
+        // Белый навес на столбах: под ним верстак, доски и бочка.
+        Group(
+            at: [(150, 16, 0), (200, 16, 0), (200, 70, 0), (150, 70, 0)],
+            parts: [Block(at: (0, 0, 0), size: (4, 4, 42), skin: Plain('9', '8', '7'))],
+        ),
+        Block(at: (148, 66, 0), size: (56, 2, 40), skin: Plain('8', '7', '6')),
+        Block(at: (156, 44, 0), size: (36, 16, 16), skin: Plain('7', '6', '5')),
+        Block(at: (154, 42, 16), size: (40, 20, 3), skin: Plain('9', '8', '7')),
+        Block(at: (160, 50, 19), size: (10, 5, 5), skin: Plain('$', '*', '+')),
+        Block(at: (176, 48, 19), size: (14, 3, 2), skin: Plain('Г', 'Ж', 'И')),
+        Block(at: (146, 12, 42), size: (62, 62, 4), skin: Plain('w', 'l', 'm')),
+        // Штабель досок, чурбак с наковальней и ржавая бочка у ворот.
+        Group(
+            at: [(112, 2, 0), (112, 2, 4), (112, 2, 8)],
+            parts: [Block(at: (0, 0, 0), size: (34, 8, 3), skin: Plain('9', '8', '7'))],
+        ),
+        Block(at: (66, 2, 0), size: (9, 8, 9), skin: Plain('8', '7', '6')),
+        Block(at: (64, 3, 9), size: (14, 6, 3), skin: Plain('$', '*', '+')),
+        Block(at: (67, 4, 12), size: (8, 4, 3), skin: Plain('#', '$', '*')),
+        Drum(at: (184, 20, 0), size: (12, 12, 16), skin: Plain('я', 'δ', 'ε')),
+        Chimney(at: (24, 44, 62), h: 30),
+    ]),
+)

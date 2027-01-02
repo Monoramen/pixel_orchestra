@@ -1,6 +1,9 @@
 //! Прибор целиком: логика и путь от клавиш и мыши до картинки. Без окна и звука.
 
-use bevy::{input::mouse::AccumulatedMouseScroll, state::app::StatesPlugin, window::PrimaryWindow};
+use bevy::{
+    ecs::system::RunSystemOnce, input::mouse::AccumulatedMouseScroll, state::app::StatesPlugin,
+    window::PrimaryWindow,
+};
 use bevy_seedling::prelude::Audio;
 use synth_engine::TrackKit;
 
@@ -11,6 +14,7 @@ use super::{
 use crate::{
     art::GameArt,
     camera::{Corner, Screen, UI_SIZE, UiCamera},
+    controls::{Action, Controls},
     phrases::Phrases,
     sequencer::{LOOP_STEPS, Sequencer, SequencerPlugin},
     song::SongPlugin,
@@ -139,8 +143,8 @@ fn device_opens_reacts_to_the_mouse_and_closes() {
 fn melody_is_written_with_the_mouse_and_the_keys() {
     let mut app = game();
     let lead = Track::Lead.index();
-    let row = IVec2::new(21, 118);
-    let cell = |step: i32| IVec2::new(39 + 15 * step + 3 * (step / 4), 139);
+    let row = IVec2::new(20, 104);
+    let cell = |step: i32| IVec2::new(58 + 14 * step + 2 * (step / 4), 125);
     let length = |app: &App| app.world().resource::<Song>().step(lead, 0).length;
     tap(&mut app, KeyCode::Tab);
     drag(&mut app, &[row]);
@@ -161,7 +165,7 @@ fn melody_is_written_with_the_mouse_and_the_keys() {
     assert!(!app.world().resource::<Song>().step(lead, 0).loud);
 
     // Карточка: третье место кармана.
-    drag(&mut app, &[IVec2::new(48 + 37 * 2 + 17, 161)]);
+    drag(&mut app, &[IVec2::new(48 + 37 * 2 + 17, 153)]);
     let card = app.world().resource::<Phrases>().of(Track::Lead)[2];
     let song = app.world().resource::<Song>();
     assert!(song.has_card(song.source(lead).unwrap(), &card));
@@ -297,7 +301,7 @@ fn guest_is_chosen_and_turned_with_the_mouse() {
 #[test]
 fn grid_and_device_edit_the_same_song() {
     let mut app = game();
-    let cell = |track, step| IVec2::new(39 + 15 * step + 3 * (step / 4), 50 + 17 * track);
+    let cell = |track, step| IVec2::new(58 + 14 * step + 2 * (step / 4), 36 + 17 * track);
     tap(&mut app, KeyCode::Tab);
     drag(&mut app, &[cell(0, 0), cell(0, 1)]);
     tap(&mut app, KeyCode::KeyE);
@@ -314,7 +318,7 @@ fn grid_and_device_edit_the_same_song() {
 
     // Отмена тоже общая: в сетке она возвращает и ручку, и шаги прибора.
     tap(&mut app, KeyCode::Tab);
-    let undo = IVec2::new(226, 20);
+    let undo = IVec2::new(210, 13);
     let kit = |app: &App| *app.world().resource::<Song>().kit(0);
     let start = Track::Kick.first_sound().kit();
     assert!(kit(&app) != start);
@@ -558,10 +562,10 @@ fn clicking_the_instrument_itself_changes_it() {
 #[test]
 fn pencil_in_the_grid_opens_the_device_on_the_chosen_track() {
     let mut app = game();
-    let pencil = IVec2::new(196, 20);
+    let pencil = IVec2::new(170, 13);
     tap(&mut app, KeyCode::Tab);
     // Строка баса открывает его высоты, оттуда — к его звуку.
-    drag(&mut app, &[IVec2::new(21, 101)]);
+    drag(&mut app, &[IVec2::new(20, 87)]);
     drag(&mut app, &[pencil]);
     assert_eq!(state(&app), GameState::Groovebox);
     let bass = Track::Bass.index();
@@ -754,6 +758,7 @@ fn save_pictures() {
         let scene = draw::Scene {
             backpack: &backpack,
             song: &song,
+            score: None,
             wave: std::array::from_fn(|x| (x as f32 / 6.0).sin() * 0.4),
             playing: true,
             bpm: 90,
@@ -762,12 +767,21 @@ fn save_pictures() {
             focus: &focus,
             icons: &icons,
         };
-        let size = layout::DEVICE.size();
-        let mut file = format!("P6\n{} {}\n255\n", size.x, size.y).into_bytes();
-        for dot in draw::draw(&groovebox, &scene).rgba.chunks(4) {
-            file.extend(&dot[..3]);
+        for scale in [1, 2, 3, 4] {
+            let canvas = draw::draw(&groovebox, &scene, scale);
+            let size = canvas.area().size();
+            assert_eq!(size, layout::DEVICE.size() * scale as i32);
+            let mut file = format!("P6\n{} {}\n255\n", size.x, size.y).into_bytes();
+            for dot in canvas.rgba.chunks(4) {
+                file.extend(&dot[..3]);
+            }
+            let suffix = if scale == 2 {
+                String::new()
+            } else {
+                format!("-{scale}")
+            };
+            std::fs::write(folder.join(format!("{name}{suffix}.ppm")), file).unwrap();
         }
-        std::fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
     }
 }
 
@@ -802,4 +816,54 @@ fn mouse_finds_the_knobs_in_a_big_window() {
         &[on_window(knob), on_window(knob - IVec2::Y * 60)],
     );
     assert!(position(&app) > before, "{before} → {}", position(&app));
+}
+
+fn hears(app: &mut App, action: Action) -> bool {
+    app.world_mut()
+        .run_system_once(move |controls: Controls| controls.is_pressed(action))
+        .unwrap()
+}
+
+#[test]
+fn part_is_played_and_recorded_without_leaving_the_walk() {
+    let mut app = game();
+    tap(&mut app, KeyCode::KeyT);
+    tap(&mut app, KeyCode::Digit5);
+    tap(&mut app, KeyCode::KeyR);
+    assert_eq!(state(&app), GameState::Explore);
+    let groovebox = app.world().resource::<Groovebox>();
+    assert!(groovebox.recording && groovebox.pad == 4);
+    assert!(app.world().resource::<Sequencer>().is_playing());
+
+    // Нота играется, а мир на тех же клавишах молчит. Стрелки по-прежнему ведут героя.
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.press(KeyCode::KeyC);
+    keys.press(KeyCode::ArrowUp);
+    app.update();
+    let held = |app: &App| app.world().resource::<Groovebox>().held.len();
+    assert_eq!(held(&app), 1);
+    assert!(!hears(&mut app, Action::Skin));
+    assert!(hears(&mut app, Action::Up));
+
+    tap(&mut app, KeyCode::KeyT);
+    assert_eq!(held(&app), 0, "нота осталась висеть");
+    assert!(!app.world().resource::<Groovebox>().recording);
+    assert!(hears(&mut app, Action::Skin), "клавиши вернулись миру");
+}
+
+#[test]
+fn leaving_the_walk_lets_the_notes_go() {
+    let mut app = game();
+    tap(&mut app, KeyCode::KeyT);
+    tap(&mut app, KeyCode::KeyR);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyZ);
+    app.update();
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Paused);
+    app.update();
+    let groovebox = app.world().resource::<Groovebox>();
+    assert!(groovebox.held.is_empty() && !groovebox.recording);
 }

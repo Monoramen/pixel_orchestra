@@ -63,6 +63,7 @@ impl Look {
 type Leaf = Option<Option<u8>>;
 
 /// Листва постройки, точка в точку с её картинкой.
+#[derive(Clone)]
 pub(super) struct Leaves {
     dots: Vec<Leaf>,
     /// Что видно там, где листьев нет.
@@ -70,6 +71,8 @@ pub(super) struct Leaves {
     kind: Kind,
     /// Куда ложится снег, когда листьев нет. Есть только у клумбы.
     ups: Vec<Up>,
+    /// Плодовое дерево без плодов и в цвету. Есть только у него.
+    other: [Vec<[u8; 4]>; 2],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,16 +82,19 @@ enum Kind {
     Hedge,
     /// Сначала теряет цветы, потом листья, и видна земля. Ступень света у цветка — `BLOOM`.
     Bed,
+    /// Весной в цвету, летом с плодами, зимой голое.
+    Orchard,
 }
 
 const BLOOM: u8 = 9;
 
 impl Leaves {
-    /// Листва есть только у стриженых лип, у изгороди и у клумбы.
+    /// Листва есть только у стриженых лип, у изгороди, у клумбы и у плодовых деревьев.
     pub fn new(building: Building, drawn: &Drawn) -> Option<Self> {
         let is_hedge = match building {
             Building::Hedge => true,
             Building::ClippedLinden => false,
+            Building::Orchard(_) => return Self::orchard(building, drawn),
             _ => return Self::bed(building, drawn),
         };
         let color = |symbol| palette::rgba(symbol).expect("цвет есть в палитре");
@@ -135,7 +141,58 @@ impl Leaves {
             under,
             kind: if is_hedge { Kind::Hedge } else { Kind::Linden },
             ups: Vec::new(),
+            other: Default::default(),
         })
+    }
+
+    /// Листья, плоды и цветы — это всё, чем дерево отличается от голого.
+    fn orchard(building: Building, drawn: &Drawn) -> Option<Self> {
+        let [summer, bloom, under] = building.orchard()?.map(|model| {
+            let other = model.draw_deep();
+            let size = |sheet: &PixelSheet| IVec2::new(sheet.width as i32, sheet.height as i32);
+            let (own, wide) = (size(&drawn.sheet), size(&other.sheet));
+            let shift = drawn.low - other.low;
+            let dots = (0..own.x * own.y).map(|index| {
+                let at = IVec2::new(index % own.x, own.y - 1 - index / own.x) + shift;
+                if at.min_element() < 0 || at.cmpge(wide).any() {
+                    return [0; 4];
+                }
+                let start = ((wide.y - 1 - at.y) * wide.x + at.x) as usize * 4;
+                std::array::from_fn(|part| other.sheet.rgba[start + part])
+            });
+            dots.collect::<Vec<_>>()
+        });
+        let light = |dot: &[u8; 4]| dot.iter().take(3).map(|part| u32::from(*part)).sum::<u32>();
+        let leaves = summer.iter().zip(&under).map(|(leaf, under)| {
+            // Самый тёмный лист и самый светлый по сумме каналов.
+            let tone = light(leaf).saturating_sub(150) / 42;
+            (leaf != under).then_some(Some(tone.min(5) as u8))
+        });
+        Some(Self {
+            dots: leaves.collect(),
+            under,
+            kind: Kind::Orchard,
+            ups: Vec::new(),
+            other: [summer, bloom],
+        })
+    }
+
+    /// Цвет точки плодового дерева. Плоды снимают, когда желтеет первый лист.
+    fn orchard_color(&self, index: usize, at: IVec2, foliage: Foliage, old: [u8; 4]) -> [u8; 4] {
+        let now = foliage.leaves(0.0);
+        let luck = speck(3, at);
+        let [summer, bloom] = &self.other;
+        if !now.holds(luck) {
+            return self.under[index];
+        }
+        match self.dots[index] {
+            _ if luck < now.fresh => bloom[index],
+            Some(Some(tone)) if luck < now.turned => {
+                palette::rgba(GOLD[usize::from(tone)]).unwrap_or(old)
+            }
+            _ if now.turned > 0.0 || now.fresh > 0.0 => summer[index],
+            _ => old,
+        }
     }
 
     /// Цветы и их листья — это всё, чем клумба отличается от пустой чаши.
@@ -176,7 +233,27 @@ impl Leaves {
             ups: (0..count)
                 .map(|index| below(index).map_or(Up::No, |place| empty.ups[place]))
                 .collect(),
+            other: Default::default(),
         })
+    }
+
+    /// Бутоны и листья клумбы на картинке из Blender лежат иначе, чем по файлу RON.
+    pub fn follow_look(&mut self, drawn: &Drawn) {
+        if self.kind != Kind::Bed {
+            return;
+        }
+        let greens = ['f', 'g', 'G', 'z', 'B'].map(palette::rgba);
+        // Бутон бывает и там, где по RON голая земля: под ним она и останется.
+        let blooms = ['r', 'R', 'o', 'p', 'y'].map(palette::rgba);
+        for (dot, shown) in self.dots.iter_mut().zip(drawn.sheet.rgba.chunks_exact(4)) {
+            let is_one_of =
+                |colors: &[Option<[u8; 4]>]| colors.iter().flatten().any(|c| c == shown);
+            if dot.is_some() {
+                *dot = Some(Some(if is_one_of(&greens) { 0 } else { BLOOM }));
+            } else if is_one_of(&blooms) {
+                *dot = Some(Some(BLOOM));
+            }
+        }
     }
 
     /// Цвет точки клумбы: отцветшие головки зеленеют, потом всё желтеет и пропадает.
@@ -200,6 +277,9 @@ impl Leaves {
             let color = |symbol| palette::rgba(symbol).expect("цвет есть в палитре");
             [['T', 'д', 'ж', 'з', 'и', 'й'].map(color), GOLD.map(color)]
         });
+        if self.kind == Kind::Orchard {
+            return self.orchard_color(index, at, foliage, old);
+        }
         let Some(leaf) = self.dots[index] else {
             return old;
         };
@@ -272,7 +352,7 @@ impl Picture {
             let leaves = self
                 .leaves
                 .as_ref()
-                .filter(|leaves| leaves.kind == Kind::Linden);
+                .filter(|leaves| matches!(leaves.kind, Kind::Linden | Kind::Orchard));
             leaves.is_some_and(|leaves| leaves.dots[index].is_some() || leaves.under[index][3] > 0)
                 && look.foliage.leaves(LINDEN_LATE).fallen > 0.5
         };
@@ -359,6 +439,7 @@ pub(in crate::world) fn dress_buildings(
 
 #[cfg(test)]
 mod tests {
+    use super::super::buildings::Fruit;
     use super::*;
 
     fn whole(building: Building, moment: f32, lying: f32) -> PixelSheet {
@@ -379,6 +460,23 @@ mod tests {
         assert_eq!(count(Building::Hedge, 2.5), count(Building::Hedge, 0.5));
         let hedge = |moment| whole(Building::Hedge, moment, 0.0).rgba;
         assert!(hedge(2.5) != hedge(0.5));
+    }
+
+    #[test]
+    fn orchards_bloom_bear_fruit_and_stand_bare() {
+        let apple = Building::Orchard(Fruit::Apple);
+        let red = |moment| {
+            let fruit = ['r', 'R'].map(|color| palette::rgba(color).unwrap());
+            let sheet = whole(apple, moment, 0.0);
+            let dots = sheet.rgba.chunks(4);
+            dots.filter(|dot| fruit.iter().any(|color| color == dot))
+                .count()
+        };
+        assert!(red(0.5) > 20, "{}", red(0.5));
+        assert_eq!((red(1.9), red(2.5)), (0, 0));
+        assert!(whole(apple, 3.5, 0.0).rgba != whole(apple, 0.5, 0.0).rgba);
+        let (summer, winter) = (whole(apple, 0.5, 0.0), whole(apple, 2.5, 0.0));
+        assert!(solid(&winter) > 50 && solid(&winter) < solid(&summer) / 2);
     }
 
     #[test]

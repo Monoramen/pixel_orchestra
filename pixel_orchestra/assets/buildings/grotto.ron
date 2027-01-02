@@ -18,10 +18,10 @@
         Block(at: (0, 0, -10), size: (308, 24, 95), skin: Wild),
         Block(at: (0, 0, 85), size: (308, 24, 1), skin: Slabs(step: (10, 10), colors: ('(', 'Ъ', 'Ё'), seam: ')')),
         Block(at: (52, 19, 86), size: (204, 5, 4), skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
-        Block(at: (52, 19, 90), size: (204, 5, 10), skin: Balusters),
-        Block(at: (52, 19, 100), size: (204, 5, 3), skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
+        Block(at: (52, 19, 90), size: (204, 5, 14), skin: Balusters),
+        Block(at: (52, 19, 104), size: (204, 5, 3), skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
         Group(at: [(100, 18, 86), (151, 18, 86), (202, 18, 86)], parts: [
-            Block(at: (0, 0, 0), size: (6, 7, 18), skin: Trim),
+            Block(at: (0, 0, 0), size: (6, 7, 22), skin: Trim),
         ]),
         // Площадка под стеной и чаша на ней.
         Arc(at: (154, 24, 0), radii: (0, 60), turn: (0, 180), up: (34, 34), deep: 10, skin: Slabs(step: (10, 10), colors: ('(', 'Ъ', 'Ё'), seam: ')')),

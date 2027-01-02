@@ -1,4 +1,4 @@
-//! Выбор и нажатие кнопок: одинаковы на поляне и на паузе.
+//! Выбор и нажатие кнопок: одинаковы в меню и на паузе.
 
 use bevy::{ecs::system::SystemParam, prelude::*};
 
@@ -82,12 +82,11 @@ impl<B: Copy + PartialEq> Choice<B> {
         self.pressed.take().filter(|button| over == Some(*button))
     }
 
-    /// `clock` — секунды: от них поворачивается кольцо выбранной кнопки.
-    pub fn look(&self, button: B, clock: f32) -> Look {
+    pub fn look(&self, button: B) -> Look {
         if self.pressed == Some(button) {
             Look::Pressed
         } else if self.focus == button {
-            Look::Selected { turn: clock * 0.4 }
+            Look::Selected
         } else {
             Look::Rest
         }

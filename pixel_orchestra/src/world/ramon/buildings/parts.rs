@@ -53,6 +53,28 @@ fn bricks(face: Face, dot: IVec3) -> char {
     }
 }
 
+/// Кладка ограды, которой больше ста лет: тёмные от обжига кирпичи и выцветшие.
+fn old_bricks(face: Face, dot: IVec3) -> char {
+    let along = if face == Face::South { dot.x } else { dot.y };
+    let row = dot.z.div_euclid(4);
+    let from = along + row.rem_euclid(2) * 4;
+    let is_seam = dot.z.rem_euclid(4) == 0 || from.rem_euclid(8) == 0;
+    if face == Face::Top || is_seam {
+        return bricks(face, dot);
+    }
+    let color = match hash(0, 152, IVec2::new(from.div_euclid(8), row)) % 100 {
+        0..=8 => 'И',
+        9..=14 => 'Ю',
+        _ => return bricks(face, dot),
+    };
+    match (face, color) {
+        (Face::South, _) => color,
+        // Выцветший кирпич в тени от обычного почти не отличается.
+        (_, 'Ю') => 'Й',
+        _ => 'Ц',
+    }
+}
+
 fn plain(top: char, south: char, east: char) -> impl Fn(Face, IVec3) -> char + 'static {
     move |face, _| match face {
         Face::Top => top,
@@ -110,8 +132,8 @@ fn slate(size: IVec3, face: Face, dot: IVec3) -> char {
     };
     let is_lit = matches!(side, Side::South | Side::West);
     let [light, main, grey, dark] = match is_lit {
-        true => ['E', 'D', 'x', 'A'],
-        false => ['D', 'A', 'q', '5'],
+        true => ['^', '~', '!', '!'],
+        false => ['!', '@', '<', '<'],
     };
     // Рёбра там, где соседние скаты сходятся: до двух краёв одинаково далеко.
     let from_x = dot.x.min(size.x - dot.x);
@@ -121,7 +143,7 @@ fn slate(size: IVec3, face: Face, dot: IVec3) -> char {
     }
     let place = IVec2::new(along, dot.z * 3);
     if smooth(0, 151, place, 23.0) > 0.7 && !hash(0, 152, place / 2).is_multiple_of(3) {
-        return if is_lit { ']' } else { '[' };
+        return if is_lit { '!' } else { '<' };
     }
     if dot.z % 9 == 0 || along.rem_euclid(6) == 0 {
         dark
@@ -293,16 +315,49 @@ fn tent_sheets(way: IVec2, along: i32, edge: i32) -> char {
 }
 
 /// Плоская железная крыша за парапетом.
-fn deck(place: IVec3) -> char {
+pub fn deck(place: IVec3) -> char {
     if place.x % 24 == 0 { '@' } else { '!' }
 }
 
 impl Skin {
+    /// Рисуется ли тело без контура: в нём всё тоньше двух-трёх точек.
+    pub fn is_fine(&self) -> bool {
+        matches!(self, Self::Balusters | Self::Picture { is_fine: true, .. })
+    }
+
     /// Цвет точки тела размером `size`.
     pub fn color(&self, size: IVec3, face: Face, dot: IVec3) -> char {
         let along = if face == Face::South { dot.x } else { dot.y };
         match self {
             Self::Brick => bricks(face, dot),
+            Self::OldBrick => old_bricks(face, dot),
+            Self::Teeth => {
+                let color = match (face, along.rem_euclid(6)) {
+                    (Face::Top, _) => 'Ж',
+                    (_, 0..=2) if dot.z == size.z - 1 => 'Г',
+                    (_, 0..=2) => 'Д',
+                    _ => 'Ц',
+                };
+                if face == Face::East {
+                    shaded(color)
+                } else {
+                    color
+                }
+            }
+            Self::Panelled => {
+                let wide = if face == Face::South { size.x } else { size.y };
+                // До края филёнки: слева и сверху на неё падает тень, справа и снизу лежит свет.
+                let (from, to) = (along - 2, wide - 3 - along);
+                let (low, high) = (dot.z - 6, size.z - 3 - dot.z);
+                let is_inside = from.min(to).min(low).min(high) >= 0;
+                match face {
+                    Face::South if is_inside && (from == 0 || high == 0) => 'Ъ',
+                    Face::South if is_inside && (to == 0 || low == 0) => 'ё',
+                    Face::East if is_inside && (from == 0 || high == 0) => 'Ё',
+                    Face::East if is_inside && (to == 0 || low == 0) => 'Ь',
+                    _ => trim(face, dot),
+                }
+            }
             Self::Globe => lit_globe(face),
             Self::Trim => trim(face, dot),
             Self::Stones => match face {
@@ -412,7 +467,7 @@ impl Skin {
                 let is_bar = dot.z == 0 || dot.z == size.z - 1 || (dot.x + dot.y) % step == 0;
                 if is_bar { color.0 } else { TRANSPARENT }
             }
-            Self::Picture { south, east } => match (face, east) {
+            Self::Picture { south, east, .. } => match (face, east) {
                 (Face::South, _) => south.at(dot.x, dot.z),
                 (_, Some(east)) => east.at(dot.y, dot.z),
                 _ => match south.at(along, dot.z) {
@@ -492,6 +547,27 @@ impl Skin {
     }
 }
 
+/// Гроздь листьев стриженой изгороди: каждая светлее слева сверху, а низ стены в тени.
+fn hedge_leaf(face: Face, dot: IVec3, up: f32) -> char {
+    const TONES: [char; 6] = ['T', 'д', 'ж', 'з', 'и', 'й'];
+    let (along, across, base) = match face {
+        Face::Top => (dot.x, dot.y, 3.6),
+        Face::South => (dot.x, dot.z, 1.7 + 1.2 * up),
+        _ => (dot.y, dot.z, 0.8 + 1.1 * up),
+    };
+    let row = across.div_euclid(3);
+    let along = along + (hash(0, 158, IVec2::new(row, 0)) % 4) as i32;
+    let bunch = IVec2::new(along.div_euclid(4), row);
+    let own = (hash(0, 159, bunch) % 100) as f32 / 100.0 - 0.5;
+    let light = match (along.rem_euclid(4), across.rem_euclid(3)) {
+        (0 | 1, 2) => 1.0,
+        (3, _) | (_, 0) => -1.0,
+        _ => 0.0,
+    };
+    let tone = (base + own * 1.4 + light).round().clamp(0.0, 5.0);
+    TONES[tone as usize]
+}
+
 /// Плющ: чем выше, тем уже и реже.
 fn ivy(size: IVec3, along: i32, face: Face, dot: IVec3) -> char {
     let wide = size.x.max(size.y);
@@ -508,6 +584,66 @@ fn ivy(size: IVec3, along: i32, face: Face, dot: IVec3) -> char {
         0 => 'Я',
         _ => clipped(leaves(face, dot)),
     }
+}
+
+/// Плющ на куске ограды: побеги поднимаются по лицевой стороне, самые длинные перевешиваются
+/// через плиту. `size` — длина и толщина ряда.
+pub fn creeper(model: &mut Model, is_wide: bool, size: IVec2, h: i32, seed: u32) {
+    let IVec2 { x: long, y: thick } = size;
+    let pick = |salt, count: i32| (hash(seed, salt, IVec2::ZERO) % count.max(1) as u32) as i32;
+    let half = 13 + pick(153, 9);
+    let middle = half / 2 + pick(154, long - half);
+    let shoot = move |along: i32| {
+        let out = (along - middle) as f32 / half as f32;
+        let own = hash(seed, 155, IVec2::new(along.div_euclid(3), 0)) % 100;
+        let up = (1.0 - out * out).max(0.0) * (0.45 + own as f32 / 110.0);
+        ((up * h as f32 * 1.15) as i32).min(h)
+    };
+    // Лицо ряда — южная или восточная сторона.
+    let turn = move |dot: IVec2| match is_wide {
+        true => (dot.x, dot.y),
+        false => (dot.y, thick - 1 - dot.x),
+    };
+    let heights = move |dot: IVec2| {
+        let (along, deep) = turn(dot);
+        let up = shoot(along);
+        let tuft = hash(
+            seed,
+            156,
+            IVec2::new(along, deep).div_euclid(IVec2::splat(2)),
+        ) % 5;
+        match deep {
+            0 => up,
+            1..=5 if up >= h - 2 - deep && tuft > 1 => h + (tuft as i32 - 2) / 2,
+            _ => 0,
+        }
+    };
+    let size = if is_wide {
+        size
+    } else {
+        IVec2::new(thick, long)
+    };
+    model.field(
+        IVec3::ZERO,
+        size.extend(h + 2),
+        heights,
+        move |face, dot| {
+            let (along, deep) = turn(dot.truncate());
+            let leaf = IVec2::new(along, dot.z).div_euclid(IVec2::splat(2));
+            let edge = shoot(along) - dot.z;
+            // К концам побегов листья реже, и между ними виден кирпич.
+            let holes = if deep > 0 {
+                0
+            } else {
+                10 + (24 - edge.min(24)) as u32
+            };
+            match hash(seed, 157, leaf) % 100 {
+                luck if luck < holes => TRANSPARENT,
+                98.. => 'Я',
+                _ => clipped(leaves(face, dot)),
+            }
+        },
+    );
 }
 
 /// Стриженая зелень желтее деревьев: те же пучки в цветах молодой липы.
@@ -595,25 +731,32 @@ fn cave(w: i32, h: i32, x: i32, y: i32) -> char {
     }
 }
 
-/// Точёный столбик: пузатый снизу, с тонкой шейкой.
+/// Точёный столбик балюстрады сверху вниз: плинт, шейка, «груша» и капитель. Профиль снят
+/// с модели из `tools/ramon/fences.py`, свет падает слева.
+const BALUSTER: [&[u8; 8]; 11] = [
+    b".abbcd..",
+    b"..bcd...",
+    b"..bcd...",
+    b"..bcd...",
+    b".bbccd..",
+    b".abbcd..",
+    b".abbcd..",
+    b".bbccd..",
+    b"..bcd...",
+    b"..bcd...",
+    b".abbcd..",
+];
+
 fn baluster(face: Face, along: i32, up: i32, h: i32) -> char {
-    const STEP: i32 = 6;
-    let half = match up * 8 / h.max(1) {
-        0 | 7 => 2,
-        1 | 5 | 6 => 1,
-        _ => 2,
+    let rows = BALUSTER.len() as i32;
+    let row = &BALUSTER[(rows - 1 - (up * rows / h.max(1)).min(rows - 1)) as usize];
+    let tones = match face {
+        Face::South => ['ё', 'Ы', 'Ь', 'Ъ'],
+        _ => ['Ы', 'Ь', 'Ъ', 'Ё'],
     };
-    let x = along.rem_euclid(STEP) - 2;
-    let (is_here, is_dark) = match half {
-        2 => ((-2..2).contains(&x), x == 1),
-        _ => ((-1..1).contains(&x), x == 0),
-    };
-    match (is_here, is_dark, face) {
-        (false, ..) => TRANSPARENT,
-        (_, false, Face::South) => 'Ы',
-        (_, true, Face::South) => 'Ь',
-        (_, false, _) => 'Ъ',
-        _ => 'Ё',
+    match row[along.rem_euclid(8) as usize] {
+        b'.' => TRANSPARENT,
+        tone => tones[usize::from(tone - b'a')],
     }
 }
 
@@ -1171,12 +1314,8 @@ impl Model {
         };
         self.field(place, size, heights, move |face, dot| {
             // Рисунок листвы идёт по карте, а не по кускам: стыков не видно.
-            let dot = dot + place;
-            let is_low = dot.z - place.z <= size.z - 4;
-            clipped(match face {
-                Face::Top if is_low => leaves(Face::South, dot),
-                face => leaves(face, dot),
-            })
+            let up = dot.z as f32 / size.z as f32;
+            hedge_leaf(face, dot + place, up)
         });
     }
 
@@ -1428,11 +1567,33 @@ pub fn pier(
         Turn::South => Face::South,
         Turn::East => Face::East,
     };
+    // Точка лицевой стороны: `along` — от левого края столба, `up` — от земли.
+    let face_of = move |along: i32, up: i32| {
+        // Стрельчатая ниша: каждую дугу чертят из пяты другой, наверху они сходятся остриём.
+        let inner = side as f32 / 2.0 - 2.0;
+        let from = (along as f32 + 0.5 - side as f32 / 2.0).abs();
+        let rise = (up + 5 - h).max(0) as f32;
+        let bow = (from + inner).hypot(rise) - 2.0 * inner;
+        match bow {
+            ..-1.0 if bow > -2.0 && up >= h - 5 => 'И',
+            ..-1.0 => match brick(along, up) {
+                'Г' => 'Д',
+                color => color,
+            },
+            ..0.0 => 'Ц',
+            ..2.0 if up >= h - 8 && (along + up) % 3 == 0 => 'Д',
+            ..2.0 if up >= h - 8 => 'Г',
+            _ => brick(along, up),
+        }
+    };
+    let lit = move |face: Face, color: char| match face {
+        Face::South => color,
+        _ => shaded(color),
+    };
     model.block(IVec3::ZERO, at(side, side, h), move |face, dot| {
         let along = if face == Face::South { dot.x } else { dot.y };
-        let is_edge = along == 2 || along == side - 3;
         match face {
-            _ if face == front && is_edge && dot.z < h - 4 => 'Ц',
+            _ if face == front => lit(face, face_of(along, dot.z)),
             _ => bricks(face, dot),
         }
     });
@@ -1447,7 +1608,21 @@ pub fn pier(
         });
     }
     // Плечи, на которые опирается крыша.
-    model.block(at(-1, -1, h - 4), at(side + 2, side + 2, 4), bricks);
+    model.block(
+        at(-1, -1, h - 4),
+        at(side + 2, side + 2, 4),
+        move |face, dot| {
+            let along = if face == Face::South { dot.x } else { dot.y };
+            match face {
+                _ if face == front => lit(face, face_of(along - 1, dot.z + h - 4)),
+                Face::Top => 'Ж',
+                // Ряд кирпича на ребро, под ним тень напуска.
+                _ if dot.z == 0 => lit(face, 'Ц'),
+                _ if along % 3 == 0 => lit(face, 'Б'),
+                _ => lit(face, 'Д'),
+            }
+        },
+    );
     let sides = turn.sides(GABLED);
     // `turn` поворачивает вокруг угла, поэтому столб возвращается на своё место.
     let put = |place: IVec3, size: IVec3| {
@@ -1472,17 +1647,17 @@ pub fn pier(
         let along = if face == Face::South { dot.x } else { dot.y };
         let from = (2 * along + 1 - wide).abs();
         let under = rise - from * rise / wide - dot.z;
-        let color = match under {
-            ..3 => 'Г',
-            3..=4 => 'Ц',
-            _ => return bricks(face, dot),
-        };
-        if face == Face::East {
-            shaded(color)
-        } else {
-            color
-        }
+        lit(
+            face,
+            match under {
+                ..2 => 'И',
+                _ => face_of(along - 1, dot.z + h),
+            },
+        )
     });
+    // Коньковая накладка, у щипца она чуть выступает.
+    let (corner, size) = put(at(side / 2 - 1, 0, h + rise), at(2, side + 2, 2));
+    model.block(corner, size, plain('~', '!', '@'));
     let Some(up) = globe else {
         return;
     };

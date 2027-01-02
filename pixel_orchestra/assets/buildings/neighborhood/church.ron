@@ -1,0 +1,59 @@
+// Церковь Николая Чудотворца: с юга колокольня со входом, за ней храм с синей главой.
+(
+    size: (152, 284),
+    shadow: 60,
+    body: Parts([
+        // Алтарь с севера, храм и трапезная между ним и колокольней.
+        Walls(
+            at: (26, 222, 0), size: (100, 50, 58),
+            east: [Rect(x: [0], y: 9, size: (50, 49), color: 'w'), Arched(x: [25], y: 20, size: (15, 27), frame: 'ё', bar: '@')],
+        ),
+        Roof(at: (22, 218, 58), size: (108, 58, 20), shape: Hipped),
+        Walls(
+            at: (38, 62, 0), size: (76, 40, 62),
+            south: [Rect(x: [0], y: 9, size: (76, 53), color: 'w')],
+            east: [Rect(x: [0], y: 9, size: (40, 53), color: 'w'), Arched(x: [20], y: 20, size: (15, 30), frame: 'ё', bar: '@')],
+        ),
+        Roof(at: (34, 62, 62), size: (84, 42, 24), shape: Gabled),
+        Walls(
+            at: (14, 100, 0), size: (124, 124, 92),
+            south: [
+                Rect(x: [0], y: 9, size: (124, 83), color: 'w'), Quoins(true, true),
+                Arched(x: [13, 111], y: 24, size: (13, 34), frame: 'ё', bar: '@'), Dentils(83),
+            ],
+            east: [
+                Rect(x: [0], y: 9, size: (124, 83), color: 'w'), Quoins(true, true),
+                Arched(x: [26, 62, 98], y: 24, size: (17, 38), frame: 'ё', bar: '@'), Dentils(83),
+            ],
+        ),
+        Block(at: (11, 97, 92), size: (130, 130, 5), skin: Trim),
+        Roof(at: (8, 94, 97), size: (136, 136, 30), shape: Hipped),
+        Drum(at: (52, 138, 112), size: (48, 48, 44), skin: Masonry('w', 'ё')),
+        Drum(at: (49, 135, 154), size: (54, 54, 4), skin: Masonry('ё', 'ё')),
+        Ball(at: (48, 134, 148), size: (56, 56, 56), skin: Plain('~', '!', '@')),
+        ConeRoof(at: (62, 148, 196), side: 28, h: 20, pole: 14),
+        // Колокольня.
+        Walls(
+            at: (46, 16, 0), size: (60, 50, 104),
+            south: [
+                Rect(x: [0], y: 9, size: (60, 95), color: 'w'), Quoins(true, true),
+                PanelDoor(x: 30, y: 6, size: (23, 40)), Hood(x: [30], y: 54, w: 33),
+                Oculus(x: [30], y: 74, r: 7), Dentils(95),
+            ],
+            east: [
+                Rect(x: [0], y: 9, size: (50, 95), color: 'w'), Quoins(true, true),
+                Arched(x: [25], y: 24, size: (13, 30), frame: 'ё', bar: '@'), Dentils(95),
+            ],
+        ),
+        Block(at: (43, 13, 104), size: (66, 56, 5), skin: Trim),
+        Walls(
+            at: (52, 20, 109), size: (48, 42, 48),
+            south: [Rect(x: [0], y: 0, size: (48, 48), color: 'w'), Arched(x: [24], y: 6, size: (21, 34), frame: 'ё', bar: 'z')],
+            east: [Rect(x: [0], y: 0, size: (42, 48), color: 'w'), Arched(x: [21], y: 6, size: (21, 34), frame: 'ё', bar: 'z')],
+        ),
+        Block(at: (49, 17, 157), size: (54, 48, 4), skin: Trim),
+        Roof(at: (49, 17, 161), size: (54, 48, 40), shape: Hipped),
+        ConeRoof(at: (67, 32, 192), side: 18, h: 24, pole: 14),
+        Flight(at: (58, 4, 0), size: (36, 12, 6), steps: 3, deep: 6, skin: Plain('a', 'i', 'x')),
+    ]),
+)

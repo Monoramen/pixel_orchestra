@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 
 use super::TRACKS;
-use crate::sequencer::LOOKAHEAD;
+use crate::{sequencer::LOOKAHEAD, synth::Delay};
 
 /// Удар дорожки: одна нота или аккорд.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,7 +52,7 @@ impl Beats {
                 last[beat.track] = Some(*beat);
             }
             // Слишком далёкий удар остался от прежнего звукового устройства: часы начались сначала.
-            beat.start > now && beat.start <= now + LOOKAHEAD
+            beat.start > now && beat.start <= now + LOOKAHEAD + Delay::LONGEST
         });
     }
 

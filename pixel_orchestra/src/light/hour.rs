@@ -20,10 +20,10 @@ impl Hour {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Morning => "УТРО",
-            Self::Day => "ДЕНЬ",
-            Self::Evening => "ВЕЧЕР",
-            Self::Night => "НОЧЬ",
+            Self::Morning => "Утро",
+            Self::Day => "День",
+            Self::Evening => "Вечер",
+            Self::Night => "Ночь",
         }
     }
 

@@ -177,7 +177,7 @@ fn right_hand(root: u8, keys: &[u8]) -> Vec<u8> {
 }
 
 /// Ставит аккорд так, чтобы голоса сдвинулись как можно меньше.
-fn lead(before: &[u8], classes: &[u8]) -> Vec<u8> {
+pub(crate) fn lead(before: &[u8], classes: &[u8]) -> Vec<u8> {
     let place = |first: usize| {
         let class = |index: usize| classes[(first + index) % classes.len()];
         let lowest = LOWEST_VOICE.start + (class(0) + 12 - LOWEST_VOICE.start % 12) % 12;

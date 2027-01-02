@@ -1,0 +1,62 @@
+// Светлый дом под оцинковкой, во дворе бассейн.
+(
+    size: (175, 190),
+    shadow: 36,
+    body: Parts([
+        // Бассейн во дворе перед домом: борт, вода и лесенка.
+        Block(at: (60, 4, 0), size: (104, 56, 3), skin: Plain('a', 'i', 'x')),
+        Block(at: (66, 10, 3), size: (92, 44, 1), skin: Plain('w', 'l', 'm')),
+        Block(at: (70, 14, 4), size: (84, 36, 1), skin: Plain('c', 'c', 'u')),
+        Group(
+            at: [(78, 20, 5), (104, 32, 5), (126, 22, 5)],
+            parts: [Block(at: (0, 0, 0), size: (14, 2, 1), skin: Plain('C', 'C', 'c'))],
+        ),
+        Group(
+            at: [(152, 26, 4), (152, 34, 4)],
+            parts: [Block(at: (0, 0, 0), size: (2, 2, 12), skin: Plain('w', 'l', 'm'))],
+        ),
+        Walls(
+            at: (8, 76, 0), size: (158, 106, 58),
+            south: [
+                Rect(x: [0], y: 0, size: (158, 58), color: 'w'),
+                Rect(x: [0], y: 14, size: (158, 1), color: 'l'),
+                Rect(x: [0], y: 19, size: (158, 1), color: 'l'),
+                Rect(x: [0], y: 24, size: (158, 1), color: 'l'),
+                Rect(x: [0], y: 29, size: (158, 1), color: 'l'),
+                Rect(x: [0], y: 34, size: (158, 1), color: 'l'),
+                Rect(x: [0], y: 39, size: (158, 1), color: 'l'),
+                Rect(x: [0], y: 44, size: (158, 1), color: 'l'),
+                Rect(x: [0], y: 49, size: (158, 1), color: 'l'),
+                Rect(x: [0], y: 54, size: (158, 1), color: 'l'),
+                Rect(x: [0], y: 0, size: (158, 8), color: 'x'),
+                Rect(x: [0], y: 8, size: (158, 2), color: 'i'),
+                Casement(x: [28, 60, 126], y: 20, size: (24, 26)),
+                PanelDoor(x: 92, y: 8, size: (20, 36)),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (106, 58), color: 'w'),
+                Rect(x: [0], y: 14, size: (106, 1), color: 'l'),
+                Rect(x: [0], y: 19, size: (106, 1), color: 'l'),
+                Rect(x: [0], y: 24, size: (106, 1), color: 'l'),
+                Rect(x: [0], y: 29, size: (106, 1), color: 'l'),
+                Rect(x: [0], y: 34, size: (106, 1), color: 'l'),
+                Rect(x: [0], y: 39, size: (106, 1), color: 'l'),
+                Rect(x: [0], y: 44, size: (106, 1), color: 'l'),
+                Rect(x: [0], y: 49, size: (106, 1), color: 'l'),
+                Rect(x: [0], y: 54, size: (106, 1), color: 'l'),
+                Rect(x: [0], y: 0, size: (106, 8), color: 'x'),
+                Rect(x: [0], y: 8, size: (106, 2), color: 'i'),
+                Casement(x: [30, 76], y: 20, size: (24, 24)),
+            ],
+        ),
+        Block(at: (4, 72, 58), size: (166, 114, 3), skin: Plain('l', 'm', 'x')),
+        Roof(
+            at: (0, 68, 61), size: (175, 122, 40), shape: Ridged,
+            skin: Gabled(gable: 'w', tones: ('w', 'l', 'm'), step: 12),
+        ),
+        Block(at: (76, 64, 48), size: (34, 14, 3), skin: Plain('l', 'm', 'x')),
+        Chimney(at: (44, 126, 86), h: 32),
+        Bush(at: (16, 62, 0), side: 20),
+        Bush(at: (10, 20, 0), side: 22),
+    ]),
+)

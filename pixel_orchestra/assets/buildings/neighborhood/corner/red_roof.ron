@@ -1,0 +1,34 @@
+// Светлый дом под новой ярко-красной крышей.
+(
+    size: (135, 130),
+    shadow: 36,
+    body: Parts([
+        Walls(
+            at: (8, 12, 0), size: (119, 106, 58),
+            south: [
+                Rect(x: [0], y: 0, size: (119, 58), color: 'I'),
+                Rect(x: [0], y: 0, size: (119, 8), color: 'x'),
+                Rect(x: [0], y: 8, size: (119, 2), color: 'i'),
+                Casement(x: [26, 94], y: 20, size: (24, 24)),
+                PanelDoor(x: 60, y: 8, size: (18, 34)),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (106, 58), color: 'I'),
+                Rect(x: [0], y: 0, size: (106, 8), color: 'x'),
+                Rect(x: [0], y: 8, size: (106, 2), color: 'i'),
+                Casement(x: [30, 76], y: 20, size: (24, 24)),
+            ],
+        ),
+        Block(at: (4, 8, 58), size: (127, 114, 3), skin: Plain('w', 'Ч', 'Ш')),
+        Roof(
+            at: (0, 4, 61), size: (135, 122, 46), shape: Hipped,
+            skin: Gabled(gable: 'I', tones: ('&', 'r', 'R'), step: 11),
+        ),
+        Block(at: (44, 0, 48), size: (32, 16, 3), skin: Plain('&', 'r', 'R')),
+        Flight(at: (48, 2, 0), size: (24, 10, 8), steps: 2, deep: 8, skin: Plain('a', 'i', 'x')),
+        Chimney(at: (92, 76, 84), h: 34),
+        Lantern(at: (78, 9, 34), glass: 'λ'),
+        Bush(at: (14, 2, 0), side: 16),
+        Bush(at: (100, 2, 0), side: 18),
+    ]),
+)

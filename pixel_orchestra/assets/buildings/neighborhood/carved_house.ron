@@ -1,0 +1,70 @@
+// Сруб с резными наличниками, мезонином и крытым крыльцом.
+(
+    size: (160, 128),
+    shadow: 38,
+    body: Parts([
+        Walls(
+            at: (6, 34, 0), size: (148, 88, 62),
+            south: [
+                Logs, LogEnds([0, 104, 142]), Fieldstone(10),
+                Carved(x: [24, 55, 86], y: 23, size: (14, 22), frame: 'O', edge: 'ы'),
+                Rect(x: [18, 25, 80, 87], y: 24, size: (5, 13), color: 'L'),
+                Rect(x: [49, 56], y: 24, size: (5, 13), color: 'Э'),
+                Rect(x: [49, 56], y: 31, size: (5, 6), color: 'λ'),
+                PanelDoor(x: 126, y: 9, size: (19, 36)),
+            ],
+            east: [
+                Logs, LogEnds([0, 82]), Fieldstone(10),
+                Carved(x: [25, 62], y: 23, size: (16, 22), frame: 'Ч', edge: 'ы'),
+                Rect(x: [18, 26, 55, 63], y: 24, size: (6, 13), color: 'L'),
+            ],
+        ),
+        Block(at: (4, 32, 60), size: (152, 92, 3), skin: Plain('Ч', 'ы', 'ъ')),
+        Block(at: (2, 30, 63), size: (156, 96, 3), skin: Plain('~', 'Ч', 'Ш')),
+        Roof(
+            at: (0, 28, 66), size: (160, 100, 46), shape: Ridged,
+            skin: Gabled(gable: 'ы', tones: ('~', '!', '@'), step: 13),
+        ),
+        // Светёлка над средним окном.
+        Walls(
+            at: (40, 31, 66), size: (42, 28, 27),
+            south: [
+                Rect(x: [0], y: 0, size: (42, 27), color: 'ы'),
+                Rect(x: [1, 39], y: 0, size: (2, 27), color: 'O'),
+                Window(x: [21], y: 3, size: (18, 20), bar: 'ы'),
+            ],
+            east: [Rect(x: [0], y: 0, size: (28, 27), color: 'ы')],
+        ),
+        Roof(at: (36, 27, 93), size: (50, 48, 19), shape: Gabled, skin: Gabled(gable: 'ь', tones: ('^', '!', '@'), step: 12)),
+        Roof(at: (36, 26, 93), size: (50, 2, 19), shape: Gabled, skin: Slopes('Ч', 'Ч')),
+        Roof(at: (41, 25, 93), size: (40, 2, 15), shape: Gabled, skin: Slopes('ы', 'ы')),
+        Block(at: (59, 24, 98), size: (4, 1, 4), skin: Plain('O', 'O', 'ы')),
+        // Вентиляционное окошко на торце и печная труба.
+        Block(at: (159, 69, 72), size: (2, 18, 16), skin: Plain('Ш', 'Щ', 'Ч')),
+        Block(at: (161, 71, 74), size: (1, 14, 12), skin: Grille(step: 3, color: '<')),
+        Block(at: (108, 72, 97), size: (14, 13, 34), skin: Brick),
+        Block(at: (106, 70, 131), size: (18, 17, 4), skin: Plain('Ч', 'Ь', 'Ё')),
+        Block(at: (110, 74, 135), size: (10, 9, 1), skin: Plain('K', 'B', 'B')),
+        // Ступени, точёные стойки, крыша крыльца.
+        Block(at: (110, 14, 0), size: (44, 20, 9), skin: Plain('t', 'b', 'B')),
+        Flight(at: (117, 0, 0), size: (30, 14, 9), steps: 3, deep: 9, skin: Plain('9', '7', '6')),
+        Group(
+            at: [(111, 15, 9), (149, 15, 9)],
+            parts: [
+                Block(at: (0, 0, 0), size: (4, 4, 43), skin: Plain('Ч', 'O', 'ь')),
+                Block(at: (-1, -1, 0), size: (6, 6, 13), skin: Plain('Ч', 'ы', 'ъ')),
+                Block(at: (-1, -1, 36), size: (6, 6, 5), skin: Plain('Ч', 'ы', 'ъ')),
+                Block(at: (1, 4, 0), size: (2, 15, 13), skin: Grille(step: 4, color: 'O')),
+            ],
+        ),
+        Block(at: (108, 11, 51), size: (48, 23, 3), skin: Plain('Ч', 'O', 'ь')),
+        Roof(at: (106, 9, 54), size: (52, 27, 14), shape: Hipped, skin: Metal),
+        // Цветы под окнами.
+        Block(at: (12, 19, 0), size: (94, 13, 6), skin: Plain('5', '7', 'b')),
+        Block(at: (14, 20, 6), size: (90, 11, 8), skin: Leaves),
+        Group(
+            at: [(24, 20, 12), (55, 20, 12), (86, 20, 12)],
+            parts: [Flowers(at: (0, 0, 0), side: 12, colors: ['Э', 'r', 'Ч'])],
+        ),
+    ]),
+)

@@ -1,0 +1,26 @@
+// Контейнер для бумаги.
+(
+    size: (18, 15),
+    shadow: 8,
+    body: Parts([
+        Block(at: (3, 2, 0), size: (4, 2, 4), skin: Plain('K', 'z', 'k')),
+        Block(at: (4, 2, 1), size: (2, 2, 2), skin: Plain('i', 'x', 'q')),
+        Block(at: (4, 2, 4), size: (2, 2, 2), skin: Plain('x', 'q', 'K')),
+        Block(at: (3, 11, 0), size: (4, 2, 4), skin: Plain('K', 'z', 'k')),
+        Block(at: (4, 11, 1), size: (2, 2, 2), skin: Plain('i', 'x', 'q')),
+        Block(at: (4, 11, 4), size: (2, 2, 2), skin: Plain('x', 'q', 'K')),
+        Block(at: (12, 2, 0), size: (4, 2, 4), skin: Plain('K', 'z', 'k')),
+        Block(at: (13, 2, 1), size: (2, 2, 2), skin: Plain('i', 'x', 'q')),
+        Block(at: (13, 2, 4), size: (2, 2, 2), skin: Plain('x', 'q', 'K')),
+        Block(at: (12, 11, 0), size: (4, 2, 4), skin: Plain('K', 'z', 'k')),
+        Block(at: (13, 11, 1), size: (2, 2, 2), skin: Plain('i', 'x', 'q')),
+        Block(at: (13, 11, 4), size: (2, 2, 2), skin: Plain('x', 'q', 'K')),
+        Block(at: (1, 1, 5), size: (16, 13, 16), skin: Plain('!', 'u', 'U')),
+        Block(at: (0, 0, 19), size: (18, 15, 3), skin: Plain('~', '!', '@')),
+        Prism(at: (0, 0, 22), size: (18, 15, 4), cut: 2, skin: Plain('!', 'u', 'U')),
+        Block(at: (2, -1, 22), size: (14, 2, 2), skin: Plain('<', 'K', 'z')),
+        Block(at: (5, 0, 10), size: (8, 1, 7), skin: Plain('w', 'Ч', 'Ш')),
+        Block(at: (6, 0, 12), size: (6, 1, 1), skin: Plain('!', '@', '<')),
+        Block(at: (6, 0, 14), size: (6, 1, 1), skin: Plain('!', '@', '<')),
+    ]),
+)

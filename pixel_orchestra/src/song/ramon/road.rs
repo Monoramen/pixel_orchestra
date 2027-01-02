@@ -157,7 +157,7 @@ pub(super) fn arrangement() -> Arrangement {
 }
 
 /// Клавиша отпускается раньше, чем её берут снова, и раньше, чем кончится круг.
-fn settle(mut steps: Vec<Vec<Strike>>) -> Vec<Vec<Strike>> {
+pub(super) fn settle(mut steps: Vec<Vec<Strike>>) -> Vec<Vec<Strike>> {
     const GAP: f64 = 0.02;
     let end = steps.len() as f64;
     let mut next = std::collections::HashMap::new();

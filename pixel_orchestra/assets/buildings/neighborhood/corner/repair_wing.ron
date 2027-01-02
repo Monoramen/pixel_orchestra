@@ -1,0 +1,48 @@
+// Поперечный корпус ремонтного цеха, под синим и серым железом.
+(
+    size: (340, 171),
+    shadow: 36,
+    body: Parts([
+        Walls(
+            at: (4, 4, 0), size: (332, 163, 58),
+            south: [
+                Rect(x: [0], y: 0, size: (332, 58), color: 'a'),
+                Rect(x: [0], y: 15, size: (332, 1), color: 'i'),
+                Rect(x: [0], y: 21, size: (332, 1), color: 'i'),
+                Rect(x: [0], y: 27, size: (332, 1), color: 'i'),
+                Rect(x: [0], y: 33, size: (332, 1), color: 'i'),
+                Rect(x: [0], y: 39, size: (332, 1), color: 'i'),
+                Rect(x: [0], y: 45, size: (332, 1), color: 'i'),
+                Rect(x: [0], y: 51, size: (332, 1), color: 'i'),
+                Rect(x: [0], y: 57, size: (332, 1), color: 'i'),
+                Rect(x: [0], y: 0, size: (332, 10), color: 'x'),
+                Rect(x: [0], y: 10, size: (332, 2), color: 'm'),
+                Gates(x: [60, 284], y: 2, size: (46, 44)),
+                Casement(x: [126, 172, 218], y: 24, size: (34, 22)),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (163, 58), color: 'a'),
+                Rect(x: [0], y: 15, size: (163, 1), color: 'i'),
+                Rect(x: [0], y: 21, size: (163, 1), color: 'i'),
+                Rect(x: [0], y: 27, size: (163, 1), color: 'i'),
+                Rect(x: [0], y: 33, size: (163, 1), color: 'i'),
+                Rect(x: [0], y: 39, size: (163, 1), color: 'i'),
+                Rect(x: [0], y: 45, size: (163, 1), color: 'i'),
+                Rect(x: [0], y: 51, size: (163, 1), color: 'i'),
+                Rect(x: [0], y: 57, size: (163, 1), color: 'i'),
+                Rect(x: [0], y: 0, size: (163, 10), color: 'x'),
+                Rect(x: [0], y: 10, size: (163, 2), color: 'm'),
+                Casement(x: [40, 82, 124], y: 24, size: (30, 22)),
+            ],
+        ),
+        Block(at: (1, 1, 58), size: (338, 169, 3), skin: Plain('#', '$', '*')),
+        Roof(
+            at: (0, 0, 61), size: (200, 171, 30), shape: Ridged,
+            skin: Gabled(gable: '#', tones: ('^', '~', '!'), step: 13),
+        ),
+        Roof(
+            at: (200, 0, 61), size: (140, 171, 30), shape: Ridged,
+            skin: Gabled(gable: '#', tones: ('a', '#', '$'), step: 10, is_rusty: true),
+        ),
+    ]),
+)

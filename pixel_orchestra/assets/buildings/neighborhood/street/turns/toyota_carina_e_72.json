@@ -1,0 +1,17 @@
+{
+  "file": "toyota_carina_e_72.png",
+  "columns": 9,
+  "rows": 8,
+  "frame": [
+    78,
+    56
+  ],
+  "ground": [
+    39,
+    38
+  ],
+  "start": "east",
+  "step_degrees": 5,
+  "order": "row-major",
+  "counterclockwise": true
+}

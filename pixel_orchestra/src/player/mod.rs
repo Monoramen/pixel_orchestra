@@ -1,6 +1,7 @@
 //! Герой: ввод, ходьба и прыжки по миру, показ.
 
 mod cloth;
+mod deed;
 mod movement;
 mod rig;
 mod swing;
@@ -20,13 +21,16 @@ use crate::{
     controls::{Action, Bindings, Controls},
     light::Glow,
     minstrel::Minstrel,
+    scene::Walk,
     state::GameState,
     world::{
-        Level, Ramon, SHADOWS_Z, TILE_SIZE, WorldMap, along_deck, along_ground, bridge_floor, depth,
+        Level, Ramon, SHADOWS_Z, TILE_SIZE, WorldMap, along_deck, along_ground, bridge_floor,
+        depth, height_at,
     },
 };
-pub use movement::{Pace, along_paths};
+use deed::Deeds;
 use movement::{FEET, Jump, change_speed, move_with_collisions};
+pub use movement::{FULL_SPEED, Pace, along_paths};
 use rig::{Motion, Rig};
 use swing::Swing;
 
@@ -34,6 +38,9 @@ use swing::Swing;
 const MAX_FRAME_SECONDS: f32 = 0.05;
 /// Где земля под ступнями относительно места героя.
 const GROUND: f32 = -6.0;
+/// Приземлился настолько ниже, чем оттолкнулся, — не устоял на ногах. В точках, это больше полутора метров:
+/// так бывает на крутом склоне и лестницах, а на пологой дорожке — никогда.
+const TOO_HIGH: f32 = 18.0;
 
 /// Герой делает шаг. Всё, что зависит от его места, идёт после.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -53,6 +60,9 @@ pub struct Player {
     pace: Pace,
     jump: Jump,
     swing: Swing,
+    deeds: Deeds,
+    /// Высота земли, с которой начат прыжок.
+    takeoff: Option<f32>,
     rig: Rig,
     /// Ветер вокруг: направление на экране, длина от 0 до 1.
     wind: Vec2,
@@ -67,9 +77,22 @@ impl Player {
             pace: Pace::default(),
             jump: Jump::default(),
             swing: Swing::default(),
+            deeds: Deeds::default(),
+            takeoff: None,
             rig: Rig::new(),
             wind: Vec2::ZERO,
         }
+    }
+
+    /// Переносит героя: он стоит на земле. `ground` — точка под ступнями.
+    pub fn place(&mut self, ground: Vec2) {
+        self.position = ground - Vec2::Y * GROUND;
+        self.level = Level::Ground;
+        self.velocity = Vec2::ZERO;
+        self.jump = Jump::default();
+        self.swing = Swing::default();
+        self.deeds = Deeds::default();
+        self.takeoff = None;
     }
 
     pub fn pixel_position(&self) -> Vec2 {
@@ -123,15 +146,51 @@ impl Player {
 
     /// Прыгает, если стоит на земле и не занят топором.
     pub fn jump(&mut self) {
-        if !self.swing.is_busy() {
+        if !self.swing.is_busy() && !self.deeds.is_planted() {
+            self.deeds.let_go();
             self.jump.start();
         }
     }
 
     /// Бьёт топором туда, куда смотрит. В воздухе не бьёт.
     pub fn swing(&mut self) {
-        if !self.is_airborne() {
+        if !self.is_airborne() && !self.deeds.is_planted() {
+            self.deeds.let_go();
             self.swing.start();
+        }
+    }
+
+    /// Тянется к предмету перед собой. На ходу и в воздухе некогда.
+    pub fn reach(&mut self) {
+        if !self.is_airborne() && !self.swing.is_busy() && self.velocity == Vec2::ZERO {
+            self.deeds.reach();
+        }
+    }
+
+    pub fn is_reaching(&self) -> bool {
+        self.deeds.is_reaching()
+    }
+
+    /// Сидит на корточках или лежит.
+    pub fn is_low(&self) -> bool {
+        self.deeds.is_planted()
+    }
+
+    /// Сверяет высоту земли до прыжка и после него: спрыгнул слишком далеко вниз — упал.
+    /// Мост не в счёт, на нём высота своя.
+    fn watch_height(&mut self, can_fall: bool, height: impl FnOnce(Vec2) -> f32) {
+        if self.is_airborne() == self.takeoff.is_some() {
+            return;
+        }
+        if self.is_on_bridge() {
+            self.takeoff = None;
+            return;
+        }
+        let here = height(self.ground());
+        match self.takeoff.take() {
+            None => self.takeoff = Some(here),
+            Some(before) if can_fall && before - here > TOO_HIGH => self.deeds.fall(),
+            Some(_) => {}
         }
     }
 
@@ -203,7 +262,10 @@ impl Player {
     }
 
     pub fn figure(&self) -> hero::Figure {
-        self.rig.figure(self.position - self.pixel_position())
+        hero::Figure {
+            deed: self.deeds.shown(),
+            ..self.rig.figure(self.position - self.pixel_position())
+        }
     }
 
     /// Картинка героя в нынешней позе.
@@ -216,8 +278,12 @@ impl Player {
             return;
         }
         self.swing.advance(seconds);
-        // Во время удара ноги стоят, и герой смотрит на дерево.
-        let wanted = if self.swing.is_planted() {
+        if wanted != Vec2::ZERO {
+            self.deeds.let_go();
+        }
+        self.deeds.advance(seconds);
+        // Во время удара ноги стоят, и герой смотрит на дерево. Сидя и лёжа тоже не уйти.
+        let wanted = if self.swing.is_planted() || self.deeds.is_planted() {
             Vec2::ZERO
         } else {
             wanted
@@ -326,7 +392,8 @@ fn spawn_player(
     ));
 }
 
-/// Пока открыта сетка или прибор, герой останавливается и стоит, но дышит.
+/// Пока открыта сетка, прибор или задание прогулки, герой останавливается и стоит, но дышит.
+#[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
 fn walk(
     time: Res<Time>,
     state: Res<State<GameState>>,
@@ -334,11 +401,21 @@ fn walk(
     map: Res<WorldMap>,
     isometry: Option<Res<Ramon>>,
     pace: Res<Pace>,
+    skin: Res<Skin>,
+    scene: Option<Res<Walk>>,
     player: Single<(&mut Player, &mut Transform)>,
 ) {
     let (mut player, mut transform) = player.into_inner();
     player.pace = *pace;
-    let wanted = if *state.get() == GameState::Explore {
+    let is_busy = scene.is_some_and(|scene| scene.is_busy());
+    let is_free = *state.get() == GameState::Explore && !is_busy;
+    // У волшебницы таких движений нет.
+    let is_modelled = *skin != Skin::Wizard;
+    let wants_low = is_free && is_modelled && controls.is_pressed(Action::Crouch);
+    let is_still = !player.is_airborne() && !player.is_swinging();
+    player.deeds.crouch(wants_low && is_still);
+    let has_heights = isometry.is_some();
+    let wanted = if is_free {
         if controls.just_pressed(Action::Jump) {
             player.jump();
         }
@@ -349,12 +426,16 @@ fn walk(
     } else {
         Vec2::ZERO
     };
+    if has_heights {
+        // Земля под ногами до отрыва и после приземления.
+        player.watch_height(is_modelled, height_at);
+    }
     player.advance(&map, wanted, time.delta_secs().min(MAX_FRAME_SECONDS));
     transform.translation = player.sprite_position();
 }
 
 fn draw_player(
-    player: Single<(&Player, &Sprite)>,
+    player: Single<(&Player, &mut Sprite), Without<HeroShadow>>,
     shadow: Single<(&Sprite, &mut Transform, &mut Visibility), OnlyShadow>,
     art: Res<GameArt>,
     skin: Res<Skin>,
@@ -362,7 +443,12 @@ fn draw_player(
     mut images: ResMut<Assets<Image>>,
     mut shown: Local<Option<Arc<PixelSheet>>>,
 ) {
-    let (player, sprite) = player.into_inner();
+    let (player, mut sprite) = player.into_inner();
+    // У волшебницы картинка меньше, чем у остальных.
+    let size = Some(Vec2::splat(skin.side() as f32));
+    if sprite.custom_size != size {
+        sprite.custom_size = size;
+    }
     let picture = match minstrel {
         Some(minstrel) if *skin == Skin::Minstrel => minstrel.picture(&player.figure(), art.style),
         _ => Arc::new(player.picture(*skin, art.style)),
@@ -466,6 +552,21 @@ mod tests {
     }
 
     #[test]
+    fn only_a_jump_far_down_ends_with_a_fall() {
+        let map = parse(&["@......."]);
+        for (drop, falls) in [(4.0, false), (30.0, true), (-30.0, false)] {
+            let mut player = Player::new(map.start_position());
+            player.jump();
+            for frame in 0..40 {
+                let height = if frame < 10 { 0.0 } else { -drop };
+                player.watch_height(true, |_| height);
+                player.advance(&map, Vec2::ZERO, FRAME);
+            }
+            assert_eq!(player.is_low(), falls, "перепад {drop}");
+        }
+    }
+
+    #[test]
     fn hero_never_leaves_the_picture() {
         let mut rows = ["........"; 8];
         rows[3] = "....@...";
@@ -503,7 +604,7 @@ mod tests {
                     .flat_map(|skin| Style::ALL.map(|style| (skin, style)));
                 for (skin, style) in looks {
                     let picture = player.picture(skin, style);
-                    let side = HERO_SIZE * style.detail();
+                    let side = skin.side() * style.detail();
                     let filled = |x: usize, y: usize| picture.rgba[(y * side + x) * 4 + 3] > 0;
                     let last = side - 1;
                     for at in 0..side {

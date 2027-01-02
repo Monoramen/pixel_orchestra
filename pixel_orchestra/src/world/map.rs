@@ -4,6 +4,8 @@ use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 
+use super::ramon::{garage::Pose, gates};
+
 /// Сторона тайла в пикселях мира.
 pub const TILE_SIZE: f32 = 16.0;
 /// Сторона чанка в тайлах.
@@ -33,7 +35,7 @@ impl Ground {
     }
 }
 
-/// То, что стоит на земле и загораживает путь.
+/// То, что стоит на земле. Путь загораживает всё, кроме куста.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Object {
     Tree,
@@ -65,8 +67,10 @@ impl Cell {
         }
     }
 
+    /// Сквозь куст проходят, раздвигая ветки.
     pub fn is_solid(self) -> bool {
-        self.object.is_some() || matches!(self.ground, Ground::Water | Ground::Rock)
+        let is_in_way = self.object.is_some_and(|object| object != Object::Bush);
+        is_in_way || matches!(self.ground, Ground::Water | Ground::Rock)
     }
 }
 
@@ -137,6 +141,8 @@ pub struct Chunk {
     pub lantern: Option<ItemSpot>,
     /// Тайлы с кучами листьев.
     pub piles: Vec<IVec2>,
+    /// Номера калиток рядом. В клетках проём свободен: закрыт ли он, помнит [`WorldMap`].
+    pub gates: Vec<usize>,
     /// Источники, которых не видно: под кучей листьев или в песке.
     pub hidden: Vec<ItemSpot>,
 }
@@ -148,6 +154,7 @@ impl Chunk {
             cells: std::array::from_fn(|index| cell(local_tile(index))),
             dots: HashMap::new(),
             decks: HashMap::new(),
+            gates: Vec::new(),
             items: Vec::new(),
             lantern: None,
             piles: Vec::new(),
@@ -229,6 +236,10 @@ pub struct WorldMap {
     /// Срубленные деревья и кусты. Сам чанк не меняется: по нему считают подлесок и животных,
     /// и после новой загрузки они должны остаться прежними.
     felled: HashSet<IVec2>,
+    /// Калитки и ворота, которые открыл игрок.
+    opened: HashSet<usize>,
+    /// Машины, которые сейчас едут рядом с героем. Их место каждый кадр пишет `traffic`.
+    pub cars: Vec<Pose>,
 }
 
 impl WorldMap {
@@ -237,6 +248,8 @@ impl WorldMap {
             chunks: HashMap::new(),
             start,
             felled: HashSet::new(),
+            opened: HashSet::new(),
+            cars: Vec::new(),
         }
     }
 
@@ -258,6 +271,8 @@ impl WorldMap {
                 .collect(),
             start: self.start,
             felled: HashSet::new(),
+            opened: HashSet::new(),
+            cars: Vec::new(),
         }
     }
 
@@ -315,6 +330,37 @@ impl WorldMap {
         let max = (rect.max / TILE_SIZE).ceil().as_ivec2();
         (min.y..max.y)
             .any(|y| (min.x..max.x).any(|x| self.is_tile_in_way(IVec2::new(x, y), level, rect)))
+    }
+
+    /// Задевает ли прямоугольник на земле едущую машину.
+    pub fn is_car_at(&self, rect: Rect) -> bool {
+        let Rect { min, max } = rect;
+        let places = [min, max, Vec2::new(min.x, max.y), Vec2::new(max.x, min.y)];
+        let mut cars = self.cars.iter();
+        cars.any(|car| places.iter().any(|place| car.is_near(*place, 0.0)))
+    }
+
+    /// Калитки рядом с точкой мира.
+    pub fn gates_near(&self, place: Vec2) -> &[usize] {
+        let chunk = self.chunk(chunk_of(tile_at(place)));
+        chunk.map_or(&[], |chunk| &chunk.gates)
+    }
+
+    pub fn is_gate_open(&self, gate: usize) -> bool {
+        self.opened.contains(&gate)
+    }
+
+    /// Открывает закрытую калитку и закрывает открытую.
+    pub fn turn_gate(&mut self, gate: usize) {
+        if !self.opened.remove(&gate) {
+            self.opened.insert(gate);
+        }
+    }
+
+    /// Задевает ли прямоугольник на земле створки калитки.
+    pub fn is_gate_at(&self, rect: Rect) -> bool {
+        let mut gates = self.gates_near(rect.center()).iter();
+        gates.any(|gate| gates::stops(*gate, self.is_gate_open(*gate), rect))
     }
 
     /// На каком ярусе оказался тот, кто был на `level` и ступил на точку `place`.

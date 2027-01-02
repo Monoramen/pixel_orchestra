@@ -1,0 +1,79 @@
+// Двухэтажный кирпичный дом с кованым балконом над арочным входом.
+(
+    size: (176, 128),
+    shadow: 52,
+    body: Parts([
+        Walls(
+            at: (6, 24, 0), size: (164, 98, 112),
+            south: [
+                Plinth(10), Quoins(true, true),
+                Arched(x: [23, 51, 113, 141], y: 16, size: (17, 30), frame: 'Ы', bar: '@'),
+                Band(52),
+                Hooded(x: [23, 51, 113, 141], y: 66, size: (16, 27)),
+                Rect(x: [17, 24, 107, 114], y: 68, size: (5, 9), color: 'Э'),
+                Rect(x: [17, 24, 107, 114], y: 78, size: (5, 9), color: 'λ'),
+                Dentils(106),
+            ],
+            east: [
+                Plinth(10), Quoins(true, true),
+                Arched(x: [20, 49, 78], y: 16, size: (17, 30), frame: 'Ы', bar: '@'),
+                Band(52),
+                Hooded(x: [20, 49, 78], y: 66, size: (16, 27)),
+                Dentils(106),
+            ],
+        ),
+        Block(at: (4, 22, 52), size: (168, 102, 3), skin: Trim),
+        Block(at: (3, 21, 110), size: (170, 104, 5), skin: Trim),
+        Roof(at: (0, 18, 115), size: (176, 110, 42), shape: Hipped, skin: Metal),
+        Group(
+            at: [(38, 69, 128), (124, 69, 128)],
+            parts: [Chimney(at: (0, 0, 0), h: 44)],
+        ),
+        // Центральный ризалит с круглым чердачным окном.
+        Walls(
+            at: (68, 17, 0), size: (40, 10, 115),
+            south: [
+                Plinth(10), Arched(x: [20], y: 6, size: (29, 44), frame: 'Ы', bar: 'b'),
+                PanelDoor(x: 20, y: 6, size: (23, 32)),
+                PanelDoor(x: 20, y: 58, size: (23, 37)),
+                Hood(x: [20], y: 102, w: 33),
+                Dentils(106),
+            ],
+            east: [Plinth(10)],
+        ),
+        Block(at: (65, 15, 110), size: (46, 12, 5), skin: Trim),
+        Roof(at: (62, 12, 115), size: (52, 48, 26), shape: Gabled, skin: FringedMetal(edge: 3, line: 1, foot: 2)),
+        Walls(at: (81, 11, 118), size: (14, 2, 14), south: [Oculus(x: [7], y: 7, r: 5)]),
+        Flight(at: (67, 4, 0), size: (42, 13, 6), steps: 3, deep: 6, skin: Plain('a', 'i', 'x')),
+        // Две консоли, балконная плита и ажурная ограда.
+        Group(
+            at: [(70, 9, 43), (101, 9, 43)],
+            parts: [
+                Block(at: (0, 4, 0), size: (5, 4, 6), skin: Trim),
+                Block(at: (-1, 0, 6), size: (7, 8, 5), skin: Trim),
+            ],
+        ),
+        Block(at: (64, 1, 53), size: (48, 16, 5), skin: Trim),
+        Block(at: (65, 2, 58), size: (46, 1, 15), skin: Grille(step: 4, color: 'K')),
+        Block(at: (65, 2, 68), size: (46, 1, 1), skin: Plain('b', 'K', 'z')),
+        Group(
+            at: [(65, 2, 58), (110, 2, 58)],
+            parts: [
+                Block(at: (0, 0, 0), size: (1, 15, 15), skin: Grille(step: 4, color: 'K')),
+                Block(at: (0, 0, 0), size: (2, 2, 17), skin: Plain('t', 'K', 'z')),
+                Block(at: (-1, 4, 0), size: (4, 10, 5), skin: Plain('7', 'b', 'B')),
+                Block(at: (-2, 3, 5), size: (6, 12, 7), skin: Leaves),
+            ],
+        ),
+        // Водосток и кусты вдоль цоколя.
+        Pipe(at: (165, 22, 0), h: 110),
+        Group(
+            at: [(10, 4, 0), (119, 4, 0)],
+            parts: [
+                Bush(at: (0, 0, 0), side: 20),
+                Bush(at: (16, 5, 0), side: 15),
+                Bush(at: (27, 3, 0), side: 17),
+            ],
+        ),
+    ]),
+)

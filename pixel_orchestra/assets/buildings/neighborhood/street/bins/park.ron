@@ -1,0 +1,13 @@
+// Парковая урна из деревянных реек.
+(
+    size: (12, 12),
+    shadow: 8,
+    body: Parts([
+        Drum(at: (1, 1, 0), size: (10, 10, 2), skin: Plain('x', 'q', 'K')),
+        Drum(at: (0, 0, 2), size: (12, 12, 14), skin: Rim(step: 3, fill: 2, color: 't', gap: 'B')),
+        Drum(at: (0, 0, 3), size: (12, 12, 2), skin: Plain('@', '<', 'K')),
+        Drum(at: (0, 0, 12), size: (12, 12, 2), skin: Plain('@', '<', 'K')),
+        Drum(at: (-1, -1, 16), size: (14, 14, 2), skin: Plain('!', '@', 'K')),
+        Drum(at: (2, 2, 18), size: (8, 8, 1), skin: Plain('k', 'z', 'z')),
+    ]),
+)

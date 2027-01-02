@@ -16,7 +16,7 @@ use crate::{
         beasts::{self, BEAST_SIZE},
         grand::{self, GRAND_SIZE},
         ground::{self, Swatch},
-        hero, painted,
+        painted,
         palette::{from_light, to_light},
         pixels::{PixelSheet, SPRITE_SIZE},
         plants::{self, PLANT_SIZE, Plant},
@@ -26,11 +26,12 @@ use crate::{
         style::Style,
     },
     camera::VIEW_SIZE,
-    light::{self, Daytime, Glow},
+    light::{self, Daytime, Glow, Hour},
     minstrel::{Minstrel, aura},
     nature::{self, Nature, Place},
     player::Player,
     synth::{SOURCES, bank::Track},
+    traffic::moment::Moment,
     weather::{
         Sky, Weather, Year,
         falling::Falling,
@@ -40,6 +41,8 @@ use crate::{
 };
 
 const SCALE: usize = 2;
+
+mod pilot;
 
 /// Холст игры. Точки мира переводятся в него от середины экрана.
 struct Frame {
@@ -146,6 +149,23 @@ fn draw_glade(
     story: Story,
     glade: f32,
     minstrel: Option<&Minstrel>,
+) -> Frame {
+    draw_scene(
+        sky, style, generator, middle, story, glade, minstrel, None, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_scene(
+    sky: &Sky,
+    style: Style,
+    generator: Generator,
+    middle: Vec2,
+    story: Story,
+    glade: f32,
+    minstrel: Option<&Minstrel>,
+    pilot: Option<&[PixelSheet; 4]>,
+    traffic: Option<&Moment>,
 ) -> Frame {
     let mut map = WorldMap::new(generator.start());
     let center = chunk_of(tile_at(middle));
@@ -382,6 +402,21 @@ fn draw_glade(
             view::SHADOW_OPACITY,
         );
     }
+    if let Some(sheets) = pilot {
+        for (index, sheet) in sheets.iter().enumerate() {
+            let offset = [(-62., 4.), (-38., -16.), (38., -32.), (43., 2.)][index];
+            let bottom = middle + Vec2::from(offset);
+            let side = sheet.height as f32;
+            let place = bottom + Vec2::new(-side / 2., side);
+            standing.push((bottom.y + 2., sheet, sheet.height, 0, place));
+            match index {
+                0 => grand_shadows.push(place),
+                1 => flat_shadows.push((&shrubs, SHRUB_SIZE, Shrub::WideShadow.index(), place)),
+                2 => flat_shadows.push((&plants, PLANT_SIZE, Plant::NarrowShadow.index(), place)),
+                _ => {}
+            }
+        }
+    }
     for (sheet, size, index, place) in flat_shadows {
         frame.sprite(sheet, size, index, place, view::SHADOW_OPACITY);
     }
@@ -409,12 +444,14 @@ fn draw_glade(
     if minstrel.is_some() {
         frame.sprite(&dense(&waves), aura::SIZE as usize, 0, aura, 1.0);
     }
-    let half = hero::HERO_SIZE as f32 / 2.0;
+    // Сторона картинки в точках мира: у музыканта она больше, чем у волшебницы.
+    let side = hero.width / style.detail();
+    let half = side as f32 / 2.0;
     let feet = player.sprite_position().truncate();
     standing.push((
         player.floor(),
         &hero,
-        hero::HERO_SIZE,
+        side,
         0,
         feet + Vec2::new(-half, half),
     ));
@@ -422,7 +459,9 @@ fn draw_glade(
     {
         let pictures = super::ramon::pictures().iter();
         landmarks = pictures
-            .map(|picture| {
+            .enumerate()
+            .filter(|(index, _)| super::ramon::is_shown(*index, &map))
+            .map(|(_, picture)| {
                 let look = super::ramon::dress::Look::new(sky.foliage(), sky.lying());
                 let mut sheet = picture.whole(look);
                 if picture.hides_player(&player) {
@@ -439,6 +478,17 @@ fn draw_glade(
             }
         }
     }
+    if let Some(traffic) = traffic {
+        for (sheet, corner) in &traffic.shadows {
+            frame.sprite(sheet, sheet.width, 0, *corner, view::SHADOW_OPACITY);
+        }
+        lights.extend(&traffic.lights);
+        let cars = traffic.standing.iter();
+        standing.extend(
+            cars.map(|(floor, sheet, size, index, at)| (*floor, sheet, *size, *index, *at)),
+        );
+    }
+    let daytime = traffic.map_or_else(Daytime::default, |traffic| Daytime::at(traffic.hour));
     standing.sort_by(|a, b| b.0.total_cmp(&a.0));
     for (_, sheet, size, index, place) in standing {
         frame.sprite(sheet, size, index, place, 1.0);
@@ -466,7 +516,7 @@ fn draw_glade(
             middle.as_ivec2(),
             &lights,
             sky.shade(),
-            &Daytime::default(),
+            &daytime,
         ),
         Style::Painted => {
             light::paint_softly(
@@ -474,7 +524,7 @@ fn draw_glade(
                 middle.as_ivec2(),
                 &lights,
                 sky.shade(),
-                &Daytime::default(),
+                &daytime,
             );
         }
     }
@@ -517,6 +567,36 @@ fn save_minstrel_world() {
         let frame = draw_glade(&sky, style, generator, start, stand, 0.0, Some(&minstrel));
         frame.save(&folder.join(format!("world_{style:?}.ppm")));
     }
+}
+
+/// Улицы с машинами днём, вечером и ночью: `cargo test save_traffic -- --ignored`.
+#[test]
+#[ignore = "пишет файлы"]
+fn save_traffic_in_the_world() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/traffic");
+    std::fs::create_dir_all(&folder).unwrap();
+    let sky = Sky::settled(Weather::Sun);
+    std::thread::scope(|scope| {
+        for (name, x, y, hour) in [
+            ("world-evening", -4683.0, -2814.0, Hour::Evening),
+            ("world-night", -2600.0, -2260.0, Hour::Night),
+            ("world-day", -2600.0, -2260.0, Hour::Day),
+        ] {
+            let (sky, folder) = (&sky, &folder);
+            scope.spawn(move || {
+                let middle = super::ramon::on_screen(Vec2::new(x, y));
+                let moment = Moment::find(middle, hour, sky.wind(), |car| match hour {
+                    Hour::Day => car.is_pushing,
+                    Hour::Night => car.is_braking(),
+                    _ => car.blinker().is_some(),
+                });
+                let (style, world) = (Style::Classic, estate());
+                let moment = Some(&moment);
+                draw_scene(sky, style, world, middle, stand, 0.0, None, None, moment)
+                    .save(&folder.join(format!("{name}.ppm")));
+            });
+        }
+    });
 }
 
 /// Герой на мосту, под ним и на его ступенях: `cargo test save_bridge_pictures -- --ignored`.
@@ -619,6 +699,54 @@ fn save_ramon_pictures() {
     }
 }
 
+/// Кварталы от усадьбы до улицы Ленина, 9: `cargo test save_town_pictures -- --ignored`.
+#[test]
+#[ignore = "пишет файлы"]
+fn save_town_pictures() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ramon");
+    std::fs::create_dir_all(&folder).unwrap();
+    let sky = Sky::settled(Weather::Sun);
+    std::thread::scope(|scope| {
+        for (name, x, y) in [
+            ("town-mosina", -2600, -2300),
+            ("town-square", -4300, -3700),
+            ("town-vlksm", -8000, -4800),
+            ("town-crossing", -12720, -5960),
+            ("town-lenina-9", -12640, -6690),
+            ("town-pyaterochka", -3330, -2480),
+            ("town-magnit", -5480, -5400),
+            ("town-center", -3640, -2960),
+            ("town-flats", -2690, -3060),
+            ("town-church", -3690, -2110),
+            ("town-towers", -2960, -3430),
+            ("town-towers-north", -2760, -2980),
+            ("town-market", -5000, -4480),
+            ("town-mosina-16", -1180, -2760),
+            ("town-lenina-9-fence", -12330, -6620),
+            ("corner-9-2", -12400, -6400),
+            ("corner-9-2-yard", -12180, -6400),
+            ("corner-works", -12800, -6900),
+            ("corner-works-south", -12720, -7180),
+            ("corner-south", -12300, -7300),
+            ("corner-manor", -12100, -6080),
+            ("corner-villa", -12950, -5850),
+            ("corner-half", -12480, -5640),
+            ("corner-orange", -11900, -5600),
+            ("town-country", -8300, -5330),
+            ("town-yards", -7600, -5600),
+            ("yards-line", -11000, -5860),
+            ("yards-line-north", -10700, -5560),
+        ] {
+            let (sky, folder) = (&sky, &folder);
+            scope.spawn(move || {
+                let middle = super::ramon::on_screen(Vec2::new(x as f32, y as f32));
+                draw_world(sky, Style::Classic, estate(), middle, stand)
+                    .save(&folder.join(format!("{name}.ppm")));
+            });
+        }
+    });
+}
+
 /// Усадьба и лист деревьев по временам года: `cargo test save_season_pictures -- --ignored`.
 #[test]
 #[ignore = "пишет файлы"]
@@ -650,6 +778,7 @@ fn save_season_pictures() {
                     ("gate", 136, 30),
                     ("ring", ring.x, ring.y),
                     ("tower", -1366, -1010),
+                    ("yard", -7600, -5600),
                 ] {
                     let middle = super::ramon::on_screen(Vec2::new(x as f32, y as f32));
                     draw_world(&sky, Style::Classic, estate(), middle, stand)
@@ -743,7 +872,7 @@ fn save_axe_pictures() {
         .into_iter()
         .flat_map(|skin| Style::ALL.map(|style| (skin, style)))
     {
-        let side = hero::HERO_SIZE * style.detail();
+        let side = skin.side() * style.detail();
         let width = side * 9;
         let mut rgb = [76, 116, 80].repeat(width * side * 4);
         let ways = [Vec2::X, Vec2::NEG_Y, Vec2::NEG_X, Vec2::Y];

@@ -1,0 +1,86 @@
+// Ремонтный цех на углу улиц Ленина и 50 лет ВЛКСМ: длинный корпус под лоскутной крышей.
+(
+    size: (324, 739),
+    shadow: 44,
+    body: Parts([
+        // Силикатный кирпич, внизу потемневший цоколь. Длинная стена смотрит на улицу Ленина.
+        Walls(
+            at: (4, 4, 0), size: (316, 731, 66),
+            south: [
+                Rect(x: [0], y: 0, size: (316, 66), color: 'a'),
+                Rect(x: [0], y: 15, size: (316, 1), color: 'i'),
+                Rect(x: [0], y: 21, size: (316, 1), color: 'i'),
+                Rect(x: [0], y: 27, size: (316, 1), color: 'i'),
+                Rect(x: [0], y: 33, size: (316, 1), color: 'i'),
+                Rect(x: [0], y: 39, size: (316, 1), color: 'i'),
+                Rect(x: [0], y: 45, size: (316, 1), color: 'i'),
+                Rect(x: [0], y: 51, size: (316, 1), color: 'i'),
+                Rect(x: [0], y: 57, size: (316, 1), color: 'i'),
+                Rect(x: [0], y: 63, size: (316, 1), color: 'i'),
+                Rect(x: [0], y: 0, size: (316, 10), color: 'x'),
+                Rect(x: [0], y: 10, size: (316, 2), color: 'm'),
+                Gates(x: [158], y: 2, size: (54, 48)),
+                Casement(x: [48, 98, 222, 272], y: 24, size: (34, 26)),
+                Rect(x: [0, 311], y: 10, size: (5, 56), color: 'i'),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (731, 66), color: 'a'),
+                Rect(x: [0], y: 15, size: (731, 1), color: 'i'),
+                Rect(x: [0], y: 21, size: (731, 1), color: 'i'),
+                Rect(x: [0], y: 27, size: (731, 1), color: 'i'),
+                Rect(x: [0], y: 33, size: (731, 1), color: 'i'),
+                Rect(x: [0], y: 39, size: (731, 1), color: 'i'),
+                Rect(x: [0], y: 45, size: (731, 1), color: 'i'),
+                Rect(x: [0], y: 51, size: (731, 1), color: 'i'),
+                Rect(x: [0], y: 57, size: (731, 1), color: 'i'),
+                Rect(x: [0], y: 63, size: (731, 1), color: 'i'),
+                Rect(x: [0], y: 0, size: (731, 10), color: 'x'),
+                Rect(x: [0], y: 10, size: (731, 2), color: 'm'),
+                Casement(x: [34, 84, 134, 234, 284, 334, 434, 484, 584, 634, 684], y: 24, size: (34, 26)),
+                Gates(x: [184, 384, 534], y: 2, size: (46, 46)),
+                Rect(x: [8, 208, 308, 508, 708], y: 10, size: (5, 56), color: 'i'),
+                Rect(x: [60, 258, 460, 610], y: 12, size: (3, 26), color: 'l'),
+            ],
+        ),
+        Block(at: (1, 1, 66), size: (322, 737, 3), skin: Plain('#', '$', '*')),
+        // Двенадцать лет чинили по кускам: шифер, оцинковка, ржавое и синее железо.
+        Roof(
+            at: (0, 0, 69), size: (324, 66, 38), shape: Gabled,
+            skin: Gabled(gable: '#', tones: ('a', '#', '$'), step: 9, is_rusty: true),
+        ),
+        Roof(
+            at: (0, 66, 69), size: (324, 176, 38), shape: Gabled,
+            skin: Gabled(gable: '#', tones: ('Ё', 'ε', 'B'), step: 12),
+        ),
+        Roof(
+            at: (0, 242, 69), size: (324, 86, 38), shape: Gabled,
+            skin: Gabled(gable: '#', tones: ('w', 'l', 'm'), step: 14),
+        ),
+        Roof(
+            at: (0, 328, 69), size: (324, 44, 38), shape: Gabled,
+            skin: Gabled(gable: '#', tones: ('Ё', 'ε', 'B'), step: 12),
+        ),
+        Roof(
+            at: (0, 372, 69), size: (324, 74, 38), shape: Gabled,
+            skin: Gabled(gable: '#', tones: ('a', '#', '$'), step: 10, is_rusty: true),
+        ),
+        Roof(
+            at: (0, 446, 69), size: (324, 30, 38), shape: Gabled,
+            skin: Gabled(gable: '#', tones: ('Ё', 'ε', 'B'), step: 12),
+        ),
+        Roof(
+            at: (0, 476, 69), size: (324, 150, 38), shape: Gabled,
+            skin: Gabled(gable: '#', tones: ('^', '~', '!'), step: 13),
+        ),
+        Roof(
+            at: (0, 626, 69), size: (324, 113, 38), shape: Gabled,
+            skin: Gabled(gable: '#', tones: ('a', '#', '$'), step: 11, is_rusty: true),
+        ),
+        // Вентиляция на коньке и труба котельной.
+        Group(
+            at: [(152, 120, 100), (152, 290, 100), (152, 520, 100)],
+            parts: [Block(at: (0, 0, 0), size: (20, 34, 14), skin: Plain('#', '$', '*')), Block(at: (-2, -2, 14), size: (24, 38, 3), skin: Plain('~', '!', '@'))],
+        ),
+        Chimney(at: (70, 640, 80), h: 52),
+    ]),
+)

@@ -15,7 +15,11 @@ const LEVELS: [Volume; 5] = [
     Volume::Linear(0.78),
 ];
 
-/// Ступень громкости, от нуля. Совсем без звука не бывает: игра про музыку.
+/// Кнопка «без звука» на прогулке. Не запоминается: игра про музыку, и начинается она со звуком.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mute(pub bool);
+
+/// Ступень громкости, от нуля. Тихо совсем бывает только с [`Mute`].
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Loudness(usize);
 
@@ -45,9 +49,18 @@ impl Loudness {
 
 pub(super) fn set_master_volume(
     loudness: Res<Loudness>,
+    mut mute: ResMut<Mute>,
     mut main: Single<&mut VolumeNode, With<MainBus>>,
 ) {
-    let volume = loudness.volume();
+    // Крутят громкость — значит, хотят слышать.
+    if mute.0 && loudness.is_changed() {
+        mute.0 = false;
+    }
+    let volume = if mute.0 {
+        Volume::Linear(0.0)
+    } else {
+        loudness.volume()
+    };
     if main.volume != volume {
         main.volume = volume;
     }

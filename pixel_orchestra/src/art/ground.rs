@@ -3,7 +3,7 @@
 
 use bevy::math::IVec2;
 
-use super::{cliff, palette, pixels::PixelSheet};
+use super::{cliff, models, palette, pixels::PixelSheet};
 use crate::world::noise::{self, chance};
 
 /// Сторона образца в пикселях. Образец повторяется без швов.
@@ -76,17 +76,15 @@ fn draw(swatch: Swatch) -> Vec<char> {
         .collect();
     match swatch {
         Swatch::Grass => {
-            // Пучок: три травинки веером, у некоторых светлые кончики.
-            for number in 0..34 {
-                let tips = if number % 3 == 0 { '4' } else { '3' };
-                stamp(&mut picture, number, '1', &[(-1, 1), (0, 1), (1, 1)]);
-                stamp(
-                    &mut picture,
-                    number,
-                    '3',
-                    &[(-1, 0), (0, 0), (0, -1), (1, 0)],
-                );
-                stamp(&mut picture, number, tips, &[(-2, -1), (0, -2), (2, -1)]);
+            // Пучки из листа Blender повторяются по обе стороны шва.
+            for number in 0..22 {
+                for (y, row) in models::grass(false).iter().enumerate() {
+                    for (x, &dot) in row.iter().enumerate() {
+                        if dot != palette::TRANSPARENT {
+                            stamp(&mut picture, number, dot, &[(x as i32 - 8, y as i32 - 8)]);
+                        }
+                    }
+                }
             }
             for number in 34..70 {
                 stamp(&mut picture, number, '1', &[(0, 0), (1, 0), (1, -1)]);

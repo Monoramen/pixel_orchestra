@@ -1,1 +1,6 @@
 /target
+
+# Сцена Blender больше 100 МБ: GitHub такие файлы не принимает.
+/tools/ramon/*.blend
+/tools/ramon/*.blend1
+__pycache__/

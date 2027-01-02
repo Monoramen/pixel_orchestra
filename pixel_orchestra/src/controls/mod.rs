@@ -25,6 +25,8 @@ pub enum Action {
     /// Разбудить, выкопать, срубить.
     Act,
     Jump,
+    /// Присесть, пока держат.
+    Crouch,
     /// Достать лютню и сыграть. Умеет только музыкант.
     Play,
     Grid,
@@ -36,6 +38,10 @@ pub enum Action {
     Skin,
     /// Боковая панель: трек, погода, скорость.
     Sidebar,
+    /// Дорожки на прогулке: слушать все сразу и дозаписывать.
+    Deck,
+    /// Меню сочинителя: трек, тональность, темп, стиль.
+    Studio,
 }
 
 /// Кнопка любого устройства.
@@ -46,7 +52,7 @@ pub enum Input {
 }
 
 impl Action {
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 16;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Up,
         Self::Down,
@@ -54,6 +60,7 @@ impl Action {
         Self::Right,
         Self::Act,
         Self::Jump,
+        Self::Crouch,
         Self::Play,
         Self::Grid,
         Self::Groovebox,
@@ -61,23 +68,28 @@ impl Action {
         Self::Style,
         Self::Skin,
         Self::Sidebar,
+        Self::Deck,
+        Self::Studio,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Up => "ВВЕРХ",
-            Self::Down => "ВНИЗ",
-            Self::Left => "ВЛЕВО",
-            Self::Right => "ВПРАВО",
-            Self::Act => "ДЕЙСТВИЕ",
-            Self::Jump => "ПРЫЖОК",
-            Self::Play => "ЛЮТНЯ",
-            Self::Grid => "СЕТКА",
-            Self::Groovebox => "ПРИБОР",
-            Self::Map => "КАРТА",
-            Self::Style => "РИСУНОК",
-            Self::Skin => "ГЕРОЙ",
-            Self::Sidebar => "ПАНЕЛЬ",
+            Self::Up => "Вверх",
+            Self::Down => "Вниз",
+            Self::Left => "Влево",
+            Self::Right => "Вправо",
+            Self::Act => "Действие",
+            Self::Jump => "Прыжок",
+            Self::Crouch => "Присесть",
+            Self::Play => "Лютня",
+            Self::Grid => "Сетка",
+            Self::Groovebox => "Грувбокс",
+            Self::Map => "Карта",
+            Self::Style => "Рисунок",
+            Self::Skin => "Герой",
+            Self::Sidebar => "Панель",
+            Self::Deck => "Дорожки",
+            Self::Studio => "Сочинитель",
         }
     }
 
@@ -121,6 +133,7 @@ impl Default for Bindings {
                 Action::Right => Key::KeyD,
                 Action::Act => Key::KeyF,
                 Action::Jump => Key::Space,
+                Action::Crouch => Key::ControlLeft,
                 Action::Play => Key::KeyL,
                 Action::Grid => Key::Tab,
                 Action::Groovebox => Key::KeyE,
@@ -128,10 +141,13 @@ impl Default for Bindings {
                 Action::Style => Key::KeyV,
                 Action::Skin => Key::KeyC,
                 Action::Sidebar => Key::KeyP,
+                Action::Deck => Key::KeyT,
+                Action::Studio => Key::KeyK,
             }),
             pads: Action::ALL.map(|action| match action {
                 Action::Act => Some(Pad::South),
                 Action::Jump => Some(Pad::East),
+                Action::Crouch => Some(Pad::LeftThumb),
                 Action::Play => Some(Pad::RightTrigger),
                 Action::Grid => Some(Pad::North),
                 Action::Groovebox => Some(Pad::West),
@@ -221,6 +237,7 @@ fn is_busy(state: GameState, input: Input) -> bool {
 pub struct Controls<'w, 's> {
     bindings: Res<'w, Bindings>,
     state: Res<'w, State<GameState>>,
+    deck: Option<Res<'w, groovebox::Deck>>,
     keyboard: Res<'w, ButtonInput<KeyCode>>,
     gamepads: Query<'w, 's, &'static Gamepad>,
 }
@@ -269,7 +286,14 @@ impl Controls<'_, '_> {
         on_key: impl Fn(KeyCode) -> bool,
         on_pad: impl Fn(&Gamepad, GamepadButton) -> bool,
     ) -> bool {
-        let is_free = |input| !is_busy(*self.state.get(), input);
+        let state = *self.state.get();
+        // Своей клавишей дорожки закрываются, даже если на неё назначили букву пианино.
+        let on_deck = |input| {
+            state == GameState::Explore
+                && action != Action::Deck
+                && self.deck.as_ref().is_some_and(|deck| deck.uses(input))
+        };
+        let is_free = |input| !is_busy(state, input) && !on_deck(input);
         let key = self.bindings.key(action);
         let pad = self.bindings.pad(action);
         action.spare_key().is_some_and(&on_key)

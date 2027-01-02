@@ -4,11 +4,13 @@ use std::ops::Range;
 
 use crate::dsp::SILENCE;
 use crate::dsp::adsr::Adsr;
+use crate::dsp::comb::Comb;
 use crate::dsp::drive::Overdrive;
 use crate::dsp::filter::{Ladder, LadderTuning, Svf, SvfTuning, integrator};
 use crate::dsp::noise::Noise;
 use crate::dsp::oversample::Oversampler;
 use crate::dsp::smooth::Smooth;
+use crate::dsp::vowel::Vowel;
 use crate::lfo::choose;
 use crate::machine::{KNOBS, Machine};
 use crate::track::{FilterType, Units};
@@ -32,6 +34,10 @@ pub(crate) struct Voice {
     envelopes: [f32; ENVELOPES.end - ENVELOPES.start],
     filter_type: FilterType,
     svf: Svf,
+    /// Второе звено для `High24`.
+    steep: Svf,
+    comb: Comb,
+    vowel: Vowel,
     ladder: Ladder,
     oversampler: Oversampler,
     cutoff: Smooth,
@@ -68,6 +74,9 @@ impl Voice {
             envelopes: [f32::NAN; ENVELOPES.end - ENVELOPES.start],
             filter_type: FilterType::Low12,
             svf: Svf::default(),
+            steep: Svf::default(),
+            comb: Comb::new(sample_rate),
+            vowel: Vowel::default(),
             ladder: Ladder::default(),
             oversampler: Oversampler::new(),
             // Фильтр работает на удвоенной частоте, а срез меняется на обычной.
@@ -170,6 +179,11 @@ impl Voice {
 
         self.filter_type = choose(&FilterType::ALL, get(ParamId::FilterType));
         let resonance = get(ParamId::Resonance);
+        match self.filter_type {
+            FilterType::Comb => self.comb.set(hz, resonance),
+            FilterType::Vowel => self.vowel.set(hz, resonance, 2.0 * self.sample_rate),
+            _ => {}
+        }
         self.resonance
             .set(if self.filter_type == FilterType::Low24 {
                 3.6 * resonance
@@ -197,8 +211,14 @@ impl Voice {
     }
 
     fn is_finished(&self) -> bool {
-        let faded =
-            self.machine.is_silent() && self.svf.level() < SILENCE && self.ladder.level() < SILENCE;
+        let level = self
+            .svf
+            .level()
+            .max(self.steep.level())
+            .max(self.ladder.level())
+            .max(self.comb.level())
+            .max(self.vowel.level());
+        let faded = self.machine.is_silent() && level < SILENCE;
         self.amp.is_idle() || faded
     }
 
@@ -211,6 +231,9 @@ impl Voice {
         self.filter_env.reset();
         self.svf.reset();
         self.ladder.reset();
+        self.steep.reset();
+        self.comb.reset();
+        self.vowel.reset();
         self.oversampler.reset();
         for smooth in [
             &mut self.cutoff,
@@ -233,21 +256,30 @@ impl Voice {
         let g = self.cutoff.next();
         let resonance = self.resonance.next();
         let (oversampler, svf, ladder) = (&mut self.oversampler, &mut self.svf, &mut self.ladder);
-        let filtered = if self.filter_type == FilterType::Low24 {
-            let tuning = LadderTuning::new(g, resonance);
-            oversampler.process(sound, |x| ladder.process(drive.process(x), tuning))
-        } else {
-            let tuning = SvfTuning::new(g, resonance);
-            let kind = self.filter_type;
-            oversampler.process(sound, |x| {
-                let bands = svf.process(drive.process(x), tuning);
-                match kind {
-                    FilterType::Low12 | FilterType::Low24 => bands.low,
-                    FilterType::Band => bands.band,
-                    FilterType::High => bands.high,
-                    FilterType::Notch => bands.low + bands.high,
-                }
-            })
+        let (steep, vowel) = (&mut self.steep, &mut self.vowel);
+        let mut bands = |x| svf.process(drive.process(x), SvfTuning::new(g, resonance));
+        let filtered = match self.filter_type {
+            FilterType::Low24 => {
+                let tuning = LadderTuning::new(g, resonance);
+                oversampler.process(sound, |x| ladder.process(drive.process(x), tuning))
+            }
+            FilterType::Low12 => oversampler.process(sound, |x| bands(x).low),
+            FilterType::Band => oversampler.process(sound, |x| bands(x).band),
+            FilterType::High => oversampler.process(sound, |x| bands(x).high),
+            FilterType::Notch => oversampler.process(sound, |x| {
+                let bands = bands(x);
+                bands.low + bands.high
+            }),
+            FilterType::High24 => {
+                let flat = SvfTuning::new(g, std::f32::consts::SQRT_2);
+                oversampler.process(sound, |x| steep.process(bands(x).high, flat).high)
+            }
+            // Гребёнке хватает обычной частоты: новых гармоник она не рождает.
+            FilterType::Comb => {
+                let driven = oversampler.process(sound, |x| drive.process(x));
+                self.comb.process(driven)
+            }
+            FilterType::Vowel => oversampler.process(sound, |x| vowel.process(drive.process(x))),
         };
         self.filter_env.next();
         filtered * self.amp.next() * self.level.next()

@@ -2,123 +2,157 @@
 
 use bevy::math::{IRect, IVec2};
 
-use crate::ui::{contains, nearest, rect};
+use crate::ui::{HEAD, close_rect, contains, nearest, rect};
 
-pub const PANEL: IRect = rect(70, 16, 180, 138);
-/// Середина и верх заголовка.
-pub const TITLE: IVec2 = IVec2::new(160, 26);
-/// Середина и верх двух строк под вопросом.
-pub const NOTE: IVec2 = IVec2::new(160, 58);
-pub const NOTE_PITCH: i32 = 10;
-
-const LIST: IVec2 = IVec2::new(88, 44);
-const PLANK: IVec2 = IVec2::new(144, 18);
-const PLANK_PITCH: i32 = 21;
+const WIDTH: i32 = 148;
+const PLANK: IVec2 = IVec2::new(WIDTH - 20, 17);
+const PLANK_PITCH: i32 = 20;
+/// Ответы на вопрос стоят рядом.
+const ANSWER: IVec2 = IVec2::new(76, 17);
+/// Окошко с вопросом шире: его заголовок длиннее.
+const ASKING_WIDTH: i32 = 178;
+/// Верх двух строк под вопросом, от верха окошка.
+pub const NOTE: i32 = HEAD + 7;
+pub const NOTE_PITCH: i32 = 11;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
     Resume,
     Settings,
-    Controls,
-    /// На поляну.
+    /// На главный экран.
     Home,
     Exit,
     /// Ответы на вопрос, выйти ли из игры.
     Stay,
     Leave,
+    /// Крестик в углу окошка.
+    Close,
 }
 
-impl Button {
-    /// В браузере выходить некуда.
-    const MENU: &[Self] = if cfg!(target_arch = "wasm32") {
-        &[Self::Resume, Self::Settings, Self::Controls, Self::Home]
-    } else {
-        &[
-            Self::Resume,
-            Self::Settings,
-            Self::Controls,
-            Self::Home,
-            Self::Exit,
-        ]
-    };
+/// Что сейчас в окошке.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    /// Список.
+    Menu,
+    /// Вопрос, выйти ли из игры.
+    Asking,
+}
 
-    /// Кнопки на экране. `is_asking` — вместо списка вопрос.
-    pub fn shown(is_asking: bool) -> &'static [Self] {
-        if is_asking {
-            &[Self::Stay, Self::Leave]
-        } else {
-            Self::MENU
+impl Page {
+    /// Кнопки списка сверху вниз или ответы слева направо.
+    fn planks(self) -> Vec<Button> {
+        if self == Self::Asking {
+            return vec![Button::Stay, Button::Leave];
         }
+        let mut planks = vec![Button::Resume, Button::Settings, Button::Home];
+        // В браузере выходить некуда.
+        if !cfg!(target_arch = "wasm32") {
+            planks.push(Button::Exit);
+        }
+        planks
     }
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Resume => "ПРОДОЛЖИТЬ",
-            Self::Settings => "НАСТРОЙКИ",
-            Self::Controls => "УПРАВЛЕНИЕ",
-            Self::Home => "В ГЛАВНОЕ МЕНЮ",
-            Self::Exit => "ВЫЙТИ ИЗ ИГРЫ",
-            Self::Stay => "ОСТАТЬСЯ",
-            Self::Leave => "ВЫЙТИ",
-        }
+    pub fn shown(self) -> Vec<Button> {
+        let mut buttons = self.planks();
+        buttons.push(Button::Close);
+        buttons
     }
 
-    pub fn rect(self) -> IRect {
-        let row = match self {
-            Self::Resume => 0,
-            Self::Settings => 1,
-            Self::Controls | Self::Stay => 2,
-            Self::Home | Self::Leave => 3,
-            Self::Exit => 4,
+    pub fn window(self) -> IRect {
+        let (width, inside) = match self {
+            Self::Asking => (ASKING_WIDTH, 54),
+            Self::Menu => (WIDTH, 4 + PLANK_PITCH * self.planks().len() as i32),
         };
-        rect(LIST.x, LIST.y + PLANK_PITCH * row, PLANK.x, PLANK.y)
+        let height = HEAD + inside + 8;
+        rect(160 - width / 2, 90 - height / 2, width, height)
     }
 
-    pub fn at(point: IVec2, is_asking: bool) -> Option<Self> {
-        let mut buttons = Self::shown(is_asking).iter().copied();
-        buttons.find(|button| contains(button.rect(), point))
+    pub fn rect(self, button: Button) -> IRect {
+        let window = self.window();
+        if button == Button::Close {
+            return close_rect(window);
+        }
+        let planks = self.planks();
+        let index = planks.iter().position(|one| *one == button).unwrap_or(0) as i32;
+        let (at, size) = match self {
+            Self::Asking => (IVec2::new((ANSWER.x + 6) * index, 32), ANSWER),
+            Self::Menu => (IVec2::new(0, 4 + PLANK_PITCH * index), PLANK),
+        };
+        let corner = window.min + IVec2::new(10, HEAD) + at;
+        IRect::from_corners(corner, corner + size)
+    }
+
+    pub fn at(self, point: IVec2) -> Option<Button> {
+        let mut buttons = self.shown().into_iter();
+        buttons.find(|button| contains(self.rect(*button), point))
     }
 
     /// Соседняя кнопка для стрелок и геймпада.
-    pub fn neighbor(self, direction: IVec2, is_asking: bool) -> Self {
-        let buttons = Self::shown(is_asking).iter();
-        let buttons = buttons.map(|button| (*button, button.rect()));
-        nearest(self.rect(), direction, buttons).unwrap_or(self)
+    pub fn neighbor(self, from: Button, direction: IVec2) -> Button {
+        let buttons = self.shown().into_iter();
+        let buttons = buttons.map(|button| (button, self.rect(button)));
+        nearest(self.rect(from), direction, buttons).unwrap_or(from)
+    }
+}
+
+impl Button {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Resume => "Продолжить",
+            Self::Settings => "Настройки",
+            Self::Home => "В главное меню",
+            Self::Exit => "Выйти из игры",
+            Self::Stay => "Остаться",
+            Self::Leave => "Выйти",
+            Self::Close => "Закрыть",
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::{ICON_ROOM, big_width};
+    use crate::ui::big_width;
+
+    const PAGES: [Page; 2] = [Page::Menu, Page::Asking];
 
     #[test]
-    fn buttons_fit_the_panel_and_do_not_overlap() {
-        for is_asking in [false, true] {
-            let buttons = Button::shown(is_asking);
+    fn buttons_fit_the_window_and_do_not_overlap() {
+        for page in PAGES {
+            let (window, screen) = (page.window(), rect(0, 0, 320, 180));
+            assert!(contains(screen, window.min) && contains(screen, window.max - 1));
+            let buttons = page.shown();
             for (index, button) in buttons.iter().enumerate() {
-                let place = button.rect();
-                assert!(contains(PANEL, place.min) && contains(PANEL, place.max - 1));
-                assert_eq!(Button::at(place.center(), is_asking), Some(*button));
-                assert!(big_width(button.name()) <= PLANK.x - ICON_ROOM - 4);
+                let place = page.rect(*button);
+                assert!(contains(window, place.min) && contains(window, place.max - 4));
+                assert_eq!(page.at(place.center()), Some(*button));
+                if *button != Button::Close {
+                    assert!(big_width(button.name()) <= place.width() - 4, "{button:?}");
+                }
                 for other in &buttons[index + 1..] {
-                    assert!(place.intersect(other.rect()).is_empty());
+                    assert!(place.intersect(page.rect(*other)).is_empty());
                 }
             }
         }
     }
 
     #[test]
-    fn arrows_walk_the_list_and_stop_at_its_ends() {
-        for is_asking in [false, true] {
-            let buttons = Button::shown(is_asking);
-            for pair in buttons.windows(2) {
-                assert_eq!(pair[0].neighbor(IVec2::Y, is_asking), pair[1]);
-                assert_eq!(pair[1].neighbor(IVec2::NEG_Y, is_asking), pair[0]);
+    fn arrows_walk_the_buttons_and_stop_at_the_ends() {
+        for page in PAGES {
+            let planks = page.planks();
+            let way = if page == Page::Asking {
+                IVec2::X
+            } else {
+                IVec2::Y
+            };
+            for pair in planks.windows(2) {
+                assert_eq!(page.neighbor(pair[0], way), pair[1]);
+                assert_eq!(page.neighbor(pair[1], -way), pair[0]);
             }
-            let last = buttons[buttons.len() - 1];
-            assert_eq!(last.neighbor(IVec2::Y, is_asking), last);
-            assert_eq!(last.neighbor(IVec2::X, is_asking), last);
+            let last = planks[planks.len() - 1];
+            assert_eq!(page.neighbor(last, IVec2::Y), last);
+            assert_eq!(page.neighbor(planks[0], IVec2::NEG_Y), Button::Close);
+            assert!(planks.contains(&page.neighbor(Button::Close, IVec2::Y)));
         }
     }
 }

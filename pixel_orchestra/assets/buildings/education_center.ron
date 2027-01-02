@@ -76,7 +76,7 @@
             east: [
             ],
         ),
-        Roof(at: (376, 55, 116), size: (582, 170, 46), shape: Hipped, skin: Gabled(gable: 'a', tones: ('#', '$', '*'), step: 11)),
+        Roof(at: (376, 55, 116), size: (582, 170, 46), shape: Hipped, skin: Gabled(gable: 'a', tones: ('^', '~', '!'), step: 11)),
         Walls(
             at: (478, 38, 0),
             size: (100, 100, 116),
@@ -101,7 +101,7 @@
                 Rect(x: [0], y: 0, size: (100, 7), color: 'x'),
             ],
         ),
-        Roof(at: (474, 34, 116), size: (108, 74, 24), shape: Hipped, skin: Gabled(gable: 'a', tones: ('#', '$', '*'), step: 11)),
+        Roof(at: (474, 34, 116), size: (108, 74, 24), shape: Hipped, skin: Gabled(gable: 'a', tones: ('^', '~', '!'), step: 11)),
         Walls(
             at: (108, 60, 0),
             size: (50, 160, 116),
@@ -120,7 +120,7 @@
             east: [
             ],
         ),
-        Roof(at: (106, 55, 116), size: (58, 170, 26), shape: Ridged, skin: Gabled(gable: 'a', tones: ('#', '$', '*'), step: 11)),
+        Roof(at: (106, 55, 116), size: (58, 170, 26), shape: Ridged, skin: Gabled(gable: 'a', tones: ('^', '~', '!'), step: 11)),
         Walls(
             at: (154, 0, 0),
             size: (228, 220, 116),
@@ -153,7 +153,7 @@
                 Rect(x: [0], y: 0, size: (220, 7), color: 'x'),
             ],
         ),
-        Roof(at: (150, -4, 116), size: (236, 232, 62), shape: Gabled, skin: Gabled(gable: 'a', tones: ('#', '$', '*'), step: 11, clock: true)),
+        Roof(at: (150, -4, 116), size: (236, 232, 62), shape: Gabled, skin: Gabled(gable: 'a', tones: ('^', '~', '!'), step: 11, clock: true)),
         Walls(
             at: (0, 20, 0),
             size: (114, 260, 116),
@@ -182,7 +182,7 @@
                 Rect(x: [0], y: 0, size: (260, 7), color: 'x'),
             ],
         ),
-        Roof(at: (-4, 16, 116), size: (122, 268, 40), shape: Hipped, skin: Gabled(gable: 'a', tones: ('#', '$', '*'), step: 11)),
+        Roof(at: (-4, 16, 116), size: (122, 268, 40), shape: Hipped, skin: Gabled(gable: 'a', tones: ('^', '~', '!'), step: 11)),
         Block(at: (578, 56, 117), size: (376, 1, 8), skin: Grille(step: 7, color: '<')),
         Block(at: (0, 17, 117), size: (112, 1, 8), skin: Grille(step: 7, color: '<')),
         Block(at: (478, 35, 117), size: (100, 1, 8), skin: Grille(step: 7, color: '<')),

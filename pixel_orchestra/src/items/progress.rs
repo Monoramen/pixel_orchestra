@@ -1,11 +1,11 @@
-use bevy::prelude::*;
+use bevy::{math::IRect, prelude::*};
 
 use super::{Backpack, Wakes};
 use crate::{
     phrases::PHRASES_PER_TRACK,
     song::TRACKS,
     synth::SOURCES,
-    ui::{Canvas, rect},
+    ui::{Canvas, Print, panel, rect},
     world::WorldMap,
 };
 
@@ -84,23 +84,61 @@ impl Backpack {
 }
 
 impl Progress {
-    pub fn draw(&self, canvas: &mut Canvas, celebrate: bool) {
-        let label = match (self.goal, celebrate) {
-            (Goal::Orchestra, true) => "ЗВЕЗДА НА КАРТЕ",
-            (Goal::Sources, true) => "ОРКЕСТР СОБРАН",
-            (Goal::Album, true) => "ВСЕ ЗВУКИ НАЙДЕНЫ",
-            (Goal::Trio, _) => "РАЗБУДИ ТРИ ГОЛОСА",
-            (Goal::Orchestra, _) => "СОБЕРИ ОРКЕСТР",
-            (Goal::Sources, _) => "НАЙДИ ВСЕ ЗВУКИ",
-            (Goal::Album, _) => "СОБЕРИ КАРТОЧКИ",
-            (Goal::Complete, _) => "АЛЬБОМ СОБРАН",
-        };
-        canvas.text_centered(179, 11, label, if celebrate { 'y' } else { 'w' });
-        canvas.fill(rect(137, 21, 55, 3), 'k');
-        let width = (53 * self.count / self.total) as i32;
-        canvas.fill(rect(138, 22, width, 1), 'y');
-        canvas.text_centered(208, 20, &format!("{}/{}", self.count, self.total), 'S');
+    fn label(&self, celebrate: bool) -> &'static str {
+        match (self.goal, celebrate) {
+            (Goal::Orchestra, true) => "Звезда на карте",
+            (Goal::Sources, true) => "Оркестр собран",
+            (Goal::Album, true) => "Все звуки найдены",
+            (Goal::Trio, _) => "Разбуди три голоса",
+            (Goal::Orchestra, _) => "Собери оркестр",
+            (Goal::Sources, _) => "Найди все звуки",
+            (Goal::Album, _) => "Собери карточки",
+            (Goal::Complete, _) => "Альбом собран",
+        }
     }
+
+    pub fn draw(&self, canvas: &mut Canvas, celebrate: bool) {
+        let color = if celebrate { 'λ' } else { '▇' };
+        draw_goal(canvas, self.label(celebrate), color, self.count, self.total);
+    }
+}
+
+/// Плашка цели в левом верхнем углу.
+pub(super) const GOAL: IRect = rect(4, 4, 126, 27);
+/// Столько ромбиков помещается в строку, дальше вместо них полоска.
+const DIAMONDS: usize = 12;
+const DIAMOND: [&str; 7] = [
+    "...#...", "..###..", ".#####.", "#######", ".#####.", "..###..", "...#...",
+];
+const DIAMOND_FACE: [&str; 5] = ["..#..", ".###.", "#####", ".###.", "..#.."];
+
+/// Что искать дальше и сколько уже есть.
+pub(super) fn draw_goal(canvas: &mut Canvas, label: &str, color: char, count: usize, total: usize) {
+    panel(canvas, GOAL);
+    let (left, line) = (GOAL.min.x + 7, GOAL.min.y + 16);
+    Print::Text.write_shaded(canvas, IVec2::new(left, GOAL.min.y + 5), label, color);
+    let mut right = left;
+    if total <= DIAMONDS {
+        for index in 0..total {
+            let at = IVec2::new(left + 8 * index as i32, line);
+            let (edge, face) = if index < count {
+                ('τ', 'λ')
+            } else {
+                ('▆', '△')
+            };
+            canvas.stencil(at, &DIAMOND, edge);
+            canvas.stencil(at + 1, &DIAMOND_FACE, face);
+            right = at.x + 8;
+        }
+    } else {
+        let bar = rect(left, line + 1, 80, 5);
+        canvas.plate(bar, '△');
+        let width = (78 * count / total) as i32;
+        canvas.fill(rect(bar.min.x + 1, bar.min.y + 1, width, 3), 'λ');
+        right = bar.max.x;
+    }
+    let text = format!("{count}/{total}");
+    canvas.text(IVec2::new(right + 4, line + 1), &text, 'Ψ');
 }
 
 #[cfg(test)]
@@ -141,6 +179,30 @@ mod tests {
         assert_eq!(bag.guide(&map, &wakes, IVec2::ZERO), Some(IVec2::new(8, 1)));
         bag.add(8, 0);
         assert_eq!(bag.guide(&map, &wakes, IVec2::ZERO), None);
+    }
+
+    #[test]
+    fn every_goal_fits_its_plate() {
+        let voices = |sources: &[usize]| {
+            let mut bag = Backpack::default();
+            for source in sources {
+                bag.add(*source, 0);
+            }
+            bag
+        };
+        let all: Vec<_> = (0..SOURCES.len()).collect();
+        for bag in [
+            voices(&[]),
+            voices(&[0, 2, 4]),
+            voices(&[0, 2, 4, 6, 8, 10]),
+            voices(&all),
+            Backpack::full(),
+        ] {
+            let (progress, room) = (bag.progress(), GOAL.width() - 12);
+            for celebrate in [false, true] {
+                assert!(Print::Text.width(progress.label(celebrate)) <= room);
+            }
+        }
     }
 
     #[test]

@@ -1,0 +1,19 @@
+// Урна с медным козырьком.
+(
+    size: (12, 12),
+    shadow: 8,
+    body: Parts([
+        Drum(at: (1, 1, 0), size: (10, 10, 2), skin: Plain('x', 'q', 'K')),
+        Drum(at: (0, 0, 2), size: (12, 12, 14), skin: Rim(step: 4, fill: 3, color: 'ы', gap: 'ъ')),
+        Drum(at: (0, 0, 3), size: (12, 12, 2), skin: Plain('@', '<', 'K')),
+        Drum(at: (0, 0, 12), size: (12, 12, 2), skin: Plain('@', '<', 'K')),
+        Drum(at: (-1, -1, 16), size: (14, 14, 2), skin: Plain('8', 'b', '5')),
+        Drum(at: (2, 2, 18), size: (8, 8, 1), skin: Plain('k', 'z', 'z')),
+        Block(at: (0, 5, 17), size: (2, 2, 9), skin: Plain('*', 'K', 'z')),
+        Block(at: (10, 5, 17), size: (2, 2, 9), skin: Plain('*', 'K', 'z')),
+        Block(at: (-1, -1, 24), size: (14, 14, 2), skin: Plain('7', 'b', 'B')),
+        Drum(at: (-1, -1, 26), size: (14, 14, 1), skin: Plain('9', 'b', 'B')),
+        Drum(at: (1, 1, 27), size: (10, 10, 2), skin: Plain('t', 'b', 'B')),
+        Drum(at: (3, 3, 29), size: (6, 6, 1), skin: Plain('9', 'b', 'B')),
+    ]),
+)

@@ -4,13 +4,15 @@ use bevy::{ecs::system::SystemParam, prelude::*, window::PrimaryWindow};
 
 use super::{
     Settings, Sound, Tab, change_level,
-    layout::{Button, level_at},
+    layout::{Button, level_at, wish_way},
     set_level,
+    wish::Wish,
 };
 use crate::{
     art::{skin::Skin, style::Style},
     camera::{FullScreen, cursor_on_canvas},
     controls::Bindings,
+    song::ramon::{Arrangement, Tune, composer::Wishes},
     state::GameState,
     synth::{Foley, Loudness, Sounds, When},
     ui::{MenuKeys, confirm},
@@ -39,6 +41,8 @@ struct Desk<'w> {
     style: ResMut<'w, Style>,
     full_screen: ResMut<'w, FullScreen>,
     loudness: ResMut<'w, Loudness>,
+    wishes: ResMut<'w, Wishes>,
+    score: Option<ResMut<'w, Arrangement>>,
     sounds: ResMut<'w, Sounds>,
     next: ResMut<'w, NextState<GameState>>,
 }
@@ -62,7 +66,7 @@ impl Desk<'_> {
 
     fn press(&mut self, button: Button) {
         self.settings.choice.press(button);
-        if button != Button::Volume {
+        if !button.is_turned() {
             self.play(Sound::Press);
         }
     }
@@ -81,9 +85,22 @@ impl Desk<'_> {
             Some(Button::Reset) => {
                 self.bindings.set_if_neq(Bindings::default());
             }
-            Some(Button::Done) => self.leave(),
-            Some(Button::Volume) | None => {}
+            Some(Button::Close) => self.leave(),
+            Some(Button::Volume | Button::Wish(_)) | None => {}
         }
+    }
+
+    /// Без направления решает сочинитель.
+    fn change(&mut self, wish: Wish, way: Option<bool>) {
+        match way {
+            Some(forward) => wish.change(&mut self.wishes, forward),
+            None => wish.leave_to_composer(&mut self.wishes),
+        }
+        // Меняют сочинителя — значит, хотят услышать его. На прогулке-сценарии музыка своя.
+        if let Some(score) = self.score.as_mut().filter(|score| !score.is_silent()) {
+            score.choose(Some(Tune::Composer));
+        }
+        self.play(Sound::Press);
     }
 
     fn leave(&mut self) {
@@ -118,6 +135,9 @@ fn use_mouse(
         && let Some(button) = button
     {
         desk.press(button);
+        if let (Button::Wish(wish), Some(point)) = (button, point) {
+            desk.change(wish, wish_way(wish, point.x));
+        }
     }
     // Громкость меняется сразу, и её можно вести с зажатой кнопкой.
     if mouse.pressed(MouseButton::Left)
@@ -155,6 +175,10 @@ fn use_buttons(keys: MenuKeys, mut desk: Desk) {
         if focus == Button::Volume && direction.x != 0 {
             let sound = change_level(&mut desk.loudness, direction.x > 0);
             desk.play(sound);
+        } else if let Button::Wish(wish) = focus
+            && direction.x != 0
+        {
+            desk.change(wish, Some(direction.x > 0));
         } else {
             desk.focus_on(focus.neighbor(direction, *desk.tab));
         }
@@ -165,6 +189,9 @@ fn use_buttons(keys: MenuKeys, mut desk: Desk) {
         if focus == Button::Volume {
             let sound = change_level(&mut desk.loudness, true);
             desk.play(sound);
+        }
+        if let Button::Wish(wish) = focus {
+            desk.change(wish, None);
         }
     }
     if keys.confirm_released() {

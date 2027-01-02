@@ -9,24 +9,28 @@ use crate::{
     ui::{CARD_SIZE, contains, nearest, rect},
 };
 
-pub const PANEL: IRect = rect(4, 2, 284, 176);
-pub const CELL_SIZE: IVec2 = IVec2::new(14, 16);
-const CELL_PITCH: IVec2 = IVec2::new(15, 17);
+pub const PANEL: IRect = rect(2, 2, 288, 176);
+pub const CELL_SIZE: IVec2 = IVec2::new(13, 16);
+const CELL_PITCH: IVec2 = IVec2::new(14, 17);
 /// Дополнительный промежуток между долями.
-const BEAT_GAP: i32 = 3;
+const BEAT_GAP: i32 = 2;
 /// Высота клетки и шаг строк, когда видны восемь высот.
 const NOTE_HEIGHT: i32 = 12;
 const NOTE_PITCH: i32 = 13;
-const LABELS_X: i32 = 12;
-const GRID_X: i32 = 32;
-const GRID_Y: i32 = 42;
-const BUTTON_SIZE: i32 = 24;
-const BUTTONS_Y: i32 = 8;
-const POCKET_Y: i32 = 150;
-/// Линия между клетками и карманом.
-pub const POCKET_LINE: IRect = rect(20, 146, 252, 1);
+const LABELS_X: i32 = 9;
+const GRID_X: i32 = 52;
+const GRID_Y: i32 = 28;
+const BUTTONS_Y: i32 = 7;
+const BUTTON_HEIGHT: i32 = 12;
+const POCKET_Y: i32 = 142;
 /// Инструмент, чьи карточки видны в кармане.
 pub const POCKET_SOURCE: IRect = rect(20, POCKET_Y, 18, 22);
+/// Темп между «медленнее» и «быстрее».
+pub const TEMPO: IRect = rect(40, BUTTONS_Y, 36, BUTTON_HEIGHT);
+/// Название открытой дорожки, пока видны восемь высот.
+pub const TITLE: IVec2 = IVec2::new(LABELS_X + 1, 21);
+/// Строка подсказки.
+pub const HELP: IVec2 = IVec2::new(LABELS_X, 168);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Button {
@@ -42,10 +46,12 @@ pub enum Button {
     /// Очистить, а пока спрашиваем об очистке — «нет». Поэтому двойное
     /// нажатие по метле ничего не сотрёт.
     ClearOrNo,
+    /// Обратно в мир.
+    Close,
 }
 
 impl Button {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::PlayStop,
         Self::Slower,
         Self::Faster,
@@ -53,6 +59,7 @@ impl Button {
         Self::Edit,
         Self::UndoOrYes,
         Self::ClearOrNo,
+        Self::Close,
     ];
 
     pub fn all(view: View) -> impl Iterator<Item = Self> {
@@ -75,8 +82,10 @@ pub enum View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Target {
     Button(Button),
-    /// Значок дорожки: послушать звук.
+    /// Название дорожки: послушать звук.
     Track(usize),
+    /// Включить или выключить на дорожке партию усадьбы.
+    Estate(usize),
     Cell {
         track: usize,
         step: usize,
@@ -98,7 +107,7 @@ pub enum Target {
 }
 
 /// Кнопка в углу экрана, которая открывает и закрывает сетку.
-pub const TOGGLE: IRect = rect(292, 4, BUTTON_SIZE, BUTTON_SIZE);
+pub const TOGGLE: IRect = rect(292, 4, 24, 24);
 
 impl Target {
     pub fn all(view: View) -> impl Iterator<Item = Self> {
@@ -113,6 +122,7 @@ impl Target {
         Button::all(view)
             .map(Self::Button)
             .chain((0..tracks).map(Self::Track))
+            .chain((0..tracks).map(Self::Estate))
             .chain(cells)
             .chain((0..rungs).map(Self::Rung))
             .chain(notes)
@@ -124,22 +134,24 @@ impl Target {
     pub fn rect(self) -> IRect {
         match self {
             Self::Button(button) => {
-                let x = match button {
-                    Button::PlayStop => 22,
-                    Button::Slower => 56,
-                    Button::Faster => 116,
-                    Button::Done => 150,
-                    Button::Edit => 184,
-                    Button::UndoOrYes => 214,
-                    Button::ClearOrNo => 244,
+                let (x, width) = match button {
+                    Button::PlayStop => (10, 16),
+                    Button::Slower => (28, 12),
+                    Button::Faster => (76, 12),
+                    Button::Done => (91, 58),
+                    Button::Edit => (152, 38),
+                    Button::UndoOrYes => (192, 36),
+                    Button::ClearOrNo => (230, 38),
+                    Button::Close => (270, 12),
                 };
-                rect(x, BUTTONS_Y, BUTTON_SIZE, BUTTON_SIZE)
+                rect(x, BUTTONS_Y, width, BUTTON_HEIGHT)
             }
-            Self::Track(track) => rect(LABELS_X, row_y(track), 18, 17),
+            Self::Track(track) => rect(LABELS_X, row_y(track), 29, CELL_SIZE.y),
+            Self::Estate(track) => rect(LABELS_X + 29, row_y(track), 13, CELL_SIZE.y),
             Self::Cell { track, step } => {
                 rect(step_x(step), row_y(track), CELL_SIZE.x, CELL_SIZE.y)
             }
-            Self::Rung(rung) => rect(10, rung_y(rung), 21, NOTE_HEIGHT),
+            Self::Rung(rung) => rect(LABELS_X, rung_y(rung), 40, NOTE_HEIGHT),
             Self::Note { rung, step } => rect(step_x(step), rung_y(rung), CELL_SIZE.x, NOTE_HEIGHT),
             Self::Instrument => POCKET_SOURCE,
             Self::Card(index) => {
@@ -184,15 +196,14 @@ fn step_x(step: usize) -> i32 {
     GRID_X + step as i32 * CELL_PITCH.x + (step / STEPS_PER_BEAT) as i32 * BEAT_GAP
 }
 
-/// Колпачок над текущим шагом.
-pub fn cap(step: usize) -> IRect {
-    rect(step_x(step) + 1, 33, 11, 7)
+/// Номер шага над его колонкой.
+pub fn number(step: usize) -> IRect {
+    rect(step_x(step), 20, CELL_SIZE.x, 7)
 }
 
-/// Деление шкалы скорости между черепахой и зайцем.
-pub fn tempo_mark(index: usize) -> IRect {
-    let height = 4 + index as i32 * 2;
-    rect(84 + index as i32 * 6, 27 - height, 4, height)
+/// Клетка голосов усадьбы, которых в песне нет: узкая строка под дорожками.
+pub fn estate_cell(step: usize) -> IRect {
+    rect(step_x(step), row_y(TRACKS), CELL_SIZE.x, 9)
 }
 
 #[cfg(test)]
@@ -219,9 +230,9 @@ mod tests {
                         "{target:?} и {other:?}"
                     );
                 }
-                for area in [TOGGLE, POCKET_LINE] {
-                    assert!(rect.intersect(area).is_empty(), "{target:?}");
-                }
+                assert!(rect.intersect(TOGGLE).is_empty(), "{target:?}");
+                assert!(rect.intersect(TEMPO).is_empty(), "{target:?}");
+                assert!(rect.max.y < HELP.y, "{target:?}");
             }
         }
         assert!(contains(rect(0, 0, 320, 180), PANEL.max - 1));
@@ -239,12 +250,17 @@ mod tests {
     }
 
     #[test]
-    fn cap_stays_between_the_buttons_and_the_grid() {
+    fn numbers_and_the_estate_stay_between_the_targets() {
         for (step, view) in (0..LOOP_STEPS).flat_map(|step| VIEWS.map(|view| (step, view))) {
-            let cap = cap(step);
-            assert!(contains(PANEL, cap.min) && contains(PANEL, cap.max - 1));
-            for target in Target::all(view) {
-                assert!(cap.intersect(target.rect()).is_empty(), "{target:?}");
+            let mut areas = vec![number(step)];
+            if view == View::Tracks {
+                areas.push(estate_cell(step));
+            }
+            for area in areas {
+                assert!(contains(PANEL, area.min) && contains(PANEL, area.max - 1));
+                for target in Target::all(view) {
+                    assert!(area.intersect(target.rect()).is_empty(), "{target:?}");
+                }
             }
         }
     }
@@ -264,7 +280,8 @@ mod tests {
         let go = |from: Target, direction| from.neighbor(direction, View::Tracks);
         assert_eq!(go(cell(1, 3), IVec2::X), cell(1, 4));
         assert_eq!(go(cell(1, 3), IVec2::Y), cell(2, 3));
-        assert_eq!(go(cell(1, 0), IVec2::NEG_X), Target::Track(1));
+        assert_eq!(go(cell(1, 0), IVec2::NEG_X), Target::Estate(1));
+        assert_eq!(go(Target::Estate(1), IVec2::NEG_X), Target::Track(1));
         let last = cell(1, LOOP_STEPS - 1);
         assert_eq!(go(last, IVec2::X), last);
         let play = Target::Button(Button::PlayStop);

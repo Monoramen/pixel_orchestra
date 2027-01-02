@@ -8,7 +8,9 @@ use bevy::math::{IVec2, Vec2};
 use super::{
     Building::{self, *},
     Cell, Cover, Object, PICTURES, PLAN, PLANTED, Picture, Surface, Up, cell, cover_at, flowers,
-    from_middle, is_paved, middle_of, occupied, puddles, relief,
+    is_paved, middle_of, occupied,
+    plan::from_estate,
+    puddles, relief,
 };
 use crate::{
     art::shrubs::Shrub,
@@ -67,7 +69,7 @@ static DENS: LazyLock<Vec<IVec2>> = LazyLock::new(|| {
     };
     let mut places: Vec<_> = PLAN
         .groves()
-        .filter(|(_, plan, thick)| *thick >= 5 && from_middle(*plan) < 0.93)
+        .filter(|(_, plan, thick)| *thick >= 5 && from_estate(*plan) < 0.93)
         .map(|(cell, plan, _)| (hash(0, 160, cell), plan))
         .collect();
     places.sort_by_key(|(luck, _)| *luck);

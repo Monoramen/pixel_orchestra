@@ -1,5 +1,5 @@
-// Глухая кирпичная стена парка под бурой плитой, столбы те же, что у ограды. Длину даёт карта.
-// На концах столбов нет: угловой столб — отдельный квадратный кусок.
+// Глухая кирпичная стена парка под бурой двускатной плитой, кое-где на ней плющ. Столбы те же, что у ограды.
+// На концах столбов нет: угловой столб — отдельный квадратный кусок. Длину даёт карта.
 // Образец — `docs/ramon/pixel/estate/brick-wall.png`.
 (
     shadow: 14,
@@ -8,9 +8,11 @@
         has_ends: false,
         layers: [
             Strip(inset: 1, up: 0, h: 7, skin: Slabs(step: (14, 14), colors: ('ё', 'Ы', 'Ъ'), seam: 'Ь')),
-            Strip(inset: 2, up: 7, h: 25, skin: Brick),
-            Strip(inset: 1, up: 32, h: 4, skin: Slabs(step: (10, 10), colors: ('6', 'A', '5'), seam: '5')),
+            Strip(inset: 2, up: 7, h: 23, skin: OldBrick),
+            Strip(inset: 1, up: 30, h: 2, skin: Teeth),
+            Coping(inset: 0, up: 32, h: 2, rise: 3, step: 9, tones: ('6', '6', 'A', 'A'), seam: '5'),
+            Creeper(h: 32, every: 4),
         ],
-        post: Gabled(h: 40, rise: 11, base: 9),
+        post: Gabled(h: 46, rise: 11, base: 9),
     ),
 )

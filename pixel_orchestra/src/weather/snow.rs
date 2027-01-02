@@ -28,7 +28,7 @@ const ON_PATH: f32 = 0.62;
 struct Drifts {
     /// Сколько снега должно выпасть, чтобы пиксель побелел, от 0 до 1.
     depths: Vec<f32>,
-    /// Цвет снега: сугробы освещены сверху слева.
+    /// Цвет снега: сугробы освещены сверху слева, на свету кремовые, в тени голубые.
     colors: Vec<[u8; 4]>,
 }
 
@@ -40,9 +40,8 @@ static DRIFTS: LazyLock<Drifts> = LazyLock::new(|| {
     let color = |at: IVec2| {
         let slope = height(at) - height(at + ivec2(-3, 3));
         let symbol = match slope + (dither(at) - 0.5) * 0.03 {
-            slope if slope > 0.0 => 'w',
-            slope if slope > -0.055 => 'a',
-            _ => 'l',
+            slope if slope > -0.03 => 'w',
+            _ => '^',
         };
         palette::rgba(symbol).expect("цвет есть в палитре")
     };
@@ -129,7 +128,7 @@ fn paint_piece(
     rgba: &mut [u8],
 ) {
     let side = TILE_SIZE as i32;
-    let rim = palette::rgba('i').expect("цвет есть в палитре");
+    let rim = palette::rgba('~').expect("цвет есть в палитре");
     let first = corner.div_euclid(IVec2::splat(side));
     let last = (corner + size - 1).div_euclid(IVec2::splat(side));
     for y in first.y..=last.y {
@@ -344,8 +343,8 @@ impl Dress {
         let patch = is_leafy && bright > lit && noise < thick * 0.75;
         let symbol = match (cap, patch) {
             (true, _) if covered == 0 => 'w',
-            (true, _) => 'a',
-            (_, true) => 'a',
+            (true, _) => '^',
+            (_, true) => '^',
             _ => return None,
         };
         palette::rgba(symbol)

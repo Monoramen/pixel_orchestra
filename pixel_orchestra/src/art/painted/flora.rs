@@ -3,16 +3,18 @@
 use bevy::math::{IVec2, Vec2};
 
 use super::{
-    AUTUMN, LEAVES, LIGHT, MOSS, Paint, ROCK, Ramp, Rgb, WOOD, enlarge, ground,
+    AUTUMN, LEAVES, LIGHT, MOSS, Paint, ROCK, Rgb, WOOD, enlarge, ground,
     plants::{FLOOR, Foliage, MIDDLE, at, berry, boulder, dome, feet, frame},
     recolor, tone,
 };
 use crate::{
-    art::{flora as classic, pixels::Symbols, pixels::build_sheet},
+    art::{
+        flora as classic, models,
+        pixels::{Symbols, build_sheet},
+        plants::Plant,
+    },
     world::noise::chance,
 };
-
-const PETALS: [Rgb; 4] = [0x9c7f9a, 0xd9c4cf, 0xfbeff0, 0xffffff];
 
 fn random(seed: u32, x: i32, y: i32) -> f32 {
     chance(seed, 350, IVec2::new(x, y))
@@ -32,44 +34,6 @@ fn redrawn(symbols: Symbols, edge: Rgb) -> Paint {
         }
     }
     paint.outlined(edge, edge)
-}
-
-/// Листья дугами из одной точки, по бокам каждого — перья.
-pub fn fern(seed: u32) -> Paint {
-    let mut paint = frame();
-    let fronds = [
-        (0.1, 32.0, 0.95, 3.0),
-        (-0.62, 29.0, 1.15, 4.3),
-        (0.68, 27.0, 1.2, 3.9),
-        (-1.0, 17.0, 1.5, 4.9),
-        (1.0, 15.0, 1.5, 4.4),
-    ];
-    for (index, (side, tall, droop, light)) in fronds.into_iter().enumerate() {
-        let tall = tall + 4.0 * random(seed, index as i32, 0) - 2.0;
-        let along = |part: f32| {
-            at(
-                side * 27.0 * part,
-                tall * (2.0 * part - droop * part * part),
-            )
-        };
-        for step in 1..11 {
-            let part = step as f32 / 11.0;
-            let root = along(part);
-            let way = (along(part + 0.04) - root).normalize();
-            let long = 9.0 * (1.0 - part).powf(0.6) * (part * 5.0).min(1.0) + 2.0;
-            for turn in [-1.0, 1.0] {
-                let out = way.rotate(Vec2::from_angle(turn * 1.05));
-                let light = light + 1.2 * out.dot(LIGHT);
-                paint.leaf(root, out, Vec2::new(long + 1.0, 4.2), light, &LEAVES);
-            }
-        }
-        for step in 0..30 {
-            let place = along(step as f32 / 30.0);
-            paint.put(place.x as i32, place.y as i32, LEAVES[2]);
-        }
-    }
-    paint.ellipse(at(0.0, 0.0), Vec2::new(5.0, 2.0), |_| Some(LEAVES[0]));
-    paint
 }
 
 /// Древесина: кольца на спиле, середина в `center`.
@@ -156,43 +120,6 @@ pub fn mossy_stump() -> Paint {
     paint
 }
 
-/// Семейка из трёх грибов: шляпка с бликом, под ней пластинки в тени.
-fn mushrooms(cap: &Ramp, spotted: bool) -> Paint {
-    let mut paint = frame();
-    for (x, stem, wide) in [(-10.0, 11.0, 9.0), (6.0, 16.0, 11.0), (17.0, 5.0, 6.5)] {
-        let bottom = (at(x, 1.0), wide * 0.26 + 0.6);
-        paint.stroke(bottom, (at(x, stem), wide * 0.2 + 0.4), 0xcdbf9f);
-        paint.stroke((at(x - 1.0, 1.0), 0.8), (at(x - 0.6, stem), 0.6), 0xf6eccb);
-        let half = Vec2::new(wide, wide * 0.92);
-        paint.ellipse(at(x, stem), Vec2::new(wide, 2.4), |_| Some(0x6b4a40));
-        paint.ellipse(at(x, stem), half, |part| {
-            let light = 3.2 + 2.2 * part.dot(LIGHT) - 0.9 * part.x;
-            (part.y < 0.04).then(|| tone(cap, light))
-        });
-        if spotted {
-            for (dx, up, size) in [(-0.45, 0.35, 0.18), (0.1, 0.62, 0.16), (0.48, 0.26, 0.15)] {
-                let spot = at(x + dx * wide, stem + up * wide);
-                paint.ellipse(spot, Vec2::new(size * 1.3, size) * wide, |_| Some(0xfff1d8));
-            }
-        }
-    }
-    let mut paint = paint.outlined(cap[0], cap[0]);
-    let grass = [ground::GRASS[1], ground::GRASS[3], ground::GRASS[5]];
-    feet(&mut paint, 3, 20, &grass);
-    paint
-}
-
-pub fn toadstools() -> Paint {
-    const CAP: [Rgb; 7] = [
-        0x2a0f1c, 0x5c1826, 0x8f2430, 0xb93a36, 0xd6573f, 0xec8055, 0xf9b184,
-    ];
-    mushrooms(&CAP, true)
-}
-
-pub fn brown_mushrooms() -> Paint {
-    mushrooms(&WOOD, false)
-}
-
 fn berry_bush(seed: u32, leaf: Vec2) -> Paint {
     let mut paint = frame();
     let foliage = Foliage {
@@ -239,117 +166,14 @@ pub fn guelder_rose() -> Paint {
     paint
 }
 
-/// Узкие листья из одной кочки. Возвращает, где кончаются стебли.
-fn blades(paint: &mut Paint, seed: u32, count: i32, tall: Vec2, spread: f32, ramp: &Ramp) {
-    for blade in 0..count {
-        let across = blade as f32 / (count - 1) as f32 * 2.0 - 1.0;
-        let long = tall.x + (tall.y - tall.x) * random(seed, blade, 1);
-        let lean = across * spread + 0.5 * (random(seed, blade, 2) - 0.5);
-        let light = 2.2 + 2.0 * random(seed, blade, 3) - 0.6 * across;
-        let mut old = at(across * 8.0, 0.0);
-        for step in 1..=8 {
-            let part = step as f32 / 8.0;
-            let new = at(
-                across * 8.0 + lean * long * part * part,
-                long * (part - 0.18 * part * part),
-            );
-            let wide = 1.3 * (1.0 - part) + 0.35;
-            let color = tone(ramp, light + 1.6 * part - 0.6);
-            paint.stroke((old, wide), (new, wide), color);
-            old = new;
-        }
-    }
-}
-
-pub fn cattail(seed: u32) -> Paint {
-    let mut paint = frame();
-    // Круги на воде у стеблей.
-    for (half, up) in [(17.0, 1.0), (11.0, 3.0)] {
-        paint.stroke(
-            (at(-half, up), 0.5),
-            (at(half * 0.7, up), 0.5),
-            ground::WATER[6],
-        );
-    }
-    blades(&mut paint, seed, 13, Vec2::new(17.0, 36.0), 0.5, &LEAVES);
-    for (index, x) in [-9.0, 0.0, 9.0].into_iter().enumerate() {
-        let tall = 34.0 + 12.0 * random(seed, index as i32, 4);
-        let lean = x * 0.12;
-        paint.stroke((at(x, 1.0), 0.7), (at(x + lean, tall), 0.7), LEAVES[3]);
-        let (low, high) = (at(x + lean, tall), at(x + lean, tall + 10.0));
-        paint.stroke((low, 2.8), (high, 2.8), WOOD[0]);
-        paint.stroke((low, 1.9), (high, 1.9), WOOD[2]);
-        paint.stroke((low - Vec2::X, 0.6), (high - Vec2::X, 0.6), WOOD[4]);
-        paint.stroke(
-            (high - Vec2::Y * 3.0, 0.6),
-            (high - Vec2::Y * 6.0, 0.4),
-            WOOD[5],
-        );
-    }
-    paint
-}
-
-pub fn lyme_grass(seed: u32) -> Paint {
-    const DUNE: [Rgb; 7] = [
-        0x24403c, 0x35594a, 0x4c7555, 0x6d9160, 0x94ab6d, 0xbcc47e, 0xe2dc9c,
-    ];
-    let mut paint = frame();
-    blades(&mut paint, seed, 17, Vec2::new(18.0, 34.0), 0.75, &DUNE);
-    for (index, x) in [-8.0, 0.0, 7.0].into_iter().enumerate() {
-        let tall = 32.0 + 12.0 * random(seed, index as i32, 5);
-        let lean = x * 0.7;
-        paint.stroke(
-            (at(x * 0.4, 2.0), 0.6),
-            (at(x * 0.4 + lean, tall), 0.6),
-            DUNE[4],
-        );
-        for step in 0..7 {
-            let up = tall + step as f32 * 1.9;
-            let out = if step % 2 == 0 { 1.2 } else { -1.2 };
-            let seed_way = Vec2::new(out, -2.0).normalize();
-            let root = at(x * 0.4 + lean * up / tall, up);
-            paint.stroke((root, 0.8), (root + seed_way * 3.0, 0.5), ground::SAND[5]);
-            paint.put(root.x as i32, root.y as i32, ground::SAND[2]);
-        }
-    }
-    paint
-}
-
 /// Круглые листья с вырезом и прожилками. `flower` — раскрыт ли цветок.
 pub fn water_lily(flower: bool) -> Paint {
-    let mut paint = frame();
-    let side = if flower { 1.0 } else { -1.0 };
-    for (x, up, wide) in [(-8.0, 19.0, 9.0), (8.0, 15.0, 10.0), (-3.0, 6.5, 11.0)] {
-        let center = at(side * x, up);
-        let half = Vec2::new(wide, wide * 0.55);
-        paint.ellipse(center + Vec2::Y * 2.0, half, |_| Some(ground::WATER[0]));
-        paint.ellipse(center, half, |part| {
-            let angle = part.to_angle();
-            // Вырез смотрит вправо вниз.
-            if (angle - 0.5).abs() < 0.24 {
-                return None;
-            }
-            let vein = (angle * 5.0 / std::f32::consts::TAU).fract().abs() < 0.07;
-            let light = 3.9 + 1.2 * part.dot(LIGHT);
-            Some(match part.length() {
-                far if far > 0.86 => LEAVES[if part.y < 0.0 { 6 } else { 2 }],
-                far if vein && far > 0.15 => tone(&LEAVES, light - 1.0),
-                _ => tone(&LEAVES, light),
-            })
-        });
-    }
-    if flower {
-        let center = at(-3.0, 9.0);
-        for turn in [-0.2, 3.34, -0.75, 3.9, -1.25, 4.4, -1.57] {
-            let way = Vec2::from_angle(turn);
-            paint.leaf(center, way, Vec2::new(9.0, 4.8), 3.0 - 0.5 * way.x, &PETALS);
-        }
-        paint.ellipse(center - Vec2::Y * 2.0, Vec2::new(2.4, 1.8), |_| {
-            Some(0xf6c65a)
-        });
-    }
-    paint.put(MIDDLE, FLOOR, ground::WATER[1]);
-    paint
+    let plant = if flower {
+        Plant::WaterLily
+    } else {
+        Plant::LilyPads
+    };
+    redrawn(models::wild(plant), ground::WATER[0])
 }
 
 /// Большой валун в пятнах лишайника.
@@ -387,41 +211,18 @@ pub fn anthill() -> Paint {
 }
 
 pub fn lily_of_the_valley() -> Paint {
-    redrawn(classic::lily_of_the_valley(), LEAVES[0])
+    redrawn(models::wild(Plant::LilyOfTheValley), LEAVES[0])
 }
 
 pub fn anemones() -> Paint {
-    redrawn(classic::anemones(), LEAVES[1])
+    redrawn(models::wild(Plant::Anemones), LEAVES[1])
 }
 
-pub fn chanterelles() -> Paint {
-    redrawn(classic::chanterelles(), WOOD[1])
-}
-
-/// Мокрые ленты водорослей на песке: соседние кучки сливаются в одну полосу.
-pub fn seaweed(seed: u32) -> Paint {
-    const WET: [Rgb; 7] = [
-        0x17222a, 0x1f3530, 0x2c4a36, 0x41613c, 0x5d7a43, 0x85984f, 0xb3b868,
-    ];
-    let mut paint = frame();
-    for ribbon in 0..16 {
-        let random = |salt| random(seed, ribbon, 60 + salt);
-        let across = (ribbon * 7 % 16) as f32 / 15.0 * 2.0 - 1.0;
-        let mut old = at(across * 14.0, 9.0 - 8.0 * random(0));
-        let way = if ribbon % 2 == 0 { 1.0 } else { -1.0 };
-        let light = 1.6 + 2.2 * random(1);
-        let long = 3.0 + 4.0 * random(2);
-        for step in 1..=7 {
-            let wave = (step as f32 * 1.3 + 6.0 * random(3)).sin() * 1.6;
-            let new = old + Vec2::new(way * long * 0.36, wave * 0.6);
-            paint.stroke((old + Vec2::Y, 1.3), (new + Vec2::Y, 1.3), WET[0]);
-            paint.stroke((old, 1.0), (new, 1.0), tone(&WET, light));
-            if step % 3 == 0 {
-                paint.put(new.x as i32, new.y as i32, tone(&WET, light + 1.7));
-            }
-            old = new;
-        }
-    }
-    paint.put(MIDDLE, FLOOR, WET[0]);
-    paint
+pub fn understory(plant: Plant) -> Paint {
+    let edge = match plant {
+        Plant::Chanterelles | Plant::Toadstools | Plant::BrownMushrooms => WOOD[1],
+        Plant::Seaweed | Plant::SeaweedSecond => ground::WATER[0],
+        _ => LEAVES[0],
+    };
+    redrawn(models::wild(plant), edge)
 }

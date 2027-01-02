@@ -34,7 +34,7 @@ use crate::{
 
 const GROUND_Z: f32 = 0.0;
 pub const SHADOWS_Z: f32 = 0.7;
-/// На видеокарте это выглядит как 0,42 из `docs/STYLES.md`, смотри `palette::overlay`.
+/// На видеокарте это выглядит как 0,42 из `docs/STYLE.md`, смотри `palette::overlay`.
 pub const SHADOW_OPACITY: f32 = 0.6;
 /// Сколько секунд держится кадр воды.
 const WATER_FRAME_SECONDS: f32 = 0.7;

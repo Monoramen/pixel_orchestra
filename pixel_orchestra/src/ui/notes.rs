@@ -3,13 +3,24 @@
 
 use bevy::math::{IRect, IVec2};
 
-use super::{Canvas, font, letters::NOTES, rect};
+use super::{Canvas, font, rect};
 use crate::{
     phrases::{PHRASE_STEPS, Phrase, RUNGS, keys_of, rung},
     sequencer::STEPS_PER_BEAT,
     song::Song,
     synth::bank::Track,
 };
+
+/// Тень, основа, свет и блик каждой ноты от «до» до «си».
+const NOTES: [[char; 4]; 7] = [
+    ['R', 'r', 'o', 'p'],
+    ['r', 'o', 'Y', 's'],
+    ['Y', 'y', 's', 'w'],
+    ['G', 'g', 'j', 's'],
+    ['u', 'c', 'C', 'w'],
+    ['U', 'u', 'c', 'C'],
+    ['v', 'P', 'p', 's'],
+];
 
 pub const CARD_SIZE: IVec2 = IVec2::new(35, 22);
 
@@ -23,7 +34,7 @@ const CARD_BEATS: [char; 2] = ['K', 'z'];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CellLook {
-    /// Доли чередуются: первая и третья серые, вторая и четвёртая синие.
+    /// Доли чередуются: первая и третья темнее, вторая и четвёртая светлее.
     Gray,
     Blue,
     /// Колонка, которая звучит сейчас.
@@ -46,23 +57,13 @@ impl CellLook {
 }
 
 pub fn cell(canvas: &mut Canvas, area: IRect, look: CellLook) {
-    let (face, light) = match look {
-        CellLook::Gray => ('K', 'd'),
-        CellLook::Blue => ('U', 'u'),
-        CellLook::Current => ('m', 'l'),
-        CellLook::Closed => ('z', 'z'),
+    let color = match look {
+        CellLook::Gray => '△',
+        CellLook::Blue => '▄',
+        CellLook::Current => '▅',
+        CellLook::Closed => '▁',
     };
-    let inside = area.inflate(-1);
-    canvas.plate(area, 'k');
-    canvas.plate(inside, face);
-    canvas.fill(
-        rect(inside.min.x + 1, inside.min.y, inside.width() - 2, 1),
-        light,
-    );
-    if look == CellLook::Closed {
-        let center = area.center();
-        canvas.fill(rect(center.x - 1, center.y, 2, 1), 'K');
-    }
+    canvas.fill(area, color);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,10 +133,16 @@ struct Tone {
 /// Ступени цвета клавиши. `pitch` — она же со сдвигами звука и местности: цвет показывает то, что слышно.
 /// Нота мимо восьми высот серая.
 pub fn ramp(track: Track, key: u8, pitch: u8) -> [char; 4] {
-    match note_of(pitch) {
-        Some(note) if rung(track, key).1 => NOTES[note],
-        _ => FOREIGN,
+    if rung(track, key).1 {
+        pitch_ramp(pitch)
+    } else {
+        FOREIGN
     }
+}
+
+/// Ступени цвета там, где нота стоит на своей настоящей высоте. Серые только чёрные клавиши.
+pub fn pitch_ramp(pitch: u8) -> [char; 4] {
+    note_of(pitch).map_or(FOREIGN, |note| NOTES[note])
 }
 
 /// Место ноты в `NOTES`. У чёрных клавиш его нет.
@@ -181,7 +188,7 @@ fn tones(canvas: &mut Canvas, cell: IRect, tones: &[Tone], look: NoteLook) {
     }
 }
 
-/// Всё, что звучит в одном шаге дорожки. `area` — клетка шага, 14×16: длинные ноты тянутся в соседние.
+/// Всё, что звучит в одном шаге дорожки. `area` — клетка шага, 13×16: длинные ноты тянутся в соседние.
 pub fn step_notes(
     canvas: &mut Canvas,
     song: &Song,

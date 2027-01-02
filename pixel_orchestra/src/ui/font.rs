@@ -1,4 +1,5 @@
 //! Крошечный пиксельный шрифт высотой 5 точек: русские и английские заглавные, цифры и знаки.
+//! Строчные пишутся заглавными.
 
 pub const HEIGHT: i32 = 5;
 /// Промежуток между буквами.
@@ -8,7 +9,7 @@ const BREVE: [(i32, i32); 2] = [(1, -2), (2, -2)];
 
 /// Буква строками сверху вниз. Незнакомый символ — пробел.
 pub fn glyph(letter: char) -> [&'static str; HEIGHT as usize] {
-    match letter {
+    match letter.to_uppercase().next().unwrap_or(letter) {
         'А' | 'A' => [".#.", "#.#", "###", "#.#", "#.#"],
         'Б' => ["###", "#..", "###", "#.#", "###"],
         'В' | 'B' => ["##.", "#.#", "##.", "#.#", "##."],
@@ -79,6 +80,7 @@ pub fn glyph(letter: char) -> [&'static str; HEIGHT as usize] {
         '.' => [".", ".", ".", ".", "#"],
         ':' => [".", "#", ".", "#", "."],
         '%' => ["#.#", "..#", ".#.", "#..", "#.#"],
+        '?' => ["###", "..#", ".#.", "...", ".#."],
         ',' => ["..", "..", "..", ".#", "#."],
         _ => ["..", "..", "..", "..", ".."],
     }
@@ -90,8 +92,13 @@ pub fn is_known(letter: char) -> bool {
     letter == ' ' || glyph(letter).iter().any(|row| row.contains('#'))
 }
 
-/// Ширина надписи в точках.
+/// Ширина подписи на панели: там она пишется сглаженными буквами, и места нужно столько.
 pub fn width(text: &str) -> i32 {
+    super::mono::width(super::mono::Face::Small, text)
+}
+
+/// Ширина надписи из точек.
+pub fn pixel_width(text: &str) -> i32 {
     let letters = text
         .chars()
         .map(|letter| glyph(letter)[0].len() as i32 + GAP)
@@ -106,7 +113,9 @@ pub fn dots(text: &str) -> impl Iterator<Item = (i32, i32)> + '_ {
         let rows = glyph(letter);
         let start = left;
         left += rows[0].len() as i32 + GAP;
-        let breve = BREVE.into_iter().filter(move |_| letter == 'Й');
+        let breve = BREVE
+            .into_iter()
+            .filter(move |_| matches!(letter, 'Й' | 'й'));
         let body = rows.into_iter().enumerate().flat_map(move |(y, row)| {
             row.char_indices()
                 .filter(|(_, dot)| *dot == '#')
@@ -121,7 +130,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rows_of_a_letter_have_the_same_width() {
+    fn rows_of_a_letter_have_the_same_pixel_width() {
         for letter in ('А'..='Я')
             .chain('A'..='Z')
             .chain('0'..='9')
@@ -136,10 +145,10 @@ mod tests {
     }
 
     #[test]
-    fn dots_stay_inside_the_measured_width() {
+    fn dots_stay_inside_the_measured_pixel_width() {
         let text = "ЩЁЛК 12";
-        assert!(dots(text).all(|(x, y)| x < width(text) && y < HEIGHT));
-        assert_eq!(width(""), 0);
+        assert!(dots(text).all(|(x, y)| x < pixel_width(text) && y < HEIGHT));
+        assert_eq!(pixel_width(""), 0);
         assert!(dots("Й").any(|(_, y)| y < 0) && dots("И").all(|(_, y)| y >= 0));
     }
 }

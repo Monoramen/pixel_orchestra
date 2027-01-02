@@ -4,14 +4,14 @@
 //! Стороны у карты те же, что у экрана: куда на экране вверх, туда и на карте. Но экран сжимает
 //! план по высоте вдвое, а карта — нет, поэтому углы и длины на ней верные.
 
-use std::{f32::consts::FRAC_1_SQRT_2, sync::LazyLock};
+use std::f32::consts::FRAC_1_SQRT_2;
 
 use bevy::math::{IRect, IVec2, Vec2, Vec3};
 
 use super::{
-    BED_WAYS, BEDS, Building, Cover, MILL, PLAN, PLANTED, SITES, Site, bridge, from_middle,
-    is_shaded, middle_of, mix, park,
-    plan::OVAL,
+    BED_WAYS, BEDS, Building, Cover, MILL, PLAN, PLANTED, SITES, Site, bridge,
+    buildings::Home,
+    from_middle, is_shaded, middle_of, mix, park,
     relief::{self, Seen, Surface},
     stairs, stone,
 };
@@ -23,12 +23,12 @@ use crate::{
     },
 };
 
-/// Рисунок усадьбы бывает трёх размеров, каждый вдвое мельче прежнего.
-pub const LEVELS: usize = 3;
-/// Сторона самого подробного рисунка в точках.
-pub const SIDE: i32 = 1840;
+/// Рисунок усадьбы бывает четырёх размеров, каждый вдвое мельче прежнего.
+pub const LEVELS: usize = 4;
+/// Размер самого подробного рисунка в точках: усадьба в правом конце, улица Ленина в левом.
+pub const SIZE: IVec2 = IVec2::new(6160, 3184);
 /// Точек плана в точке самого подробного рисунка.
-const STEP: f32 = 3.0;
+pub(super) const STEP: f32 = 3.0;
 
 /// Склон освещён одинаково в квадрате с такой стороной, в точках рисунка.
 const BLOCK: i32 = 4;
@@ -41,8 +41,7 @@ const CROWN_SHADE: Vec2 = Vec2::new(9.0, 5.0);
 const EDGE: f32 = 1.05;
 
 /// Левый верхний угол рисунка в точках плана, повёрнутых под экран.
-static CORNER: LazyLock<Vec2> =
-    LazyLock::new(|| turned(OVAL) - Vec2::splat(SIDE as f32 * STEP / 2.0));
+const CORNER: Vec2 = Vec2::new(-15600.0, -6570.0);
 
 /// План, повёрнутый под экран. Ось Y вниз.
 fn turned(plan: Vec2) -> Vec2 {
@@ -58,8 +57,8 @@ pub fn place(world: Vec2) -> Vec2 {
     place_of(relief::seen(world).plan)
 }
 
-fn place_of(plan: Vec2) -> Vec2 {
-    (turned(plan) - *CORNER) / STEP
+pub(super) fn place_of(plan: Vec2) -> Vec2 {
+    (turned(plan) - CORNER) / STEP
 }
 
 /// Направление на экране — направление на карте. Обе оси Y вверх.
@@ -72,37 +71,144 @@ fn middle_of_building(building: Building) -> Vec2 {
     site.expect("постройка стоит на карте").footing().middle
 }
 
+/// Середина дома, до которого ведёт дорога.
+fn goal() -> Vec2 {
+    let is_goal = |site: &&Site| matches!(site.building, Building::Town(Home::Lenina9, _));
+    let site = SITES.iter().find(is_goal);
+    site.expect("дом на улице Ленина стоит").footing().middle
+}
+
 /// Приметы усадьбы: место на рисунке и подпись.
-pub fn landmarks() -> [(Vec2, &'static str); 8] {
+pub fn landmarks() -> [(Vec2, &'static str); 9] {
     let middle = middle_of_building;
     let (building, at, _) = stairs::BUILT[0];
     let grotto = at.as_vec2() + building.size().as_vec2() / 2.0;
     [
-        (middle(Building::Palace), "ДВОРЕЦ"),
-        (middle(Building::GateArch), "ВОРОТА"),
-        (park::RING, "ПАРК"),
-        (middle(Building::Workshop), "СЛУЖБЫ"),
-        (middle(Building::WaterTower), "БАШНЯ"),
-        (grotto, "ГРОТ"),
-        (bridge::place().1.as_vec2(), "МОСТ"),
+        (middle(Building::Palace), "Дворец"),
+        (middle(Building::GateArch), "Ворота"),
+        (park::RING, "Парк"),
+        (middle(Building::Workshop), "Службы"),
+        (middle(Building::WaterTower), "Башня"),
+        (grotto, "Грот"),
+        (bridge::place().1.as_vec2(), "Мост"),
         (
             MILL.as_vec2() + Building::SugarMill.size().as_vec2() / 2.0,
-            "ЗАВОД",
+            "Завод",
         ),
+        (goal(), "Ленина, 9"),
     ]
     .map(|(plan, name)| (place_of(plan), name))
 }
 
-/// Названия улиц: место на рисунке и подпись. Названия — с Яндекс Карт.
-pub fn streets() -> [(Vec2, &'static str); 5] {
-    [
-        (Vec2::new(-665.0, -950.0), "УЛ. 9 ЯНВАРЯ"),
-        (Vec2::new(-1575.0, 1150.0), "УЛ. 9 ЯНВАРЯ"),
-        (Vec2::new(-100.0, -2370.0), "УЛ. МОСИНА"),
-        (Vec2::new(950.0, -1900.0), "УЛ. ПОБЕДЫ"),
-        (Vec2::new(1830.0, -120.0), "ШКОЛЬНАЯ УЛ."),
-    ]
-    .map(|(plan, name)| (place_of(plan), name))
+/// Улицы: имя и ломаная вдоль середины, в точках плана. Линии — из OpenStreetMap, имена — оттуда же,
+/// а где их там нет (начало улицы 9 Января, Фрунзе) — с Яндекс Карт.
+const STREETS: [(&str, &[(i32, i32)]); 14] = [
+    (
+        "ул. Ленина",
+        &[(-12392, -8323), (-12738, -6010), (-12869, -4432)],
+    ),
+    (
+        "ул. 50 лет ВЛКСМ",
+        &[
+            (-3625, -4500),
+            (-5827, -4763),
+            (-9366, -5468),
+            (-12738, -6010),
+            (-14448, -6267),
+        ],
+    ),
+    ("ул. Фрунзе", &[(-11207, -7900), (-11736, -4039)]),
+    ("ул. Мичурина", &[(-11269, -7452), (-7841, -6304)]),
+    (
+        "ул. Мира",
+        &[(-7236, -3642), (-9611, -3774), (-12056, -4058)],
+    ),
+    (
+        "Советская ул.",
+        &[(-8555, -2579), (-7403, -2639), (-6420, -2834)],
+    ),
+    ("Юбилейная ул.", &[(-7963, -5198), (-7818, -6472)]),
+    (
+        "ул. Калинина",
+        &[(-6420, -2834), (-6757, -2593), (-7215, -2030)],
+    ),
+    ("ул. 50 лет Октября", &[(-4422, -5108), (-4683, -2814)]),
+    (
+        "ул. Чусова",
+        &[(-3942, -2658), (-4048, -1978), (-4030, -1164)],
+    ),
+    (
+        "ул. Мосина",
+        &[
+            (-6420, -2834),
+            (-5940, -2971),
+            (-4683, -2814),
+            (-3254, -2548),
+            (-2133, -2039),
+            (-1784, -1985),
+            (-755, -2162),
+            (692, -2617),
+        ],
+    ),
+    ("Коммунальный пер.", &[(-1784, -1985), (-1388, -3936)]),
+    (
+        "ул. 9 Января",
+        &[(-755, -2162), (-582, -684), (-658, -149), (-989, 1142)],
+    ),
+    (
+        "Школьная ул.",
+        &[(692, -2617), (928, -1152), (1289, 105), (1669, 372)],
+    ),
+];
+
+/// Улицы на рисунке: имя и ломаная.
+pub fn streets() -> impl Iterator<Item = (&'static str, Vec<Vec2>)> {
+    STREETS.iter().map(|(name, line)| {
+        let line = line.iter().map(|at| place_of(IVec2::from(*at).as_vec2()));
+        (*name, line.collect())
+    })
+}
+
+/// Сколько точек плана до ломаной.
+fn away(line: &[(i32, i32)], plan: Vec2) -> f32 {
+    let parts = line.windows(2).map(|ends| {
+        let [from, to] = [ends[0], ends[1]].map(|at| IVec2::from(at).as_vec2());
+        let along = to - from;
+        let part = ((plan - from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+        plan.distance(from + along * part)
+    });
+    parts.fold(f32::MAX, f32::min)
+}
+
+/// Улица, на которой стоит герой: вместе с тротуарами и домами вдоль неё. `last` — прежняя:
+/// у перекрёстка она держится чуть дольше, чтобы имя не мелькало.
+pub fn street_at(world: Vec2, last: Option<&str>) -> Option<&'static str> {
+    const NEAR: f32 = 450.0;
+    const KEEP: f32 = 40.0;
+    let plan = relief::seen(world).plan;
+    let streets = STREETS.iter().map(|(name, line)| {
+        let kept = if last == Some(*name) { KEEP } else { 0.0 };
+        (away(line, plan) - kept, *name)
+    });
+    streets
+        .filter(|(far, _)| *far < NEAR)
+        .min_by(|one, other| one.0.total_cmp(&other.0))
+        .map(|(_, name)| name)
+}
+
+/// Идёт ли дорога с карты по улице с именем: большая её часть лежит на одной из линий.
+pub(super) fn is_street(way: &[Vec2]) -> bool {
+    const NEAR: f32 = 45.0;
+    let is_on_line = |plan: Vec2| STREETS.iter().any(|(_, line)| away(line, plan) < NEAR);
+    let (mut named, mut all) = (0.0, 0.0);
+    for ends in way.windows(2) {
+        let long = ends[0].distance(ends[1]);
+        all += long;
+        for part in [0.2, 0.5, 0.8] {
+            named += f32::from(is_on_line(ends[0].lerp(ends[1], part))) * long / 3.0;
+        }
+    }
+    named > all * 0.5
 }
 
 /// Крона сверху: шар из листвы. Место и радиус — в точках рисунка.
@@ -177,20 +283,22 @@ pub struct Survey {
 impl Survey {
     /// Считается несколько секунд, поэтому в фоне.
     pub fn new() -> Self {
-        let climbs: Vec<_> = (0..(SIDE / BLOCK) * (SIDE / BLOCK))
-            .map(|index| {
-                let block = IVec2::new(index % (SIDE / BLOCK), index / (SIDE / BLOCK));
-                relief::climb(plan_at((block.as_vec2() + 0.5) * BLOCK as f32))
-            })
-            .collect();
-        let mut bare: Vec<_> = (0..SIDE * SIDE)
-            .map(|index| {
-                let dot = IVec2::new(index % SIDE, index / SIDE);
-                let block = dot / BLOCK;
-                let climb = climbs[(block.y * (SIDE / BLOCK) + block.x) as usize];
-                (land(plan_at(dot.as_vec2() + 0.5), climb), false)
-            })
-            .collect();
+        let blocks = SIZE / BLOCK;
+        let climbs = in_parts(blocks.element_product(), |index| {
+            let block = IVec2::new(index % blocks.x, index / blocks.x);
+            let plan = plan_at((block.as_vec2() + 0.5) * BLOCK as f32);
+            // Далеко за краем карты одна ночь.
+            match from_middle(plan) < EDGE * 1.1 {
+                true => relief::climb(plan),
+                false => Vec2::ZERO,
+            }
+        });
+        let mut bare = in_parts(SIZE.element_product(), |index| {
+            let dot = IVec2::new(index % SIZE.x, index / SIZE.x);
+            let block = dot / BLOCK;
+            let climb = climbs[(block.y * blocks.x + block.x) as usize];
+            (land(plan_at(dot.as_vec2() + 0.5), climb), false)
+        });
         for roof in roofs() {
             roof.draw(&mut bare);
         }
@@ -207,11 +315,11 @@ impl Survey {
             tile: None,
         }));
         let levels = std::array::from_fn(|level| {
-            let side = (SIDE >> level) as usize;
+            let size = (SIZE >> level as i32).as_usizevec2();
             PixelSheet {
-                width: side,
-                height: side,
-                rgba: vec![255; side * side * 4],
+                width: size.x,
+                height: size.y,
+                rgba: vec![255; size.x * size.y * 4],
             }
         });
         let mut survey = Self {
@@ -219,7 +327,7 @@ impl Survey {
             crowns,
             levels,
         };
-        survey.repaint(IRect::new(0, 0, SIDE, SIDE));
+        survey.repaint(IRect::from_corners(IVec2::ZERO, SIZE));
         survey
     }
 
@@ -243,7 +351,7 @@ impl Survey {
         const WHOLE: i32 = 1 << (LEVELS - 1);
         let low = area.min.div_euclid(IVec2::splat(WHOLE)) * WHOLE;
         let high = (area.max + WHOLE - 1).div_euclid(IVec2::splat(WHOLE)) * WHOLE;
-        let area = IRect::from_corners(low, high).intersect(IRect::new(0, 0, SIDE, SIDE));
+        let area = IRect::from_corners(low, high).intersect(IRect::from_corners(IVec2::ZERO, SIZE));
         if area.is_empty() {
             return;
         }
@@ -271,7 +379,7 @@ impl Survey {
         for (index, (leaf, is_shaded)) in leaves.into_iter().zip(shades).enumerate() {
             let index = index as i32;
             let dot = area.min + IVec2::new(index % size.x, index / size.x);
-            let place = (dot.y * SIDE + dot.x) as usize;
+            let place = (dot.y * SIZE.x + dot.x) as usize;
             let (bare, is_roof) = self.bare[place];
             let color = match leaf {
                 _ if is_roof => bare,
@@ -289,6 +397,37 @@ impl Survey {
             shrink(&fine[level - 1], &mut coarse[0], area, level);
         }
     }
+}
+
+/// Считает `count` значений по порядку на четверти ядер: остальные заняты кадром и чанками.
+pub(super) fn in_parts<T: Send>(count: i32, make: impl Fn(i32) -> T + Sync) -> Vec<T> {
+    // В браузере ядер не видно и потоков нет: тогда всё считается здесь же.
+    let threads = std::thread::available_parallelism().map_or(1, |all| (all.get() / 4).max(1));
+    if threads == 1 {
+        return (0..count).map(make).collect();
+    }
+    // Кусков больше, чем потоков: за краем карты считать почти нечего.
+    let part = count / (threads as i32 * 8) + 1;
+    let next = std::sync::atomic::AtomicI32::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        loop {
+            let start = next.fetch_add(part, std::sync::atomic::Ordering::Relaxed);
+            if start >= count {
+                return done;
+            }
+            let values = (start..(start + part).min(count)).map(&make);
+            done.push((start, values.collect::<Vec<_>>()));
+        }
+    };
+    let mut parts: Vec<_> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+        let done = threads.into_iter().map(|thread| thread.join());
+        done.flat_map(|part| part.expect("рисунок карты посчитан"))
+            .collect()
+    });
+    parts.sort_unstable_by_key(|(start, _)| *start);
+    parts.into_iter().flat_map(|(_, values)| values).collect()
 }
 
 /// Складывает каждые четыре точки в одну. `area` — в точках самого подробного рисунка.
@@ -330,8 +469,8 @@ fn roofs() -> Vec<Roof> {
 }
 
 /// Точка плана под точкой рисунка.
-fn plan_at(place: Vec2) -> Vec2 {
-    turned_back(place * STEP + *CORNER)
+pub(super) fn plan_at(place: Vec2) -> Vec2 {
+    turned_back(place * STEP + CORNER)
 }
 
 /// Насколько темно за краем усадьбы: внутри ноль.
@@ -359,6 +498,9 @@ fn land(plan: Vec2, climb: Vec2) -> [u8; 4] {
         (Surface::Built | Surface::Terrace, _) => stone('('),
         (Surface::Plinth, _) => stone('m'),
         (_, Cover::Road) => stone('m'),
+        (_, Cover::Sidewalk) => stone('a'),
+        (_, Cover::Footpath) => stone('8'),
+        (_, Cover::Plaza) => stone('F'),
         (_, Cover::Gravel) => stone('s'),
         (_, Cover::Brick) => stone('I'),
         (_, Cover::Lot) => stone('8'),
@@ -421,7 +563,7 @@ impl Roof {
         let corners = corners.map(|corner| place_of(footing.outside(corner)));
         let from = corners.into_iter().fold(Vec2::MAX, Vec2::min).floor();
         let to = corners.into_iter().fold(Vec2::MIN, Vec2::max).ceil();
-        let (from, to) = (from.as_ivec2(), to.as_ivec2().min(IVec2::splat(SIDE)));
+        let (from, to) = (from.as_ivec2(), to.as_ivec2().min(SIZE));
         for y in from.y.max(0)..to.y {
             for x in from.x.max(0)..to.x {
                 let mut sum = [0.0; 3];
@@ -450,7 +592,7 @@ impl Roof {
                 let [red, green, blue] = sum.map(|part| (part / count) as u8);
                 let away = beyond(plan_at(Vec2::new(x as f32, y as f32)));
                 let color = mix([red, green, blue, 255], stone('z'), away);
-                let (dot, is_roof) = &mut bare[(y * SIDE + x) as usize];
+                let (dot, is_roof) = &mut bare[(y * SIZE.x + x) as usize];
                 *dot = mix(*dot, color, count / 9.0);
                 *is_roof |= count > 4.0;
             }
@@ -461,6 +603,38 @@ impl Roof {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streets_lie_on_roads() {
+        for (name, line) in STREETS {
+            for ends in line.windows(2) {
+                let [from, to] = [ends[0], ends[1]].map(|at| IVec2::from(at).as_vec2());
+                for part in [0.25, 0.5, 0.75] {
+                    let plan = from.lerp(to, part);
+                    let near = [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y];
+                    let is_road = near
+                        .into_iter()
+                        .any(|way| PLAN.cover(plan + way * 30.0) == Cover::Road);
+                    assert!(is_road, "{name}: {plan}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn street_is_named_along_its_whole_length_and_not_in_the_estate() {
+        let at = |x: f32, y: f32, last| street_at(relief::on_screen(Vec2::new(x, y)), last);
+        assert_eq!(at(-12620.0, -6690.0, None), Some("ул. Ленина"));
+        assert_eq!(at(-8000.0, -5150.0, None), Some("ул. 50 лет ВЛКСМ"));
+        // Двор перед дворцом и парк.
+        assert_eq!(at(131.0, 220.0, None), None);
+        assert_eq!(at(188.0, -1290.0, None), None);
+        // На перекрёстке остаётся то имя, с которым пришли.
+        let corner = (-12738.0, -6010.0);
+        for name in ["ул. Ленина", "ул. 50 лет ВЛКСМ"] {
+            assert_eq!(at(corner.0, corner.1, Some(name)), Some(name));
+        }
+    }
 
     #[test]
     fn map_keeps_the_sides_of_the_screen_and_true_angles() {
@@ -475,7 +649,7 @@ mod tests {
         }
         for (place, name) in landmarks() {
             assert!(
-                place.cmpgt(Vec2::ZERO).all() && place.cmplt(Vec2::splat(SIDE as f32)).all(),
+                place.cmpgt(Vec2::ZERO).all() && place.cmplt(SIZE.as_vec2()).all(),
                 "{name}"
             );
         }
@@ -503,7 +677,7 @@ mod tests {
                 assert!(
                     crown
                         .area()
-                        .contains(IVec2::new(index % SIDE, index / SIDE))
+                        .contains(IVec2::new(index % SIZE.x, index / SIZE.x))
                 );
                 assert_eq!(new, survey.bare[index as usize].0);
                 changed += 1;
@@ -513,7 +687,7 @@ mod tests {
         // Дворец на карте под крышей, а двор перед ним открыт.
         let roof = |plan: Vec2| {
             let dot = place_of(plan).as_ivec2();
-            survey.bare[(dot.y * SIDE + dot.x) as usize].1
+            survey.bare[(dot.y * SIZE.x + dot.x) as usize].1
         };
         assert!(roof(middle_of_building(Building::Palace)) && !roof(Vec2::new(131.0, 240.0)));
     }
@@ -522,6 +696,13 @@ mod tests {
     #[test]
     #[ignore = "пишет файлы"]
     fn save_survey() {
+        let start = std::time::Instant::now();
+        println!("мест {} за {:?}", SITES.len(), start.elapsed());
+        let start = std::time::Instant::now();
+        println!("посажено {} за {:?}", PLANTED.len(), start.elapsed());
+        let start = std::time::Instant::now();
+        let count = super::super::pictures().len();
+        println!("построек {count} за {:?}", start.elapsed());
         let start = std::time::Instant::now();
         let survey = Survey::new();
         println!("готово за {:?}", start.elapsed());

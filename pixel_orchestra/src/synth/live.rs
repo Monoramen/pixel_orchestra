@@ -5,6 +5,7 @@ use std::sync::{
     atomic::{AtomicU32, AtomicUsize, Ordering},
 };
 
+use super::Delay;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_seedling::{
     context::AudioContext,
@@ -74,6 +75,7 @@ pub struct SynthNode {
     /// Набор, с которым движок начинает. Дальше его меняют события.
     pub kit: Kit,
     pub scope: Scope,
+    pub delay: Delay,
     pub ambient: bool,
     /// Есть только там, где нужны дилей и шиммер.
     pub sends: Option<Sends>,
@@ -103,6 +105,7 @@ impl AudioNode for SynthNode {
             hall: self.ambient.then(|| Hall::new(rate)),
             kit: self.kit,
             scope: self.scope.clone(),
+            delay: self.delay.clone(),
             scope_step: SCOPE_HZ / rate,
             scope_position: 0.0,
             loudest: 0.0,
@@ -126,6 +129,7 @@ struct SynthProcessor {
     /// Нынешние положения ручек: понадобятся, если сменится звуковое устройство.
     kit: Kit,
     scope: Scope,
+    delay: Delay,
     scope_step: f32,
     scope_position: f32,
     /// Самый громкий сэмпл с последней точки экрана: так видны и короткие щелчки.
@@ -199,6 +203,9 @@ impl AudioNodeProcessor for SynthProcessor {
             hall.process(left, right, 0.3);
         }
         self.draw_scope(left);
+        if let Some(delay) = info.process_to_playback_delay {
+            self.delay.measured(delay.as_secs_f32());
+        }
         ProcessStatus::OutputsModified
     }
 
@@ -210,6 +217,7 @@ impl AudioNodeProcessor for SynthProcessor {
             self.hall = Some(Hall::new(rate));
         }
         self.scope_step = SCOPE_HZ / rate;
+        self.delay.forget();
     }
 }
 
@@ -230,8 +238,11 @@ impl LiveSynth<'_, '_> {
     ///
     /// `forget` сначала отменяет всё, что отправлено раньше и ещё не прозвучало.
     ///
+    /// `urgent` отдаёт события звуковому потоку сразу, иначе это сделает `bevy_seedling` в конце кадра.
+    ///
     /// Вызывать один раз за кадр со всеми событиями: каждый вызов ждёт звуковой контекст.
-    pub fn send(&mut self, forget: bool, events: Vec<(Option<f64>, Event)>) {
+    /// Второй вызов позволен только нотам, сыгранным вживую.
+    pub fn send(&mut self, forget: bool, urgent: bool, events: Vec<(Option<f64>, Event)>) {
         let (Some(context), Ok(node)) = (&mut self.context, self.node.single()) else {
             return;
         };
@@ -247,6 +258,9 @@ impl LiveSynth<'_, '_> {
                 let time =
                     seconds.map(|seconds| EventInstant::AtClockSeconds(InstantSeconds(seconds)));
                 context.schedule_event_for(node, NodeEventType::custom(event), time);
+            }
+            if urgent && let Err(error) = context.update() {
+                warn!("Нота подождёт конца кадра: {error}");
             }
         });
     }

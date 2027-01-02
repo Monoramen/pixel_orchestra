@@ -286,6 +286,11 @@ pub fn seen(screen: Vec2) -> Seen {
     }
 }
 
+/// Высота земли, которую видно в точке экрана.
+pub fn height_at(screen: Vec2) -> f32 {
+    seen(screen).height
+}
+
 /// Не земля, а стена или край обрыва: туда не ступить. У лестниц это решает `steps`.
 pub fn is_edge(middle: Vec2) -> bool {
     const REACH: f32 = 7.0;

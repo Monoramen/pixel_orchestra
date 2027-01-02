@@ -1,0 +1,13 @@
+// Белый штакетник — столб.
+(
+    size: (8, 8),
+    shadow: 10,
+    body: Parts([
+        // Столбы. Центры по оси пролёта.
+        Block(at: (1, 1, 0), size: (6, 6, 27), skin: Plain('w', 'w', 'l')),
+        Block(at: (1, 1, 0), size: (6, 6, 4), skin: Plain('Ш', 'Щ', 'x')),
+        Block(at: (0, 0, 25), size: (8, 8, 2), skin: Plain('w', 'l', 'm')),
+        Block(at: (0, 0, 28), size: (8, 8, 2), skin: Plain('w', 'Ч', 'i')),
+        Ball(at: (2, 2, 30), size: (4, 4, 3), skin: Plain('w', 'Ч', 'Ш')),
+    ]),
+)

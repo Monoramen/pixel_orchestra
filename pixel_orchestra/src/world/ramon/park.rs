@@ -309,7 +309,7 @@ impl Alley {
     }
 }
 
-fn straight(side: Side) -> Vec2 {
+pub fn straight(side: Side) -> Vec2 {
     match side {
         Side::East => Vec2::X,
         Side::North => Vec2::Y,
@@ -319,7 +319,7 @@ fn straight(side: Side) -> Vec2 {
 }
 
 /// Сторона плана, ближайшая к направлению.
-fn facing(way: Vec2) -> Side {
+pub fn facing(way: Vec2) -> Side {
     match way.x.abs() > way.y.abs() {
         true if way.x > 0.0 => Side::East,
         true => Side::West,
@@ -335,6 +335,32 @@ mod tests {
     fn count(is_right: impl Fn(Building) -> bool) -> usize {
         let things = things().into_iter();
         things.filter(|thing| is_right(thing.building)).count()
+    }
+
+    /// Координаты для Blender в точках плана, без проекции на экран.
+    #[test]
+    #[ignore = "пишет файл для Blender"]
+    fn save_park_planting() {
+        let planting: Vec<_> = things()
+            .into_iter()
+            .filter_map(|thing| {
+                let kind = match thing.building {
+                    ClippedLinden => "clipped_linden",
+                    Hedge => "hedge",
+                    _ => return None,
+                };
+                let middle = thing.footing().middle;
+                let height = super::super::relief::height(middle).round() as i32;
+                Some((
+                    kind,
+                    (thing.at.x, thing.at.y, height),
+                    (thing.size.x, thing.size.y),
+                ))
+            })
+            .collect();
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ramon-pilot");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("park.ron"), ron::to_string(&planting).unwrap()).unwrap();
     }
 
     #[test]

@@ -177,15 +177,16 @@ def box(points):
     return middle, size, angle
 
 
-def heights(folder):
-    zoom, side = 14, 256
+def heights(folder, reach=1):
+    """Высота над морем по метрам от дворца. `reach` — сколько тайлов брать в каждую сторону."""
+    zoom, side, count = 14, 256, 2 * reach + 1
     n = 2 ** zoom
     x = (LON + 180) / 360 * n
     y = (1 - math.asinh(math.tan(math.radians(LAT))) / math.pi) / 2 * n
-    x0, y0 = int(x) - 1, int(y) - 1
-    sea = np.zeros((3 * side, 3 * side))
-    for i in range(3):
-        for j in range(3):
+    x0, y0 = int(x) - reach, int(y) - reach
+    sea = np.zeros((count * side, count * side))
+    for i in range(count):
+        for j in range(count):
             url = f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{zoom}/{x0 + i}/{y0 + j}.png"
             tile = np.array(Image.open(fetch(folder, f"t_{x0 + i}_{y0 + j}.png", url)).convert("RGB"), float)
             sea[j * side:(j + 1) * side, i * side:(i + 1) * side] = tile @ [256, 1, 1 / 256] - 32768
@@ -276,4 +277,5 @@ def main():
     print(len(lines), "строк")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -333,6 +333,7 @@ impl Rig {
             climb: self.climb,
             breeze: self.breeze,
             axe,
+            deed: None,
             airborne: self.height > 0.0,
         }
     }

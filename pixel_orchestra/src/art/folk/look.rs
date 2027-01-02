@@ -24,6 +24,8 @@ pub enum Hair {
     Curly,
     /// Волшебные: прямая чёлка и волосы до пояса. В `ALL` их нет, жителям они не достаются.
     Flowing,
+    /// Медное каре под беретом Милы. Не входит в случайные причёски.
+    Beret,
 }
 
 /// Часть с пяти сторон. Повороты влево — отражения поворотов вправо.
@@ -61,6 +63,7 @@ impl Hair {
             Self::Tousled | Self::Long => &masks::HAIR,
             Self::Curly => &masks::CURLS,
             Self::Flowing => &finery::HAIR,
+            Self::Beret => &masks::BERET,
         }
     }
 
@@ -69,7 +72,7 @@ impl Hair {
         match self {
             Self::Long => Some(&masks::LOCKS),
             Self::Flowing => Some(&finery::LOCKS),
-            Self::Tousled | Self::Curly => None,
+            Self::Tousled | Self::Curly | Self::Beret => None,
         }
     }
 }
@@ -191,6 +194,22 @@ impl Look {
         has_satchel: true,
         instrument: Some(Instrument::Lute),
         dyes: Dyes::MINSTREL,
+    };
+
+    /// Мила, гитаристка с ромашкой на берете.
+    pub const MILA: Self = Self {
+        hair: Hair::Beret,
+        wrap: Wrap::Mantle,
+        has_satchel: false,
+        instrument: Some(Instrument::Guitar),
+        dyes: Dyes::mixed(
+            dye::HAIRS[2],
+            dye::SKINS[0],
+            [dye::PANTS[0][0], 0x29504a, 0x477b61, 0x8caa72],
+            dye::SCARVES[1],
+            dye::PANTS[0],
+        ),
+        ..Self::MINSTREL
     };
 
     /// Волшебница, которой играет ребёнок: розовые волосы и платье, чёрный колпак, посох за спиной.

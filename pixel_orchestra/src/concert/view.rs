@@ -4,10 +4,10 @@ use bevy::{math::IRect, prelude::*};
 
 use super::Concert;
 use crate::{
-    camera::{Corner, UiCamera},
+    camera::{Corner, Screen, UiCamera},
     groovebox::note_class,
     state::GameState,
-    ui::{Canvas, UI_Z, panel, picture, rect},
+    ui::{Canvas, UI_Z, panel, picture, rect, repaint},
 };
 
 const AREA: IRect = rect(85, 153, 150, 23);
@@ -19,7 +19,8 @@ pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnExit(GameState::Loading), spawn_caption)
+        app.init_resource::<Screen>()
+            .add_systems(OnExit(GameState::Loading), spawn_caption)
             .add_systems(PostUpdate, redraw);
     }
 }
@@ -38,11 +39,11 @@ fn spawn_caption(
 }
 
 fn redraw(
-    state: Res<State<GameState>>,
+    (state, screen): (Res<State<GameState>>, Res<Screen>),
     concert: Res<Concert>,
     caption: Option<Single<(&Sprite, &mut Visibility), With<Caption>>>,
     mut images: ResMut<Assets<Image>>,
-    mut drawn: Local<Option<(usize, usize)>>,
+    mut drawn: Local<Option<((usize, usize), i32)>>,
 ) {
     let Some((sprite, mut visibility)) = caption.map(Single::into_inner) else {
         return;
@@ -53,22 +54,24 @@ fn redraw(
     } else {
         Visibility::Hidden
     });
-    if heard.is_none() || heard == *drawn {
+    let unit = screen.density();
+    let scene = heard.map(|heard| (heard, unit));
+    if scene.is_none() || scene == *drawn {
         return;
     }
     if let (Some((bar, step)), Some(mut image)) = (heard, images.get_mut(&sprite.image)) {
-        *drawn = heard;
-        image.data = Some(draw(&concert, bar, step).into_sheet().rgba);
+        *drawn = scene;
+        repaint(&mut image, draw(&concert, bar, step, unit).into_sheet());
     }
 }
 
-pub(super) fn draw(concert: &Concert, bar: usize, step: usize) -> Canvas {
+pub(super) fn draw(concert: &Concert, bar: usize, step: usize, unit: i32) -> Canvas {
     let chord = concert.score.chord(bar, step);
-    let mut canvas = Canvas::new(AREA);
+    let mut canvas = Canvas::dense(AREA, unit);
     panel(&mut canvas, AREA);
     let middle = AREA.center().x;
     let count = concert.score.len();
-    let title = format!("РОДЕС, ТАКТ {}/{count}", bar % count + 1);
+    let title = format!("Родес, такт {}/{count}", bar % count + 1);
     canvas.text_centered(middle, AREA.min.y + 5, &title, 't');
     let names = std::iter::once(&chord.bass).chain(&chord.voices);
     let names: Vec<_> = names.map(|key| note_class(*key)).collect();

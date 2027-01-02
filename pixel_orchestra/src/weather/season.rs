@@ -18,10 +18,10 @@ impl Season {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Summer => "ЛЕТО",
-            Self::Autumn => "ОСЕНЬ",
-            Self::Winter => "ЗИМА",
-            Self::Spring => "ВЕСНА",
+            Self::Summer => "Лето",
+            Self::Autumn => "Осень",
+            Self::Winter => "Зима",
+            Self::Spring => "Весна",
         }
     }
 

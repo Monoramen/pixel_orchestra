@@ -1,50 +1,89 @@
-//! Сцена на берегу. Партитура, дворец и инструменты сохраняют разрешение своих рисунков.
+//! Показ главного экрана: картинка во всё окно, герой на ней, буквы названия, над ними кнопки.
 
 use std::f32::consts::{PI, TAU};
 
-use bevy::{image::ImageSampler, prelude::*};
+use bevy::prelude::*;
 
 use super::{
-    Menu, is_found,
-    layout::{self, Button, EDGES, LETTERS, MUSICIANS, STAGE_SHIFT, TITLE},
-    scene::{self, Backdrop, PODIUM},
+    Menu,
+    layout::{Button, COLUMNS, Cover, LETTERS, Scene, Word, middle},
 };
 use crate::{
     art::{
-        GameArt,
         hero::{GROUND_TO_CENTER, HERO_SIZE},
         pixels::PixelSheet,
         skin::Skin,
-        sources::{self, View},
+        sources::decode,
     },
     camera::{CameraFollow, Screen, UI_SIZE, UiCamera},
-    items::Backpack,
     player::Conductor,
     state::GameState,
-    synth::SOURCES,
-    ui::{Canvas, UI_Z, backdrop, draw_icon, icon_sheet, picture, place, rect, repaint, spark},
-    world::{Biome, CurrentBiome, menu_palace, noise::chance},
+    ui::{
+        Canvas, Look, Print, Tone, UI_Z, backdrop, picture, plank, point_at_plank, repaint, spark,
+    },
+    world::{Biome, noise::chance},
 };
 
 /// Выше сетки, прибора и кнопок в углу.
 const MENU_Z: f32 = UI_Z + 20.0;
-/// Сколько секунд длится прыжок буквы или музыканта.
+/// Сколько секунд длится прыжок буквы.
 const HOP_SECONDS: f32 = 0.35;
 /// Светлячков на каждые [`UI_SIZE`] точек ширины.
 const FIREFLIES: i32 = 9;
+/// Вокруг героя место для палочки и её света.
+const AROUND: i32 = 12;
+const STAGE_SIDE: i32 = HERO_SIZE as i32 + 2 * AROUND;
+/// Вечерний свет на герое: он слабее дневного и чуть сиреневый.
+const EVENING: Color = Color::srgb(0.9, 0.82, 0.98);
+
+/// Весь главный экран.
+#[derive(Component)]
+struct MenuScreen;
 
 #[derive(Component)]
-struct Glade;
+struct ScenePicture;
 
-/// Всё для рисования, что не меняется, и дышащий герой.
+#[derive(Component)]
+struct Hero;
+
+/// Буква названия, от «О» до «Р».
+#[derive(Component)]
+struct Letter(usize);
+
+/// Кнопки и надписи.
+#[derive(Component)]
+struct Buttons;
+
 #[derive(Resource)]
 struct Stage {
-    area: IRect,
-    backdrop: Option<Backdrop>,
-    note_y: f32,
-    /// Цветные значки и под ними силуэты.
-    icons: PixelSheet,
+    scenes: [Handle<Image>; Scene::ALL.len()],
     conductor: Conductor,
+}
+
+/// Картинки из макета интерфейса. Герой на них не нарисован: он живой.
+fn scene_sheet(scene: Scene) -> PixelSheet {
+    decode(match scene {
+        Scene::Roofs => include_bytes!("../../assets/menu/roofs.png"),
+        Scene::Gates => include_bytes!("../../assets/menu/gates.png"),
+    })
+}
+
+fn word_sheet() -> PixelSheet {
+    decode(include_bytes!("../../assets/menu/orchestra.png"))
+}
+
+/// Одна буква слова.
+fn letter_sheet(word: &PixelSheet, note: usize) -> PixelSheet {
+    let (left, right) = COLUMNS[note];
+    let (left, right) = (left as usize, right as usize);
+    let rows = word.rgba.chunks_exact(word.width * 4);
+    PixelSheet {
+        width: right - left,
+        height: word.height,
+        rgba: rows
+            .flat_map(|row| row[left * 4..right * 4].to_vec())
+            .collect(),
+    }
 }
 
 pub struct ViewPlugin;
@@ -53,322 +92,228 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnExit(GameState::Loading), spawn_view)
             .add_systems(OnEnter(GameState::Menu), show)
-            // Под настройками и выбором локации поляна остаётся на экране.
+            // Под настройками и выбором локации картинка остаётся на экране.
             .add_systems(OnEnter(GameState::Explore), hide)
             .add_systems(
                 PostUpdate,
-                redraw
-                    .run_if(in_state(GameState::Menu).or_else(no_longer_fits))
-                    .after(CameraFollow),
+                (advance, place_stage, place_letters, redraw)
+                    .chain()
+                    .run_if(is_seen)
+                    .after(CameraFollow)
+                    .before(TransformSystems::Propagate),
             );
     }
 }
 
-/// Под окошком поляна не движется, но окно могли растянуть.
-fn no_longer_fits(
-    state: Res<State<GameState>>,
-    screen: Res<Screen>,
+fn is_seen(
     stage: Option<Res<Stage>>,
+    screen: Option<Single<&Visibility, With<MenuScreen>>>,
 ) -> bool {
-    matches!(state.get(), GameState::Settings | GameState::Places)
-        && stage.is_some_and(|stage| stage.area != screen.area())
+    stage.is_some() && screen.is_some_and(|screen| **screen != Visibility::Hidden)
 }
 
 fn spawn_view(
     mut commands: Commands,
-    art: Res<GameArt>,
     screen: Res<Screen>,
     mut images: ResMut<Assets<Image>>,
     camera: Single<Entity, With<UiCamera>>,
 ) {
+    let scenes = Scene::ALL.map(|scene| images.add(scene_sheet(scene).into_image()));
+    let word = word_sheet();
+    let hero = Canvas::new(IRect::new(0, 0, STAGE_SIDE, STAGE_SIDE));
+    let hero = images.add(hero.into_sheet().into_image());
+    commands.entity(*camera).with_children(|parent| {
+        parent
+            .spawn((
+                MenuScreen,
+                Transform::from_xyz(0.0, 0.0, MENU_Z),
+                Visibility::Hidden,
+            ))
+            .with_children(|menu| {
+                // Пока окно растягивают, картинка отстаёт на кадр: мира не должно быть видно и тогда.
+                menu.spawn(backdrop('z', -0.1));
+                menu.spawn((ScenePicture, Sprite::from_image(scenes[0].clone())));
+                let sprite = Sprite {
+                    color: EVENING,
+                    ..Sprite::from_image(hero)
+                };
+                menu.spawn((Hero, sprite));
+                for note in 0..LETTERS {
+                    let sheet = letter_sheet(&word, note);
+                    let sprite = Sprite::from_image(images.add(sheet.into_image()));
+                    menu.spawn((Letter(note), sprite));
+                }
+                menu.spawn((
+                    Buttons,
+                    picture(&mut images, Canvas::new(screen.area()), 0.3),
+                ));
+            });
+    });
     commands.insert_resource(Stage {
-        area: screen.area(),
-        backdrop: scenery(screen.area()),
-        note_y: Button::Play.rect().center().y as f32,
-        icons: icon_sheet(&art, &images),
+        scenes,
         conductor: Conductor::default(),
     });
-    let (sprite, place) = picture(&mut images, Canvas::new(screen.area()), MENU_Z);
-    let root = commands
-        .spawn((Glade, sprite, place, Visibility::Hidden, ChildOf(*camera)))
-        .with_child(backdrop('z', -3.0))
-        .id();
-    spawn_layers(&mut commands, &mut images, root);
 }
 
-/// На сильно вытянутых экранах рисуем края процедурно, как раньше.
-fn scenery(area: IRect) -> Option<Backdrop> {
-    let covered = UI_SIZE.as_vec2() * layout::scale(area);
-    (covered + 0.5)
-        .cmplt(area.size().as_vec2())
-        .any()
-        .then(|| Backdrop::new(scene::seen(area)))
+fn show(mut screen: Single<&mut Visibility, With<MenuScreen>>, mut menu: ResMut<Menu>) {
+    *menu = Menu {
+        scene: menu.scene,
+        ..default()
+    };
+    **screen = Visibility::Inherited;
 }
 
-#[derive(Component)]
-enum Layer {
-    Letter(usize),
-    Button(Button),
-    Note,
-    Instrument(usize),
+fn hide(mut screen: Single<&mut Visibility, With<MenuScreen>>) {
+    **screen = Visibility::Hidden;
 }
 
-fn smooth(images: &mut Assets<Image>, sheet: PixelSheet) -> Handle<Image> {
-    let mut image = sheet.into_image();
-    image.sampler = ImageSampler::linear();
-    images.add(image)
-}
-
-fn spawn_layers(commands: &mut Commands, images: &mut Assets<Image>, root: Entity) {
-    let mut add =
-        |image: &Handle<Image>, area: IRect, z: f32, crop: Option<Rect>, layer: Option<Layer>| {
-            let sprite = Sprite {
-                custom_size: Some(area.size().as_vec2()),
-                rect: crop,
-                ..Sprite::from_image(image.clone())
-            };
-            let mut part = commands.spawn((sprite, place(area, z), ChildOf(root)));
-            if let Some(layer) = layer {
-                part.insert(layer);
-            }
-        };
-
-    let shore = smooth(
-        images,
-        sources::decode(include_bytes!("../../assets/menu/shore.png")),
-    );
-    add(&shore, rect(0, 0, 320, 180), -2.0, None, None);
-    let palace = menu_palace();
-    let height = (104.0 * palace.height as f32 / palace.width as f32).round() as i32;
-    let palace = smooth(images, palace);
-    add(
-        &palace,
-        rect(198, 88 - height, 104, height),
-        -1.0,
-        None,
-        None,
-    );
-    let stand = smooth(
-        images,
-        sources::decode(include_bytes!("../../assets/menu/stand.png")),
-    );
-    add(&stand, rect(5, 52, 120, 130), 1.0, None, None);
-
-    let ink = smooth(
-        images,
-        sources::decode(include_bytes!("../../assets/menu/menu.png")),
-    );
-    for note in 0..LETTERS {
-        let x = EDGES[note];
-        let end = EDGES[note + 1];
-        let crop = Rect::new(x as f32, 0.0, end as f32, 255.0);
-        add(
-            &ink,
-            rect(0, 0, 1, 1),
-            2.0,
-            Some(crop),
-            Some(Layer::Letter(note)),
-        );
-    }
-    add(
-        &ink,
-        rect(TITLE.x + 35, TITLE.y + 43, 150, 16),
-        2.0,
-        Some(Rect::new(210.0, 258.0, 1110.0, 354.0)),
-        None,
-    );
-    for button in Button::ALL {
-        add(&ink, button.rect(), 2.0, None, Some(Layer::Button(*button)));
-    }
-    add(
-        &ink,
-        rect(99, 0, 12, 12),
-        3.0,
-        Some(Rect::new(1140.0, 264.0, 1236.0, 360.0)),
-        Some(Layer::Note),
-    );
-
-    let instruments = smooth(images, sources::painted_sheet());
-    let side = (sources::SOURCE_SIZE * 2) as f32;
-    for (kind, center) in MUSICIANS.into_iter().enumerate() {
-        let Some(frame) = sources::frame(SOURCES[kind].icon, View::Rest) else {
-            continue;
-        };
-        let y = (frame / sources::SOURCE_COLUMNS) as f32 * side;
-        add(
-            &instruments,
-            rect(center.x - 12, center.y - 12, 24, 24),
-            0.5,
-            Some(Rect::new(0.0, y, side, y + side)),
-            Some(Layer::Instrument(kind)),
-        );
-    }
-}
-
-impl Layer {
-    fn update(
-        &self,
-        sprite: &mut Sprite,
-        transform: &mut Transform,
-        stage: &Stage,
-        menu: &Menu,
-        bag: &Backpack,
-        beat: f32,
-    ) {
-        let at = &mut transform.translation;
-        match *self {
-            Self::Letter(note) => {
-                let left = EDGES[note] as f32 / 6.0;
-                let right = EDGES[note + 1] as f32 / 6.0;
-                sprite.custom_size = Some(Vec2::new(right - left, 42.5));
-                at.x = TITLE.x as f32 + (left + right) * 0.5 - 160.0;
-                at.y = 90.0 - TITLE.y as f32 - 21.25
-                    + hop(menu.since_letter[note] / HOP_SECONDS, 4.0) as f32;
-            }
-            Self::Button(button) => {
-                let x = if button == menu.choice.focus() {
-                    660.0
-                } else {
-                    0.0
-                };
-                let y = 360.0 + button as usize as f32 * 132.0;
-                sprite.rect = Some(Rect::new(x, y, x + 660.0, y + 132.0));
-                at.y = place(button.rect(), 0.0).translation.y
-                    - f32::from(menu.choice.pressed() == Some(button));
-            }
-            Self::Note => {
-                let bounce = (beat.fract() * PI).sin();
-                at.y = 90.0 - stage.note_y
-                    + bounce
-                        * if menu.choice.pressed().is_some() {
-                            3.0
-                        } else {
-                            1.0
-                        };
-            }
-            Self::Instrument(kind) => {
-                let found = is_found(kind, bag);
-                sprite.color = if stage.backdrop.is_some() {
-                    Color::NONE
-                } else if found {
-                    Color::WHITE
-                } else {
-                    Color::srgba(0.32, 0.55, 0.7, 0.88)
-                };
-                at.y =
-                    90.0 - MUSICIANS[kind].y as f32 + 2.0 + musician_jump(menu, beat, kind, found);
-            }
-        }
-    }
-}
-
-fn show(mut glade: Single<&mut Visibility, With<Glade>>, mut menu: ResMut<Menu>) {
-    *menu = Menu::default();
-    **glade = Visibility::Inherited;
-}
-
-fn hide(mut glade: Single<&mut Visibility, With<Glade>>) {
-    **glade = Visibility::Hidden;
-}
-
-#[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
-fn redraw(
+/// Под окошком настроек герой и буквы замирают.
+fn advance(
     time: Res<Time>,
-    screen: Res<Screen>,
-    backpack: Res<Backpack>,
-    biome: Res<CurrentBiome>,
-    skin: Res<Skin>,
+    state: Res<State<GameState>>,
     mut stage: ResMut<Stage>,
     mut menu: ResMut<Menu>,
-    glade: Single<(&Sprite, &mut Transform), With<Glade>>,
-    mut layers: Query<(&Layer, &mut Sprite, &mut Transform), Without<Glade>>,
-    mut images: ResMut<Assets<Image>>,
 ) {
-    if stage.area != screen.area() {
-        stage.area = screen.area();
-        stage.backdrop = scenery(stage.area);
-    }
-    let (glade, mut root) = glade.into_inner();
-    root.scale = layout::scale(stage.area).extend(1.0);
-    menu.advance(time.delta_secs());
-    stage.conductor.advance(time.delta_secs());
-    let target = menu.choice.focus().rect().center().y as f32;
-    stage.note_y += (target - stage.note_y) * (1.0 - (-22.0 * time.delta_secs()).exp());
-    let beat = menu.clock * biome.0.bpm() as f32 / 60.0;
-    for (layer, mut sprite, mut transform) in &mut layers {
-        layer.update(&mut sprite, &mut transform, &stage, &menu, &backpack, beat);
-    }
-    if let Some(mut image) = images.get_mut(&glade.image) {
-        let glade = draw(&stage, &menu, &backpack, biome.0, *skin);
-        repaint(&mut image, glade.into_sheet());
+    if *state.get() == GameState::Menu {
+        menu.advance(time.delta_secs());
+        stage.conductor.advance(time.delta_secs());
     }
 }
 
-fn draw(stage: &Stage, menu: &Menu, backpack: &Backpack, biome: Biome, skin: Skin) -> Canvas {
-    let clock = menu.clock;
-    let beat = clock * biome.bpm() as f32 / 60.0;
-    let mut canvas = if let Some(backdrop) = &stage.backdrop {
-        let mut sky = backdrop.sky.clone();
-        scene::draw_clouds(&mut sky, (clock / 2.0) as i32);
-        sky.paste(sky.area().min, &backdrop.land);
-        scene::draw_glints(&mut sky, (clock * 1.5) as i32 % 2);
-        sky.moved(STAGE_SHIFT)
-    } else {
-        Canvas::new(stage.area)
+fn beat(menu: &Menu) -> f32 {
+    menu.clock * Biome::default().bpm() as f32 / 60.0
+}
+
+type OnlyHero = (With<Hero>, Without<ScenePicture>);
+
+fn place_stage(
+    screen: Res<Screen>,
+    menu: Res<Menu>,
+    skin: Res<Skin>,
+    stage: Res<Stage>,
+    shown: Single<(&mut Sprite, &mut Transform), With<ScenePicture>>,
+    hero: Single<(&Sprite, &mut Transform), OnlyHero>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let cover = Cover::new(screen.window(), menu.scene);
+    let scale = cover.dot as f32 / screen.ui() as f32;
+    // Место точки картинки относительно середины окна, ось Y вверх.
+    let on_screen = |point: Vec2, z: f32| {
+        let at = (point - cover.middle.as_vec2()) * scale;
+        Transform::from_xyz(at.x, -at.y, z).with_scale(Vec2::splat(scale).extend(1.0))
     };
-    for (kind, center) in MUSICIANS.into_iter().enumerate() {
-        let found = is_found(kind, backpack);
-        let jump = musician_jump(menu, beat, kind, found);
-        for (down, half) in [(7, 7), (8, 6), (9, 5), (10, 3)] {
-            for x in -half..half {
-                canvas.blend(center + IVec2::new(x, down), 'z', 0.42);
-            }
-        }
-        // Для фонаря нет крупного рисунка. В узких окнах вся поляна пиксельная.
-        if stage.backdrop.is_none() && !SOURCES[kind].is_lantern() {
-            continue;
-        }
-        let corner = center - IVec2::new(8, 8 + jump.round() as i32);
-        draw_icon(
-            &mut canvas,
-            &stage.icons,
-            SOURCES[kind].icon,
-            found,
-            corner,
-            1.0,
+    let (mut sprite, mut place) = shown.into_inner();
+    let scene = &stage.scenes[menu.scene as usize];
+    if sprite.image != *scene {
+        sprite.image = scene.clone();
+    }
+    *place = on_screen(Scene::SIZE.as_vec2() / 2.0, 0.0);
+
+    let (sprite, mut place) = hero.into_inner();
+    let feet = menu.scene.feet().as_vec2();
+    *place = on_screen(feet - Vec2::Y * GROUND_TO_CENTER, 0.1);
+    if let Some(mut image) = images.get_mut(&sprite.image) {
+        repaint(
+            &mut image,
+            draw_hero(&stage.conductor, *skin, beat(&menu)).into_sheet(),
         );
     }
+}
 
-    let (hero, hand) = stage.conductor.picture(skin, beat);
-    let half = HERO_SIZE as i32 / 2;
-    let corner = PODIUM + STAGE_SHIFT - IVec2::new(half, half + GROUND_TO_CENTER as i32);
-    canvas.paste(corner, &hero);
-    if let Some(hand) = hand {
-        draw_baton(&mut canvas, corner + hand);
+fn place_letters(
+    screen: Res<Screen>,
+    menu: Res<Menu>,
+    mut letters: Query<(&Letter, &mut Transform)>,
+) {
+    let word = Word::new(&screen);
+    for (Letter(note), mut place) in &mut letters {
+        let [from, to] = word.letter(*note);
+        let at = (from + to) / 2.0 - middle() - Vec2::Y * lift(&menu, *note) * word.scale();
+        *place =
+            Transform::from_xyz(at.x, -at.y, 0.2).with_scale(Vec2::splat(word.scale()).extend(1.0));
     }
+}
 
-    draw_fireflies(&mut canvas, clock);
-    if let Some(backdrop) = &stage.backdrop {
-        let sway = ((clock * 0.9).sin() * 1.2) as i32;
-        backdrop.draw_front(&mut canvas, sway);
+/// На сколько своих точек приподнята буква: по слову бежит волна, тронутая подпрыгивает.
+fn lift(menu: &Menu, note: usize) -> f32 {
+    let wave = (menu.clock * 2.2 - note as f32 * 0.75).sin();
+    (wave * 1.4).round() + hop(menu.since_letter[note] / HOP_SECONDS, 8.0)
+}
+
+/// Высота прыжка. `part` — какая его доля прошла.
+fn hop(part: f32, height: f32) -> f32 {
+    if part < 1.0 {
+        ((part * PI).sin() * height).round()
+    } else {
+        0.0
+    }
+}
+
+fn redraw(
+    screen: Res<Screen>,
+    menu: Res<Menu>,
+    mut shown: Single<&mut Sprite, With<Buttons>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    shown.custom_size = Some(screen.area().size().as_vec2());
+    if let Some(mut image) = images.get_mut(&shown.image) {
+        repaint(&mut image, draw_buttons(&screen, &menu).into_sheet());
+    }
+}
+
+fn draw_buttons(screen: &Screen, menu: &Menu) -> Canvas {
+    let mut canvas = Canvas::dense(screen.area(), screen.density());
+    if menu.scene == Scene::Gates {
+        draw_fireflies(&mut canvas, menu.clock);
+    }
+    const NAME: &str = "Пиксельный";
+    let top = Word::new(screen).top() - 14;
+    Print::Title.write_centered_shaded(&mut canvas, UI_SIZE.x as i32 / 2, top, NAME, 'λ');
+
+    for button in Button::ALL {
+        let look = menu.choice.look(*button);
+        let (area, name) = (button.rect(), button.name(menu.scene));
+        if *button == Button::View {
+            draw_view_line(&mut canvas, area, name, look);
+        } else {
+            plank(&mut canvas, area, name, look, Tone::Usual, 0);
+        }
+    }
+    let focus = menu.choice.focus();
+    if focus != Button::View {
+        point_at_plank(&mut canvas, focus.rect(), beat(menu));
     }
     draw_version(&mut canvas);
     canvas
 }
 
-/// Высота прыжка. `part` — какая его доля прошла.
-fn hop(part: f32, height: f32) -> i32 {
-    if part < 1.0 {
-        ((part * PI).sin() * height).round() as i32
-    } else {
-        0
+/// Тихая строка под кнопками: она меняет картинку.
+fn draw_view_line(canvas: &mut Canvas, area: IRect, name: &str, look: Look) {
+    let half = Print::Text.width(name) / 2;
+    let middle = area.center().x;
+    let top = area.min.y + 3 + i32::from(look == Look::Pressed);
+    let color = if look == Look::Rest { '▇' } else { 'λ' };
+    Print::Text.write_centered_shaded(canvas, middle, top, name, color);
+    if look == Look::Rest {
+        return;
+    }
+    for side in [-1, 1] {
+        let center = IVec2::new(middle + side * (half + 7), top + 3);
+        canvas.disc(center, 1, 'μ');
     }
 }
 
-fn musician_jump(menu: &Menu, beat: f32, kind: usize, found: bool) -> f32 {
-    let turn = found && beat as usize % MUSICIANS.len() == kind;
-    let idle = if turn { hop(beat.fract(), 2.0) } else { 0 };
-    idle.max(hop(menu.since_musician[kind] / HOP_SECONDS, 6.0)) as f32
+/// Герой с палочкой. Середина картинки — середина кадра героя.
+fn draw_hero(conductor: &Conductor, skin: Skin, beat: f32) -> Canvas {
+    let mut canvas = Canvas::new(IRect::new(0, 0, STAGE_SIDE, STAGE_SIDE));
+    let (hero, hand) = conductor.picture(skin, beat);
+    // Картинки у героев разной величины, но середина у всех одна.
+    let corner = IVec2::splat((STAGE_SIDE - hero.width as i32) / 2);
+    canvas.paste(corner, &hero);
+    if let Some(hand) = hand {
+        draw_baton(&mut canvas, corner + hand);
+    }
+    canvas
 }
 
 fn draw_baton(canvas: &mut Canvas, hand: IVec2) {
@@ -387,7 +332,7 @@ fn draw_fireflies(canvas: &mut Canvas, clock: f32) {
         // Каждый кружит у своего места и разгорается в своё время.
         let home = Vec2::new(
             (left + 20) as f32 + random(2) * (width - 40) as f32,
-            88.0 + random(3) * 55.0,
+            88.0 + random(3) * 75.0,
         );
         let drift = Vec2::new(
             (clock * 0.5 + phase).sin() * 7.0,
@@ -401,91 +346,93 @@ fn draw_fireflies(canvas: &mut Canvas, clock: f32) {
     }
 }
 
+/// В левом нижнем углу окна.
 fn draw_version(canvas: &mut Canvas) {
-    const VERSION: &str = concat!("V", env!("CARGO_PKG_VERSION"));
-    let at = IVec2::new(315 - crate::ui::font::width(VERSION), 169);
-    canvas.text(at + 1, VERSION, 'k');
-    canvas.text(at, VERSION, 'l');
+    const VERSION: &str = concat!("Версия ", env!("CARGO_PKG_VERSION"));
+    let area = canvas.area();
+    let at = IVec2::new(area.min.x + 6, area.max.y - 13);
+    Print::Text.write_shaded(canvas, at, VERSION, 'Ψ');
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{
-        art::{icons, pixels::with_silhouettes},
-        ui::{contains, rect},
-    };
+pub(crate) mod tests {
+    use super::{super::layout::WORD_SIZE, *};
 
-    fn stage() -> Stage {
-        stage_in(UI_SIZE)
-    }
-
-    /// Поляна в окне такого размера.
-    fn stage_in(window: UVec2) -> Stage {
-        Stage {
-            area: Screen::new(window, GameState::Menu).area(),
-            backdrop: Some(Backdrop::new(scene::seen(
-                Screen::new(window, GameState::Menu).area(),
-            ))),
-            note_y: 0.0,
-            icons: with_silhouettes(icons::sheet()),
-            conductor: Conductor::default(),
+    #[test]
+    fn pictures_have_their_sizes_and_no_holes() {
+        for scene in Scene::ALL {
+            let sheet = scene_sheet(scene);
+            let size = UVec2::new(sheet.width as u32, sheet.height as u32);
+            assert_eq!(size, Scene::SIZE);
+            assert!(sheet.rgba.chunks(4).all(|dot| dot[3] == 255));
         }
     }
 
     #[test]
-    fn picture_has_no_holes_and_hides_the_world() {
-        let windows = [
-            (320, 180),
-            (1280, 720),
-            (1920, 1080),
-            (3440, 1440),
-            (901, 1333),
-        ];
-        for window in windows.map(UVec2::from) {
-            let stage = stage_in(window);
-            let mut menu = Menu::default();
-            // Ветер качает ветки в обе стороны, у края не должно появляться щели.
-            for _ in 0..3 {
-                menu.advance(1.7);
-                let bag = Backpack::default();
-                let canvas = draw(&stage, &menu, &bag, Biome::Forest, Skin::Wizard);
-                assert_eq!(
-                    scene::seen(canvas.area()),
-                    stage.backdrop.as_ref().unwrap().area
-                );
-                assert!(canvas.rgba.chunks(4).all(|dot| dot[3] == 255), "{window}");
+    fn word_is_cut_between_the_letters() {
+        let word = word_sheet();
+        assert_eq!((word.width as i32, word.height as i32), WORD_SIZE.into());
+        let filled = |sheet: &PixelSheet| sheet.rgba.chunks(4).filter(|dot| dot[3] > 0).count();
+        let letters = (0..LETTERS).map(|note| filled(&letter_sheet(&word, note)));
+        assert_eq!(letters.sum::<usize>(), filled(&word));
+    }
+
+    /// Главный экран пикселями окна, как его сложит видеокарта.
+    pub(crate) fn whole_screen(window: UVec2, menu: &Menu, skin: Skin) -> PixelSheet {
+        let screen = Screen::new(window, GameState::Menu);
+        let mut rgba = vec![255; (window.x * window.y * 4) as usize];
+        let mut paste = |sheet: &PixelSheet, corner: Vec2, dot: u32, tint: [f32; 3]| {
+            let corner = (window / 2).as_vec2() + corner;
+            for y in 0..window.y {
+                for x in 0..window.x {
+                    let at = (Vec2::new(x as f32, y as f32) + 0.5 - corner) / dot as f32;
+                    let at = at.floor().as_ivec2();
+                    if at.min_element() < 0
+                        || at.x >= sheet.width as i32
+                        || at.y >= sheet.height as i32
+                    {
+                        continue;
+                    }
+                    let from =
+                        &sheet.rgba[(at.y as usize * sheet.width + at.x as usize) * 4..][..4];
+                    let to = &mut rgba[((y * window.x + x) * 4) as usize..][..3];
+                    let alpha = f32::from(from[3]) / 255.0;
+                    for part in 0..3 {
+                        let new = f32::from(from[part]) * tint[part];
+                        to[part] = (new * alpha + f32::from(to[part]) * (1.0 - alpha)) as u8;
+                    }
+                }
             }
+        };
+        let plain = [1.0; 3];
+        let cover = Cover::new(window, menu.scene);
+        let at = |point: Vec2| (point - cover.middle.as_vec2()) * cover.dot as f32;
+        paste(&scene_sheet(menu.scene), at(Vec2::ZERO), cover.dot, plain);
+        let corner = menu.scene.feet().as_vec2() - Vec2::Y * GROUND_TO_CENTER;
+        let corner = corner - STAGE_SIDE as f32 / 2.0;
+        let hero = draw_hero(&Conductor::default(), skin, beat(menu)).into_sheet();
+        paste(&hero, at(corner), cover.dot, [0.9, 0.82, 0.98]);
+        let word = Word::new(&screen);
+        for note in 0..LETTERS {
+            let corner =
+                word.letter(note)[0] - middle() - Vec2::Y * lift(menu, note) * word.scale();
+            let dot = (word.scale() * screen.ui() as f32).round() as u32;
+            paste(
+                &letter_sheet(&word_sheet(), note),
+                corner * screen.ui() as f32,
+                dot,
+                plain,
+            );
         }
-    }
-
-    #[test]
-    fn found_musicians_are_colored_and_others_are_not() {
-        let stage = stage();
-        let mut backpack = Backpack::default();
-        let before = draw(
-            &stage,
-            &Menu::default(),
-            &backpack,
-            Biome::Forest,
-            Skin::Wizard,
-        );
-        backpack.add(1, 0);
-        let after = draw(
-            &stage,
-            &Menu::default(),
-            &backpack,
-            Biome::Forest,
-            Skin::Wizard,
-        );
-        let place = MUSICIANS[1] - 8;
-        let changed: Vec<_> = (0..320 * 180)
-            .filter(|dot| before.rgba[dot * 4..][..4] != after.rgba[dot * 4..][..4])
-            .map(|dot| IVec2::new(dot as i32 % 320, dot as i32 / 320))
-            .collect();
-        assert!(changed.len() > 50);
-        let around = rect(place.x, place.y, 16, 16);
-        assert!(changed.iter().all(|dot| contains(around, *dot)));
+        let buttons = draw_buttons(&screen, menu);
+        let corner = (buttons.area().min.as_vec2() - middle()) * screen.ui() as f32;
+        let dot = screen.ui() / screen.density() as u32;
+        paste(&buttons.into_sheet(), corner, dot, plain);
+        PixelSheet {
+            width: window.x as usize,
+            height: window.y as usize,
+            rgba,
+        }
     }
 
     /// Кадры для просмотра глазами: `cargo test save_menu_pictures -- --ignored`.
@@ -495,26 +442,31 @@ mod tests {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/menu");
         std::fs::create_dir_all(&folder).unwrap();
         println!("{}", folder.canonicalize().unwrap().display());
-        let mut later = Menu::default();
+        let gates = || Menu {
+            scene: Scene::Gates,
+            ..default()
+        };
+        let mut later = gates();
         later.choice.press(Button::Exit);
         later.advance(40.0);
+        let mut line = Menu::default();
+        line.focus_on(Button::View);
         let frames = [
-            ("first", Menu::default(), Backpack::default(), (1920, 1080)),
-            ("full", Menu::default(), Backpack::full(), (1280, 720)),
-            ("later", later, Backpack::default(), (320, 180)),
-            ("wide", Menu::default(), Backpack::full(), (3440, 1440)),
-            ("tall", Menu::default(), Backpack::full(), (901, 1333)),
+            ("roofs", Menu::default(), (1920, 1080)),
+            ("gates", gates(), (1920, 1080)),
+            ("later", later, (640, 360)),
+            ("laptop", line, (1366, 768)),
+            ("wide", Menu::default(), (3440, 1440)),
+            ("tall", gates(), (901, 1333)),
         ];
-        for (name, menu, backpack, window) in frames {
+        for (name, menu, window) in frames {
             let skin = match name {
-                "full" | "later" => Skin::Minstrel,
+                "gates" | "later" => Skin::Minstrel,
                 _ => Skin::Wizard,
             };
-            let stage = stage_in(window.into());
-            let canvas = draw(&stage, &menu, &backpack, Biome::Forest, skin);
-            let size = canvas.area().size();
-            let mut file = format!("P6\n{} {}\n255\n", size.x, size.y).into_bytes();
-            file.extend(canvas.rgba.chunks(4).flat_map(|dot| &dot[..3]));
+            let sheet = whole_screen(window.into(), &menu, skin);
+            let mut file = format!("P6\n{} {}\n255\n", sheet.width, sheet.height).into_bytes();
+            file.extend(sheet.rgba.chunks(4).flat_map(|dot| &dot[..3]));
             std::fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
         }
     }

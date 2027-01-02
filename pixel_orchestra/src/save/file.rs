@@ -24,11 +24,16 @@ pub fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
         Ok(value) => Some(value),
         Err(error) => {
             warn!("{} испорчен: {error}", path.display());
-            if let Err(error) = fs::rename(path, with_ending(path, ".bad")) {
-                warn!("Испорченный файл не переименован: {error}");
-            }
+            put_aside(path);
             None
         }
+    }
+}
+
+/// Испорченный файл получает конец `.bad`: новый его не затрёт.
+pub fn put_aside(path: &Path) {
+    if let Err(error) = fs::rename(path, with_ending(path, ".bad")) {
+        warn!("Испорченный файл не переименован: {error}");
     }
 }
 

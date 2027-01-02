@@ -42,6 +42,10 @@ const UI_LAYER: RenderLayers = RenderLayers::layer(2);
 #[derive(Component)]
 pub struct WorldCamera;
 
+/// На сколько точек мира камера поднята над героем: на концерте виден весь фасад.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
+pub struct Lift(pub f32);
+
 /// Камера интерфейса, он состоит из её потомков.
 #[derive(Component)]
 pub struct UiCamera;
@@ -147,9 +151,26 @@ impl Screen {
         IRect::from_corners(middle - half, middle + half)
     }
 
+    /// Размер окна в физических пикселях.
+    pub fn window(&self) -> UVec2 {
+        self.window
+    }
+
     /// Пикселей экрана в точке интерфейса.
     pub fn ui(&self) -> u32 {
         self.ui
+    }
+
+    /// Сколько пикселей картинки рисовать в точке интерфейса. Картинку крупнее растягивает видеокарта,
+    /// и непременно целое число раз: иначе буквы станут неровными.
+    pub fn density(&self) -> i32 {
+        let whole = (1..=crate::ui::DENSEST as u32).rev();
+        let mut whole = whole.filter(|unit| self.ui.is_multiple_of(*unit));
+        match whole.next() {
+            // Семь пикселей поровну не разделить: пусть лучше буквы будут неровными, чем грубыми.
+            None | Some(1) => self.ui.min(crate::ui::DENSEST as u32) as i32,
+            Some(unit) => unit as i32,
+        }
     }
 
     /// Расстояние в мире — в точках интерфейса.
@@ -201,6 +222,7 @@ impl Plugin for PixelCameraPlugin {
             window.mode = mode(full, MonitorSelection::Primary);
         }
         app.init_resource::<Screen>()
+            .init_resource::<Lift>()
             .add_plugins(HierarchyPropagatePlugin::<RenderLayers>::new(PostUpdate))
             .add_systems(Startup, spawn_cameras)
             .add_systems(
@@ -371,8 +393,13 @@ fn pin_corners(screen: Res<Screen>, mut corners: Query<(&Corner, &mut Transform)
 }
 
 /// Держит игрока в центре: у мира нет края.
-fn follow_player(player: Single<&Player>, mut camera: Single<&mut Transform, With<WorldCamera>>) {
-    camera.translation = player.pixel_position().extend(camera.translation.z);
+fn follow_player(
+    player: Single<&Player>,
+    lift: Res<Lift>,
+    mut camera: Single<&mut Transform, With<WorldCamera>>,
+) {
+    let place = player.pixel_position() + Vec2::Y * lift.0.round();
+    camera.translation = place.extend(camera.translation.z);
 }
 
 #[cfg(test)]

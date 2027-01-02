@@ -9,17 +9,19 @@ use super::{
 };
 use crate::{
     art::{grand, palette::TRANSPARENT},
-    world::iso::{Face, GABLED, Model, RIDGED, shaded},
+    world::iso::{Face, GABLED, Model, RIDGED, Side, shaded},
 };
 
 impl Body {
-    /// `size` — основание на карте, этажи и крыша нужны только дому.
+    /// `size` — основание на карте, этажи и крыша нужны только дому, `seed` — ряду: куски
+    /// одной ограды немного разные.
     pub fn model(
         &'static self,
         size: IVec2,
         faces_east: bool,
         floors: i32,
         roofing: Roofing,
+        seed: u32,
     ) -> Model {
         match self {
             Self::Parts(parts) if faces_east => {
@@ -29,13 +31,26 @@ impl Body {
                 model
             }
             Self::Parts(parts) => assembled(parts, Turn::South),
-            Self::Row(row) => row.model(size),
+            Self::Row(row) => row.model(size, seed),
             Self::House(house) => house.model(size, floors, roofing),
+            Self::Flats(flats) => flats.model(size, floors, roofing == Roofing::Metal),
         }
     }
 }
 
 impl Body {
+    /// Ствол и ветви плодового дерева: они сложены из цилиндров, а крона — из шаров.
+    pub fn trunk(&'static self) -> Model {
+        let mut model = Model::default();
+        if let Self::Parts(parts) = self {
+            let wood = parts
+                .iter()
+                .filter(|part| matches!(part, Part::Drum { .. }));
+            wood.for_each(|part| part.build(&mut model, Turn::South));
+        }
+        model
+    }
+
     /// Та же постройка без цветов или `None`, если их в ней нет.
     pub fn without_flowers(&'static self) -> Option<Model> {
         let Self::Parts(parts) = self else {
@@ -81,10 +96,13 @@ impl Part {
                 let (place, size) = turn.put(at.0, size.0);
                 match (skin, turn) {
                     (Skin::Leaves, _) => model.hedge(place, size),
-                    (Skin::Picture { south, east }, Turn::East) => {
+                    (Skin::Picture { south, east, .. }, Turn::East) => {
                         model.block(place, size, parts::turned_picture(south, east.as_ref()));
                     }
                     _ => model.block(place, size, skinned(skin, size)),
+                }
+                if skin.is_fine() {
+                    model.fine();
                 }
             }
             Self::Drum { at, size, skin } => {
@@ -334,15 +352,27 @@ impl Post {
                 cap_out: out,
                 cap,
                 ball_inset: inset,
+                base,
             } => {
                 let size = at(side, side, *h);
                 model.block(IVec3::ZERO, size, skinned(skin, size));
+                if let Some(base) = base {
+                    let size = at(side + 2, side + 2, *base);
+                    model.block(at(-1, -1, 0), size, skinned(skin, size));
+                }
                 let wide = side + 2 * out;
                 model.trim(at(-out, -out, *h), at(wide, wide, *cap));
                 // Шар чуть утоплен в шапку.
                 let ball = IVec3::splat(side - 2 * inset);
                 let place = at(*inset, *inset, h + cap - 1);
                 model.ball(place, ball, skinned(&Skin::Knob, ball));
+            }
+            Self::Stake { h } => {
+                const IRON: Skin = Skin::Plain(Color('!'), Color('@'), Color('<'));
+                let iron = |face, dot| IRON.color(IVec3::ONE, face, dot);
+                model.block(IVec3::ZERO, at(side, side, 2), iron);
+                model.block(at(1, 1, 2), at(side - 2, side - 2, *h - 2), iron);
+                model.ball(at(1, 1, *h), IVec3::splat(side - 2), iron);
             }
             Self::Gabled {
                 h,
@@ -356,7 +386,7 @@ impl Post {
 }
 
 impl Row {
-    fn model(&'static self, size: IVec2) -> Model {
+    fn model(&'static self, size: IVec2, seed: u32) -> Model {
         if let Some(post) = self.post.as_ref().filter(|_| size.x == size.y) {
             return post.model(size.x, Turn::South);
         }
@@ -378,7 +408,62 @@ impl Row {
                     let place = turn(0, *inset, *up);
                     match skin {
                         Skin::Leaves => model.hedge(place, size),
+                        Skin::OldBrick => {
+                            // Целое число кирпичей: рисунок у каждого куска начинается со своего места.
+                            let shift = turn((seed % 64) as i32 * 8, 0, 0);
+                            model.block(place, size, move |face, dot| {
+                                skin.color(size, face, dot + shift)
+                            });
+                        }
                         _ => model.block(place, size, skinned(skin, size)),
+                    }
+                    if skin.is_fine() {
+                        model.fine();
+                    }
+                }
+                Layer::Coping {
+                    inset,
+                    up,
+                    h,
+                    rise,
+                    step,
+                    tones: (Color(ridge), Color(light), Color(dark), Color(edge)),
+                    seam: Color(seam),
+                } => {
+                    let wide = thick - 2 * inset;
+                    let is_seam = move |along: i32| along % step == step - 1;
+                    let place = turn(0, *inset, *up);
+                    model.block(place, turn(long, wide, *h), move |face, dot| {
+                        let along = if is_wide { dot.x } else { dot.y };
+                        let color = if is_seam(along) { *seam } else { *edge };
+                        if face == Face::South {
+                            color
+                        } else {
+                            shaded(color)
+                        }
+                    });
+                    let sides = if is_wide { RIDGED } else { GABLED };
+                    let size = turn(long, wide, *rise);
+                    model.roof(place + at(0, 0, *h), size, sides, move |face, dot| {
+                        let Face::Slope(side, along) = face else {
+                            return if face == Face::South {
+                                *edge
+                            } else {
+                                shaded(*edge)
+                            };
+                        };
+                        let across = if is_wide { dot.y } else { dot.x };
+                        match side {
+                            _ if is_seam(along) => *seam,
+                            _ if across == wide / 2 => *ridge,
+                            Side::South | Side::West => *light,
+                            _ => *dark,
+                        }
+                    });
+                }
+                Layer::Creeper { h, every } => {
+                    if seed.is_multiple_of(*every) {
+                        parts::creeper(&mut model, is_wide, IVec2::new(long, thick), *h, seed);
                     }
                 }
                 Layer::Bars {
@@ -394,16 +479,23 @@ impl Row {
                         let is_free = clear.is_none_or(|clear| {
                             (0..=gaps).all(|index| (along - start(index) - thick / 2).abs() > clear)
                         });
-                        let ornament = middle.as_ref().and_then(|drawing| {
-                            let x = (0..gaps).map(|index| {
-                                let middle = (start(index) + start(index + 1) + thick) / 2;
-                                along - middle + drawing.width() / 2
-                            });
-                            let mut x = x.filter(|x| (0..drawing.width()).contains(x));
-                            x.next().map(|x| drawing.at(x, dot.z))
-                        });
-                        let drawn =
-                            ornament.unwrap_or_else(|| tile.at(along % tile.width(), dot.z));
+                        let drawn = match middle {
+                            None => tile.at(along % tile.width(), dot.z),
+                            Some(drawing) => {
+                                let from = (0..gaps).map(|index| {
+                                    let middle = (start(index) + start(index + 1) + thick) / 2;
+                                    along - middle + drawing.width() / 2
+                                });
+                                // Место от левого края ближайшего узора.
+                                let x = from.min_by_key(|x| (x - drawing.width() / 2).abs());
+                                let x = x.expect("между столбами есть хотя бы один пролёт");
+                                let out = (-1 - x).max(x - drawing.width());
+                                match out {
+                                    ..0 => drawing.at(x, dot.z),
+                                    _ => tile.at(out % tile.width(), dot.z),
+                                }
+                            }
+                        };
                         let dot_color = match drawn {
                             color if is_free && color != TRANSPARENT => color,
                             _ => rails
@@ -420,6 +512,7 @@ impl Row {
                     let h = middle.as_ref().map_or(0, |middle| middle.height());
                     let size = turn(long, 1, tile.height().max(h));
                     model.block(turn(0, thick / 2, *up), size, bars);
+                    model.fine();
                 }
             }
         }

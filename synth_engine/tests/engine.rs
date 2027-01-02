@@ -369,6 +369,24 @@ fn pure_vco(wave: usize) -> TrackKit {
         .with(ParamId::Drift, 0.0)
 }
 
+/// Одна копия волны `Spectra`, которая не дышит.
+fn pure_spectra(shape: usize) -> TrackKit {
+    TrackKit::new(MachineKind::Spectra)
+        .with(ParamId::Knob1, shape as f32)
+        .with(ParamId::Knob3, 0.0)
+        .with(ParamId::Knob5, 0.0)
+        .with(ParamId::Drift, 0.0)
+}
+
+/// Одна копия из волновой таблицы, которая не дышит.
+fn pure_table(table: usize) -> TrackKit {
+    TrackKit::new(MachineKind::Wavetable)
+        .with(ParamId::Knob1, table as f32)
+        .with(ParamId::Knob3, 0.0)
+        .with(ParamId::Knob5, 0.0)
+        .with(ParamId::Drift, 0.0)
+}
+
 /// Электропиано без биения, стука и обертонов: только камертон и датчик.
 fn pure_rhodes() -> TrackKit {
     TrackKit::new(MachineKind::Rhodes)
@@ -387,7 +405,10 @@ fn melodic_machines_are_in_tune_from_c1_to_c7() {
         .with(ParamId::Drift, 0.0);
     let vcos = (0..4).map(pure_vco);
     let rhodes = pure_rhodes().with(ParamId::Knob5, 0.0);
-    for track in vcos.chain([modal, rhodes]) {
+    // Колокол мимо строя нарочно, у него высоту переходами через ноль не измерить.
+    let spectra = [0, 1, 2, 4, 5].map(|shape| pure_spectra(shape).with(ParamId::Knob2, 0.0));
+    let table = [pure_table(0), pure_table(1)];
+    for track in vcos.chain([modal, rhodes]).chain(spectra).chain(table) {
         for rate in RATES {
             for key in (24..=96).step_by(12) {
                 let sound = play(&mut engine(rate, track), &[hit_key(0, key)], rate as usize);
@@ -490,11 +511,16 @@ fn filter_envelope_opens_and_closes_the_sound() {
 fn high_notes_do_not_whistle() {
     // Отражения верхних гармоник попадают между настоящими. Клавиша 96 — 2093 Гц.
     let hz = 440.0 * 2.0_f64.powf((96.0 - 69.0) / 12.0);
-    for wave in 0..2 {
-        let track = pure_vco(wave).with(ParamId::Drive, 0.5);
+    let spectra = (0..6).map(|shape| pure_spectra(shape).with(ParamId::Knob2, 1.0));
+    let tables = (0..12).map(|table| pure_table(table).with(ParamId::Knob2, 1.0));
+    let vcos = (0..2).map(|wave| pure_vco(wave).with(ParamId::Drive, 0.5));
+    for (wave, track) in vcos.chain(spectra).chain(tables).enumerate() {
         let sound = play(&mut engine(48_000.0, track), &[hit_key(0, 96)], 48_000);
         let part = &sound[8_000..40_000];
-        let main = tone(part, hz, 48_000.0);
+        // У `Sync` основной тон слаб, поэтому мера — самая громкая гармоника.
+        let main = (1..=10)
+            .map(|harmonic| tone(part, hz * f64::from(harmonic), 48_000.0))
+            .fold(0.0, f64::max);
         // Ниже основного тона гармоник нет, всё, что там слышно, — отражения.
         let worst = (100..1_900)
             .step_by(3)
@@ -504,6 +530,74 @@ fn high_notes_do_not_whistle() {
         println!("волна {wave}: отражения {db:.1} дБ");
         assert!(db < -45.0, "волна {wave}: {db}");
     }
+}
+
+/// Четырнадцать копий не громче одной, а высота у них общая.
+#[test]
+fn unison_is_wide_but_not_louder() {
+    let rate = 48_000.0;
+    let power = |copies: f32| {
+        let kit = pure_table(0)
+            .with(ParamId::Knob3, copies - 1.0)
+            .with(ParamId::Knob4, 20.0);
+        let sound = play(&mut engine(rate, kit), &[hit(0)], 192_000);
+        (sound[9_600..].iter().map(|x| x * x).sum::<f32>() / 182_400.0).sqrt()
+    };
+    let one = power(1.0);
+    for copies in [2.0, 7.0, 14.0] {
+        let db = 20.0 * (power(copies) / one).log10();
+        println!("{copies} копий: {db:.1} дБ");
+        assert!(db.abs() < 2.5, "{copies}: {db}");
+    }
+}
+
+/// Каждый новый фильтр оставляет своё: верх, ряд отзвуков или гласную.
+#[test]
+fn new_filters_shape_the_sound() {
+    let rate = 48_000.0;
+    let sound = |filter: FilterType, cutoff: f32| {
+        let noise = TrackKit::new(MachineKind::Spectra)
+            .with(ParamId::Knob2, 0.0)
+            .with(ParamId::Knob3, 0.0)
+            .with(ParamId::Knob5, 0.0)
+            .with(ParamId::Drift, 0.0)
+            .with(ParamId::FilterType, filter as usize as f32)
+            .with(ParamId::Resonance, 0.8)
+            .with(ParamId::Cutoff, cutoff);
+        play(&mut engine(rate, noise), &[hit_key(0, 36)], 96_000)[48_000..].to_vec()
+    };
+    let hz = key_hz(36);
+    let at = |sound: &[f32], number: f64| tone(sound, hz * number, f64::from(rate));
+    let high = sound(FilterType::High24, 2_000.0);
+    assert!(at(&high, 2.0) < 0.01 * at(&high, 32.0));
+    // Гребёнка на втором тоне выделяет чётные гармоники.
+    let comb = sound(FilterType::Comb, 2.0 * hz as f32);
+    assert!(at(&comb, 2.0) > 2.0 * at(&comb, 1.0));
+    assert!(at(&comb, 4.0) > 2.0 * at(&comb, 3.0));
+    // «У» темнее, чем «И».
+    let (dark, light) = (
+        sound(FilterType::Vowel, 20.0),
+        sound(FilterType::Vowel, 20_000.0),
+    );
+    let tilt = |sound: &[f32]| at(sound, 34.0) / at(sound, 12.0);
+    assert!(tilt(&light) > 4.0 * tilt(&dark));
+}
+
+#[test]
+fn ducked_track_gets_quiet_and_comes_back() {
+    let second = 48_000;
+    let duck = Event::Duck {
+        track: 0,
+        depth: 0.8,
+    };
+    let mut engine = engine(48_000.0, pure_vco(3));
+    let sound = play(&mut engine, &[hit(0), at(second, duck)], 2 * second);
+    let before = peak(&sound[second - 4_800..second]);
+    let ducked = peak(&sound[second + 480..second + 1_440]);
+    let after = peak(&sound[2 * second - 4_800..]);
+    assert!(ducked < 0.4 * before, "{ducked} из {before}");
+    assert!((after - before).abs() < 0.01 * before);
+    assert!(largest_kink(&sound[second - 100..second + 2_000]) < 0.1);
 }
 
 #[test]

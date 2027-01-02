@@ -1,0 +1,68 @@
+// Белый дом под тёмно-коричневой крышей на углу, сбоку гараж.
+(
+    size: (200, 146),
+    shadow: 40,
+    body: Parts([
+        Walls(
+            at: (8, 14, 0), size: (124, 124, 66),
+            south: [
+                Rect(x: [0], y: 0, size: (124, 66), color: 'w'),
+                Rect(x: [0], y: 0, size: (124, 8), color: 'q'),
+                Rect(x: [0], y: 8, size: (124, 2), color: 'x'),
+                Casement(x: [28, 96], y: 20, size: (28, 28)),
+                PanelDoor(x: 62, y: 8, size: (22, 38)),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (124, 66), color: 'w'),
+                Rect(x: [0], y: 0, size: (124, 8), color: 'q'),
+                Rect(x: [0], y: 8, size: (124, 2), color: 'x'),
+                Casement(x: [98], y: 20, size: (28, 28)),
+            ],
+        ),
+        // Белый гараж сбоку.
+        Walls(
+            at: (130, 20, 0), size: (64, 90, 46),
+            south: [
+                Rect(x: [0], y: 0, size: (64, 46), color: 'w'),
+                Rect(x: [0], y: 14, size: (64, 1), color: 'l'),
+                Rect(x: [0], y: 19, size: (64, 1), color: 'l'),
+                Rect(x: [0], y: 24, size: (64, 1), color: 'l'),
+                Rect(x: [0], y: 29, size: (64, 1), color: 'l'),
+                Rect(x: [0], y: 34, size: (64, 1), color: 'l'),
+                Rect(x: [0], y: 39, size: (64, 1), color: 'l'),
+                Rect(x: [0], y: 44, size: (64, 1), color: 'l'),
+                Rect(x: [0], y: 0, size: (64, 4), color: 'q'),
+                Rect(x: [0], y: 4, size: (64, 2), color: 'x'),
+                Rect(x: [10], y: 2, size: (44, 34), color: 'm'),
+                Rect(x: [10], y: 10, size: (44, 1), color: 'x'),
+                Rect(x: [10], y: 18, size: (44, 1), color: 'x'),
+                Rect(x: [10], y: 26, size: (44, 1), color: 'x'),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (90, 46), color: 'w'),
+                Rect(x: [0], y: 14, size: (90, 1), color: 'l'),
+                Rect(x: [0], y: 19, size: (90, 1), color: 'l'),
+                Rect(x: [0], y: 24, size: (90, 1), color: 'l'),
+                Rect(x: [0], y: 29, size: (90, 1), color: 'l'),
+                Rect(x: [0], y: 34, size: (90, 1), color: 'l'),
+                Rect(x: [0], y: 39, size: (90, 1), color: 'l'),
+                Rect(x: [0], y: 44, size: (90, 1), color: 'l'),
+                Rect(x: [0], y: 0, size: (90, 4), color: 'q'),
+                Rect(x: [0], y: 4, size: (90, 2), color: 'x'),
+                Window(x: [46], y: 20, size: (18, 16), bar: '@'),
+            ],
+        ),
+        Block(at: (127, 17, 46), size: (70, 96, 3), skin: Plain('l', 'm', 'x')),
+        Block(at: (127, 17, 49), size: (70, 96, 2), skin: Plain('l', 'm', 'x')),
+        Block(at: (4, 10, 66), size: (132, 132, 3), skin: Plain('A', '5', 'B')),
+        Roof(
+            at: (0, 6, 69), size: (140, 140, 50), shape: Hipped,
+            skin: Gabled(gable: 'w', tones: ('Ё', 'A', '5'), step: 10),
+        ),
+        Block(at: (50, 2, 50), size: (36, 14, 3), skin: Plain('Ё', 'A', '5')),
+        Flight(at: (56, 4, 0), size: (24, 10, 8), steps: 2, deep: 8, skin: Plain('a', 'i', 'x')),
+        Chimney(at: (40, 84, 96), h: 36),
+        Lantern(at: (82, 11, 34), glass: 'λ'),
+        Bush(at: (14, 4, 0), side: 18),
+    ]),
+)

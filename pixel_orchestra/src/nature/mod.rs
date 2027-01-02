@@ -27,8 +27,10 @@ use crate::{
         plants::{Plant, Wood},
     },
     controls::Bindings,
+    gates::{NearGate, TurnGates},
     items::{ActionButton, Touched},
     player::{MovePlayer, Player},
+    scene::Walk,
     sequencer::Sequencer,
     state::{GameState, in_world},
     synth::{Foley, Sounds, When},
@@ -160,6 +162,8 @@ pub struct Nature {
     known: HashSet<IVec2>,
     /// Камни, которых герой касается сейчас.
     stones: HashSet<IVec2>,
+    /// Куст, в котором он стоит.
+    bush: Option<IVec2>,
     /// Тайл перед героем, с которым можно что-то сделать.
     target: Option<IVec2>,
     dice: Dice,
@@ -311,6 +315,7 @@ impl Nature {
         }
         if !player.is_on_bridge() {
             self.touch_stones(player.ground(), place);
+            self.part_bushes(tile_at(player.ground()), place);
         }
         self.shed_leaves(seconds, player.ground(), place);
         self.move_leaves(seconds, player, place);
@@ -347,6 +352,19 @@ impl Nature {
                 self.marks.ring(center_of(valley.spring), 5.0);
             }
         }
+    }
+
+    /// Герой раздвигает куст, через который идёт: шаг бывает шире куста, поэтому дело не в ступнях.
+    fn part_bushes(&mut self, tile: IVec2, place: Place) {
+        let cell = place.cell(tile);
+        let bush = cell
+            .is_some_and(|cell| cell.object == Some(Object::Bush))
+            .then_some(tile);
+        if bush.is_some() && bush != self.bush {
+            self.chops.push(Chop::Shake(tile));
+            self.hear(Foley::Leaves, tile, QUIET);
+        }
+        self.bush = bush;
     }
 
     /// Ступня встала на землю.
@@ -655,6 +673,7 @@ impl Plugin for NaturePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Nature>()
             .init_resource::<Lands>()
+            .init_resource::<NearGate>()
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<Bindings>()
             .init_resource::<Sounds>()
@@ -668,6 +687,7 @@ impl Plugin for NaturePlugin {
                     .chain()
                     .after(MovePlayer)
                     .after(StreamChunks)
+                    .after(TurnGates)
                     .run_if(in_world),
             );
     }
@@ -691,16 +711,19 @@ fn live(
     nature.advance(time.delta_secs().min(MAX_FRAME_SECONDS), &player, place);
 }
 
-/// Кнопка действия. Источник, которого касается герой, важнее земли под ногами.
+/// Кнопка действия. Источник, которого касается герой, и калитка важнее земли под ногами.
+#[expect(clippy::too_many_arguments, reason = "системе нужны все эти ресурсы")]
 fn act(
     button: ActionButton,
     touched: Res<Touched>,
+    gate: Res<NearGate>,
+    scene: Option<Res<Walk>>,
     mut player: Single<&mut Player>,
     map: Res<WorldMap>,
     lands: Res<Lands>,
     mut nature: ResMut<Nature>,
 ) {
-    if touched.is_some() {
+    if touched.is_some() || gate.is_some() || scene.is_some_and(|scene| scene.takes_action()) {
         return;
     }
     let place = Place {
@@ -721,6 +744,8 @@ fn act(
     if button.just_pressed() || goes_on {
         if let Action::Chop(..) = action {
             player.swing();
+        } else {
+            player.reach();
         }
         nature.act(action, place);
     }

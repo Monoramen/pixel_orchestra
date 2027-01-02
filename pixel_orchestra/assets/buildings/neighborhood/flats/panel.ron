@@ -1,0 +1,9 @@
+// Панельный дом: швы между плитами, балконы по бокам подъездов, плоская крыша.
+(
+    shadow: 20,
+    body: Flats(
+        wall: 'w', seam: 'l', edge: 'a', plinth: 'x',
+        balcony: ('a', '!'),
+        floor: 40, bay: 38, window: (20, 24), rise: 0,
+    ),
+)

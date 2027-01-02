@@ -130,14 +130,6 @@ pub(super) struct Crown<'a> {
 }
 
 impl<'a> Crown<'a> {
-    pub fn evergreen(needles: &'a [char]) -> Self {
-        Self {
-            summer: needles,
-            autumn: needles,
-            leaves: Leaves::default(),
-        }
-    }
-
     /// Цвета листа и прибавка света или `None`, если лист облетел.
     pub fn leaf(&self, luck: f32) -> Option<(&'a [char], f32)> {
         let is_turned = luck < self.leaves.turned;
@@ -159,32 +151,6 @@ pub fn speck(seed: u32, at: IVec2) -> f32 {
 }
 
 impl Frame {
-    /// Тёмная глубина кроны под листьями. Она редеет раньше самих листьев.
-    pub(super) fn depth(&mut self, seed: u32, center: Vec2, size: Vec2, crown: &Crown) {
-        let mut dots = Vec::new();
-        self.ellipse_dots(center, size, |at| {
-            if let Some((ramp, _)) = crown.leaf(speck(seed, at) * 0.6) {
-                dots.push((at, ramp[0]));
-            }
-        });
-        for (at, symbol) in dots {
-            self.put(at.x, at.y, symbol);
-        }
-    }
-
-    fn ellipse_dots(&self, center: Vec2, size: Vec2, mut dot: impl FnMut(IVec2)) {
-        let (from, to) = ((center - size).as_ivec2(), (center + size).as_ivec2());
-        for y in from.y..=to.y {
-            for x in from.x..=to.x {
-                let at = IVec2::new(x, y);
-                let part = (at.as_vec2() + 0.5 - center) / size;
-                if part.length_squared() <= 1.0 {
-                    dot(at);
-                }
-            }
-        }
-    }
-
     /// Тонкая ветка без контура: к концу темнеет и сходит на нет.
     pub(super) fn twig(&mut self, from: Vec2, to: Vec2, colors: [char; 2]) {
         let steps = (from.distance(to) * 1.5).ceil().max(1.0) as i32;

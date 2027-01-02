@@ -1,0 +1,8 @@
+// Торговый зал: внизу витрины под навесом, плоская крыша.
+(
+    shadow: 20,
+    body: Flats(
+        wall: 'Ш', edge: '!', plinth: 'x',
+        floor: 46, bay: 46, window: (30, 24), rise: 0, has_windows_to_floor: true,
+    ),
+)

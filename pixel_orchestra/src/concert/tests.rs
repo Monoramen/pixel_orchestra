@@ -1,3 +1,4 @@
+use crate::ui::snapshot;
 use std::{fs, path::Path};
 
 use synth_engine::{Engine, Event, TimedEvent, ambient::Sends};
@@ -155,10 +156,8 @@ fn save_concert() {
     let samples = left.iter().zip(&right).flat_map(|(l, r)| [l, r]);
     fs::write(folder.join("rhodes.wav"), wav(samples.map(|s| s * volume))).unwrap();
 
-    let sheet = view::draw(&concert, 1, 0).into_sheet();
-    let mut file = format!("P6\n{} {}\n255\n", sheet.width, sheet.height).into_bytes();
-    file.extend(sheet.rgba.chunks(4).flat_map(|dot| &dot[..3]));
-    fs::write(folder.join("caption.ppm"), file).unwrap();
+    let caption = view::draw(&concert, 1, 0, snapshot::UNIT);
+    snapshot::save("concert/caption", caption.area(), 'v', &[caption]);
     println!("{bars} тактов, {seconds:.0} с");
 }
 

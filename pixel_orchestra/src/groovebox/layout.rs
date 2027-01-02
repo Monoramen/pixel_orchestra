@@ -15,7 +15,7 @@ use crate::{
     ui::{contains, nearest, rect},
 };
 
-pub const DEVICE: IRect = rect(4, 2, 284, 176);
+pub const DEVICE: IRect = rect(1, 2, 290, 176);
 /// Кнопка в углу экрана, которая открывает и закрывает прибор. Стоит под кнопкой сетки.
 pub const TOGGLE: IRect = rect(292, 32, 24, 24);
 /// Экран: чей звук, какая модель и волна.
@@ -90,10 +90,18 @@ pub enum Page {
     Amp,
     Lfo1,
     Lfo2,
+    Lfo3,
 }
 
 impl Page {
-    pub const ALL: [Self; 5] = [Self::Sound, Self::Filter, Self::Amp, Self::Lfo1, Self::Lfo2];
+    pub const ALL: [Self; 6] = [
+        Self::Sound,
+        Self::Filter,
+        Self::Amp,
+        Self::Lfo1,
+        Self::Lfo2,
+        Self::Lfo3,
+    ];
 
     /// Буква «О» здесь русская: другой в шрифте нет.
     pub fn name(self) -> &'static str {
@@ -103,6 +111,7 @@ impl Page {
             Self::Amp => "УСИЛ",
             Self::Lfo1 => "LFО1",
             Self::Lfo2 => "LFО2",
+            Self::Lfo3 => "LFО3",
         }
     }
 
@@ -128,6 +137,9 @@ impl Page {
             ],
             Self::Lfo2 => [
                 Lfo2Speed, Lfo2Mult, Lfo2Fade, Lfo2Dest, Lfo2Wave, Lfo2Phase, Lfo2Mode, Lfo2Depth,
+            ],
+            Self::Lfo3 => [
+                Lfo3Speed, Lfo3Mult, Lfo3Fade, Lfo3Dest, Lfo3Wave, Lfo3Phase, Lfo3Mode, Lfo3Depth,
             ],
         }
     }
@@ -253,7 +265,7 @@ impl Target {
                 let corner = IVec2::new(159 + index % 4 * KNOB_CELL.x, 34 + index / 4 * 37);
                 IRect::from_corners(corner, corner + KNOB_CELL)
             }
-            Self::Tab(page) => rect(159 + page as i32 * 25, 21, 24, 11),
+            Self::Tab(page) => rect(159 + page as i32 * 21, 21, 20, 11),
             Self::Sound(next) => rect(if next { 96 } else { 54 }, 22, 8, 11),
             Self::Machine(next) => rect(if next { 147 } else { 105 }, 22, 8, 11),
             Self::Volume => rect(187, 111, 68, 11),

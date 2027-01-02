@@ -10,12 +10,26 @@ description = "Пиксельный Оркестр — ретро-бродилк
 bevy = { version = "0.19", default-features = false, features = ["2d"] }
 bevy_seedling = { version = "0.8", default-features = false, features = ["cpal", "wav"] }
 synth_engine = { path = "../synth_engine", features = ["extra-tracks"] }
+# Им движок отдаёт готовый звук, версия как у `firewheel`.
+audioadapter-buffers = { version = "4", default-features = false, features = ["std"] }
 # Аккорды тестовой карты.
 music-theory = { path = "../music-theory" }
 # Файл настроек.
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 midly = { version = "0.5.3", default-features = false, features = ["alloc"] }
+
+# Быстрый звук без общего микшера Windows, версия как у `cpal`.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Media_KernelStreaming",
+    "Win32_Security",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+] }
 
 # Проба 3D: сама игра его не включает.
 [features]

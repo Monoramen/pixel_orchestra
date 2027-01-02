@@ -1,10 +1,11 @@
-//! Управление выбором локации: мышь, клавиатура и геймпад.
+//! Управление выбором прогулки: мышь, клавиатура и геймпад.
 
 use bevy::{ecs::system::SystemParam, prelude::*, window::PrimaryWindow};
 
 use super::{Places, Sound, layout::Button};
 use crate::{
     camera::cursor_on_canvas,
+    scene::{Start, Walk},
     state::GameState,
     synth::Sounds,
     transition::Transition,
@@ -28,8 +29,8 @@ impl Plugin for InputPlugin {
 }
 
 /// Уже закрывается круг: кнопки больше не отвечают.
-fn is_leaving(transition: Res<Transition>) -> bool {
-    transition.is_running()
+fn is_leaving(transition: Res<Transition>, walk: Option<Res<Walk>>) -> bool {
+    transition.is_running() || walk.is_some_and(|walk| walk.is_starting())
 }
 
 impl Sound {
@@ -53,6 +54,7 @@ struct Desk<'w> {
     sounds: ResMut<'w, Sounds>,
     transition: ResMut<'w, Transition>,
     next: ResMut<'w, NextState<GameState>>,
+    walk: Option<ResMut<'w, Walk>>,
 }
 
 impl Desk<'_> {
@@ -69,12 +71,31 @@ impl Desk<'_> {
 
     fn release(&mut self, over: Option<Button>) {
         match self.places.choice.release(over) {
-            Some(Button::Go(_)) => {
-                Sound::Fanfare.play(&mut self.sounds);
-                self.transition.start(GameState::Explore);
+            Some(Button::Go(_)) => self.go(Start::Free),
+            Some(Button::Continue) => {
+                let has_save = self.walk.as_ref().is_some_and(|walk| walk.has_save());
+                self.go(if has_save {
+                    Start::Continue
+                } else {
+                    Start::New
+                });
             }
-            Some(Button::Back) => self.next.set(GameState::Menu),
+            Some(Button::New) => self.go(Start::New),
+            Some(Button::Close) => self.back(),
             None => {}
+        }
+    }
+
+    fn back(&mut self) {
+        self.next.set(GameState::Menu);
+    }
+
+    /// С прогулкой-сценарием круг закроет `scene`, когда будет готова земля под героем.
+    fn go(&mut self, start: Start) {
+        Sound::Fanfare.play(&mut self.sounds);
+        match &mut self.walk {
+            Some(walk) => walk.ask(start),
+            None => self.transition.start(GameState::Explore),
         }
     }
 }
@@ -88,7 +109,8 @@ fn use_mouse(
     let point = cursor_on_canvas(&window);
     let moved = *last_point != point;
     *last_point = point;
-    let button = point.and_then(Button::at);
+    let cards = desk.places.cards;
+    let button = point.and_then(|point| cards.at(point));
     // Мышь, которую не трогают, не мешает стрелкам.
     if moved && let Some(button) = button {
         desk.focus_on(button);
@@ -108,11 +130,12 @@ fn use_buttons(keys: MenuKeys, mut desk: Desk) {
         return;
     }
     if keys.back_pressed() {
-        desk.next.set(GameState::Menu);
+        desk.back();
         return;
     }
     if let Some(direction) = keys.direction() {
-        let next = desk.places.choice.focus().neighbor(direction);
+        let places = &desk.places;
+        let next = places.choice.focus().neighbor(direction, places.cards);
         desk.focus_on(next);
     }
     let focus = desk.places.choice.focus();

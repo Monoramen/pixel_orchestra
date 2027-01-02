@@ -61,7 +61,7 @@ fn scenes() -> Vec<Scene> {
 
 #[test]
 fn heroes_use_a_small_palette() {
-    for look in [Look::MINSTREL, Look::WIZARD] {
+    for look in [Look::MINSTREL, Look::WIZARD, Look::MILA] {
         assert!((20..=28).contains(&look.dyes.count()));
         for shot in shots() {
             let sheet = picture(&look, shot, Scene::default(), Style::Classic);
@@ -78,7 +78,7 @@ fn every_direction_has_its_own_view() {
             assert_eq!(View::of(Vec2::from_angle(turn + shift)), view);
         }
     }
-    for look in [Look::MINSTREL, Look::WIZARD] {
+    for look in [Look::MINSTREL, Look::WIZARD, Look::MILA] {
         let seen: HashSet<_> = View::ALL
             .map(|view| {
                 picture(&look, still(view), Scene::default(), Style::Classic)
@@ -97,7 +97,7 @@ fn turning_left_mirrors_turning_right() {
         (View::Right, View::Left),
         (View::BackRight, View::BackLeft),
     ];
-    for look in [Look::MINSTREL, Look::WIZARD] {
+    for look in [Look::MINSTREL, Look::WIZARD, Look::MILA] {
         for (right, left) in pairs {
             assert_eq!(
                 layer(&look, still(right)).mirrored(),
@@ -117,7 +117,7 @@ fn eyes_are_seen_only_from_the_front() {
             .filter(|at| layer.get(*at) == Some(iris))
             .count()
     };
-    for look in [Look::MINSTREL, Look::WIZARD] {
+    for look in [Look::MINSTREL, Look::WIZARD, Look::MILA] {
         for (view, count) in [
             (View::Front, 2),
             (View::FrontRight, 2),
@@ -135,6 +135,7 @@ fn every_part_fits_the_picture() {
     let looks = [
         Look::WIZARD,
         Look::MINSTREL,
+        Look::MILA,
         Look::minstrel(3),
         Look::minstrel(9),
     ];
@@ -262,6 +263,61 @@ fn ready_picture_is_remembered() {
         "{:?}",
         started.elapsed()
     );
+}
+
+#[test]
+fn mila_waits_and_dances_in_all_directions() {
+    for view in View::ALL {
+        let mut motions = Vec::new();
+        for clip in [Clip::Idle, Clip::Wait, Clip::Dance] {
+            let frames: HashSet<_> = (0..clip.frames())
+                .map(|i| {
+                    picture(
+                        &Look::MILA,
+                        still(view).doing(clip, i),
+                        Scene::default(),
+                        Style::Classic,
+                    )
+                    .rgba
+                    .clone()
+                })
+                .collect();
+            assert!(frames.len() >= 3, "{view:?} {clip:?}");
+            assert!(!motions.contains(&frames), "{view:?} {clip:?}");
+            motions.push(frames);
+        }
+    }
+}
+
+/// Сырые кадры 48×48, сначала по сторонам View::ALL, затем по времени.
+/// Тень остаётся на земле при прыжке, поэтому сохраняем её отдельно.
+#[test]
+#[ignore = "пишет файлы"]
+fn save_mila_frames() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/mila");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("shadow.rgba"), shadow(Style::Classic).rgba).unwrap();
+    for clip in [
+        Clip::Idle,
+        Clip::Walk,
+        Clip::Run,
+        Clip::Jump,
+        Clip::Wait,
+        Clip::Dance,
+        Clip::Play,
+    ] {
+        let mut bytes = Vec::new();
+        for view in View::ALL {
+            for frame in 0..clip.frames() {
+                let shot = still(view).doing(clip, frame);
+                let sheet = picture(&Look::MILA, shot, Scene::default(), Style::Classic);
+                for pixel in sheet.rgba.as_chunks::<4>().0 {
+                    bytes.extend_from_slice(if pixel[3] == 255 { pixel } else { &[0; 4] });
+                }
+            }
+        }
+        std::fs::write(folder.join(format!("{clip:?}.rgba")), bytes).unwrap();
+    }
 }
 
 /// Картинка из одинаковых клеток на цвете травы.

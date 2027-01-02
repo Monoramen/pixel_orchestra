@@ -4,20 +4,19 @@ use bevy::prelude::*;
 
 use super::{
     Pause,
-    layout::{Button, NOTE, NOTE_PITCH, PANEL, TITLE},
+    layout::{Button, NOTE, NOTE_PITCH},
 };
 use crate::{
-    art::{GameArt, icons::Icon, pixels::PixelSheet},
-    camera::UiCamera,
+    camera::{Screen, UiCamera},
     sequencer::Sequencer,
     state::GameState,
     ui::{
-        Canvas, ICON_ROOM, Tone, UI_Z, big_text_centered, board, draw_icon, icon_sheet, picture,
-        plank, play_sign, point_at_plank, rect, shade,
+        Canvas, Print, Tone, UI_Z, draw_close, picture, plank, point_at_plank, rect, repaint,
+        shade, window,
     },
 };
 
-/// Выше кнопок в углу, ниже поляны.
+/// Выше кнопок в углу, ниже главного экрана.
 const PAUSE_Z: f32 = UI_Z + 10.0;
 
 #[derive(Component)]
@@ -26,30 +25,12 @@ struct PauseScreen;
 #[derive(Component)]
 struct PausePicture;
 
-/// То, из чего рисуется каждый кадр и что не меняется.
-#[derive(Resource)]
-struct Stage {
-    /// Пустая панель.
-    board: Canvas,
-    icons: PixelSheet,
-}
-
-impl Stage {
-    fn new(icons: PixelSheet) -> Self {
-        let mut canvas = Canvas::new(PANEL);
-        board(&mut canvas, PANEL);
-        Self {
-            board: canvas,
-            icons,
-        }
-    }
-}
-
 pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnExit(GameState::Loading), spawn_view)
+        app.init_resource::<Screen>()
+            .add_systems(OnExit(GameState::Loading), spawn_view)
             .add_systems(OnEnter(GameState::Paused), show)
             .add_systems(OnExit(GameState::Paused), hide)
             .add_systems(PostUpdate, redraw.run_if(in_state(GameState::Paused)));
@@ -58,11 +39,9 @@ impl Plugin for ViewPlugin {
 
 fn spawn_view(
     mut commands: Commands,
-    art: Res<GameArt>,
     mut images: ResMut<Assets<Image>>,
     camera: Single<Entity, With<UiCamera>>,
 ) {
-    let stage = Stage::new(icon_sheet(&art, &images));
     commands.entity(*camera).with_children(|parent| {
         parent
             .spawn((
@@ -72,10 +51,10 @@ fn spawn_view(
             ))
             .with_children(|screen| {
                 screen.spawn(shade(-0.5));
-                screen.spawn((PausePicture, picture(&mut images, stage.board.clone(), 0.0)));
+                let empty = Canvas::new(rect(0, 0, 320, 180));
+                screen.spawn((PausePicture, picture(&mut images, empty, 0.0)));
             });
     });
-    commands.insert_resource(stage);
 }
 
 fn show(mut screen: Single<&mut Visibility, With<PauseScreen>>) {
@@ -89,86 +68,69 @@ fn hide(mut screen: Single<&mut Visibility, With<PauseScreen>>) {
 /// Время игры стоит, поэтому палочка движется по настоящему.
 fn redraw(
     time: Res<Time<Real>>,
-    stage: Res<Stage>,
     sequencer: Res<Sequencer>,
     mut pause: ResMut<Pause>,
+    screen: Res<Screen>,
     shown: Single<&Sprite, With<PausePicture>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     pause.clock += time.delta_secs();
     let beat = pause.clock * sequencer.bpm() as f32 / 60.0;
     if let Some(mut image) = images.get_mut(&shown.image) {
-        image.data = Some(draw(&stage, &pause, beat).rgba);
+        repaint(
+            &mut image,
+            draw(&pause, beat, screen.density()).into_sheet(),
+        );
     }
 }
 
-fn draw(stage: &Stage, pause: &Pause, beat: f32) -> Canvas {
-    let mut canvas = stage.board.clone();
-    let title = if pause.is_asking {
-        "ВЫЙТИ ИЗ ИГРЫ"
+fn draw(pause: &Pause, beat: f32, unit: i32) -> Canvas {
+    let mut canvas = Canvas::dense(rect(0, 0, 320, 180), unit);
+    let page = pause.page;
+    let area = page.window();
+    let title = if pause.is_asking() {
+        "Выйти из игры?"
     } else {
-        "ПАУЗА"
+        "Пауза"
     };
-    big_text_centered(&mut canvas, TITLE.x, TITLE.y, title, '|');
-    if pause.is_asking {
+    window(&mut canvas, area, title);
+    if pause.is_asking() {
         // Карточки помнит альбом, а песню игра пока не сохраняет.
-        let note = ["НАЙДЕННЫЕ КАРТОЧКИ ОСТАНУТСЯ,", "ПРАВКИ ПЕСНИ ПРОПАДУТ"];
+        let note = ["Карточки останутся,", "правки песни пропадут"];
         for (line, text) in note.into_iter().enumerate() {
-            canvas.text_centered(NOTE.x, NOTE.y + NOTE_PITCH * line as i32, text, 'w');
+            let y = area.min.y + NOTE + NOTE_PITCH * line as i32;
+            Print::Text.write(&mut canvas, IVec2::new(area.min.x + 10, y), text, 'Ψ');
         }
     }
-    for button in Button::shown(pause.is_asking) {
-        draw_button(&mut canvas, stage, pause, *button);
+    for button in page.shown() {
+        let look = pause.choice.look(button);
+        let tone = match button {
+            Button::Close => {
+                draw_close(&mut canvas, area, look);
+                continue;
+            }
+            Button::Leave => Tone::Warning,
+            _ => Tone::Usual,
+        };
+        plank(&mut canvas, page.rect(button), button.name(), look, tone, 0);
     }
-    point_at_plank(&mut canvas, pause.choice.focus().rect(), beat);
+    let focus = pause.choice.focus();
+    if focus != Button::Close && !pause.is_asking() {
+        point_at_plank(&mut canvas, page.rect(focus), beat);
+    }
     canvas
-}
-
-fn draw_button(canvas: &mut Canvas, stage: &Stage, pause: &Pause, button: Button) {
-    let look = pause.choice.look(button, pause.clock);
-    let tone = match button {
-        Button::Leave => Tone::Warning,
-        _ => Tone::Usual,
-    };
-    let place = plank(canvas, button.rect(), button.name(), look, tone, ICON_ROOM);
-    let corner = place.min + IVec2::new(4, 1);
-    let icon = match button {
-        Button::Resume => return play_sign(canvas, corner + 8),
-        Button::Controls => return draw_key(canvas, corner),
-        Button::Settings => Icon::Gear,
-        Button::Home => Icon::Home,
-        Button::Exit | Button::Leave => Icon::Exit,
-        Button::Stay => Icon::Yes,
-    };
-    draw_icon(canvas, &stage.icons, icon, true, corner, 1.0);
-}
-
-/// Клавиша со стрелкой: значок управления 16×16.
-fn draw_key(canvas: &mut Canvas, corner: IVec2) {
-    let at = |x, y, width, height| rect(corner.x + x, corner.y + y, width, height);
-    canvas.plate(at(1, 1, 14, 14), 'k');
-    canvas.plate(at(2, 2, 12, 12), 'S');
-    canvas.plate(at(2, 2, 12, 10), 'w');
-    let arrow = ["..##..", ".####.", "######", "..##..", "..##.."];
-    canvas.stencil(corner + IVec2::new(5, 4), &arrow, 'k');
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        art::{icons, pixels::with_silhouettes},
-        ui::font,
-    };
-
-    fn stage() -> Stage {
-        Stage::new(with_silhouettes(icons::sheet()))
-    }
+    use crate::pause::layout::Page;
+    use crate::ui::snapshot;
 
     #[test]
     fn every_label_is_in_the_font() {
-        for button in [Button::shown(false), Button::shown(true)].concat() {
-            assert!(button.name().chars().all(font::is_known), "{button:?}");
+        for button in [Page::Menu, Page::Asking].map(Page::shown).concat() {
+            assert!(Print::Big.knows(button.name()), "{button:?}");
         }
     }
 
@@ -176,18 +138,14 @@ mod tests {
     #[test]
     #[ignore = "пишет файлы"]
     fn save_pause_pictures() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/pause");
-        std::fs::create_dir_all(&folder).unwrap();
-        println!("{}", folder.canonicalize().unwrap().display());
-        let stage = stage();
         let mut home = Pause::default();
         home.focus_on(Button::Home);
         let mut pressed = Pause::default();
         pressed.choice.press(Button::Resume);
         let mut exit = Pause::default();
-        exit.ask(true);
+        exit.ask();
         let mut leave = Pause::default();
-        leave.ask(true);
+        leave.ask();
         leave.focus_on(Button::Leave);
         let frames = [
             ("resume", Pause::default()),
@@ -198,14 +156,8 @@ mod tests {
         ];
         for (name, pause) in frames {
             // Фон темнее панели, как мир под ней.
-            let mut canvas = Canvas::new(rect(0, 0, 320, 180));
-            canvas.fill(canvas.area(), 'T');
-            let picture = draw(&stage, &pause, 0.5);
-            let corner = picture.area().min;
-            canvas.paste(corner, &picture.into_sheet());
-            let mut file = b"P6\n320 180\n255\n".to_vec();
-            file.extend(canvas.rgba.chunks(4).flat_map(|dot| &dot[..3]));
-            std::fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
+            let picture = draw(&pause, 0.5, snapshot::UNIT);
+            snapshot::save(&format!("pause/{name}"), picture.area(), 'Q', &[picture]);
         }
     }
 }

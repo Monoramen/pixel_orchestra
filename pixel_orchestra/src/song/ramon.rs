@@ -1,4 +1,5 @@
 //! Рамонь. Партитуры на общих часах секвенсора: Ami, зимняя Callimba, гитарный «Просёлок» и своя из MIDI.
+pub(crate) mod composer;
 mod own;
 mod road;
 mod score;
@@ -7,6 +8,7 @@ mod winter;
 use super::*;
 use crate::{sequencer::LOOP_STEPS, synth::CONCERT};
 use Track::*;
+use composer::{Composer, Mood, Plan, Turn, Wishes};
 use synth_engine::{
     BASE_KEY,
     ParamId::*,
@@ -18,24 +20,38 @@ const TOM: usize = CONCERT as usize + 1;
 const CYMBAL: usize = TOM + 1;
 const PIANO: usize = CYMBAL + 1;
 const BELL: usize = PIANO + 1;
-const _: () = assert!(BELL < synth_engine::TRACKS);
+/// Партии усадьбы, которые совпадают с дорожками песни, играют на своих каналах, начиная с этого:
+/// так поверх них можно записать свою партию другим звуком.
+const OWN_VOICES: usize = BELL + 1;
+const _: () = assert!(OWN_VOICES + TRACKS <= synth_engine::TRACKS);
+const fn voice(track: Track) -> u8 {
+    (OWN_VOICES + track as usize) as u8
+}
 /// Арпеджио играет `Lead`: его ноты повторяет дилей.
 pub(crate) const SENDS: Sends = Sends {
-    reverb: &[Pad as u8, CONCERT, PIANO as u8, BELL as u8],
-    delay: &[Lead as u8],
+    reverb: &[Pad as u8, voice(Pad), CONCERT, PIANO as u8, BELL as u8],
+    delay: &[Lead as u8, voice(Lead)],
 };
 
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<Song>()
+        .init_resource::<Wishes>()
         .insert_resource(Arrangement {
             own: own::Own::load(),
             ..default()
         })
-        .add_systems(Update, follow_season.before(SendSteps))
+        .add_systems(
+            Update,
+            (listen, share_wishes, follow_season)
+                .chain()
+                .before(SendSteps),
+        )
         .add_systems(
             crate::ENTER_WORLD,
-            |mut seq: ResMut<Sequencer>, clock: Res<Time<Audio>>| {
-                seq.play(clock.now().0);
+            |score: Res<Arrangement>, mut seq: ResMut<Sequencer>, clock: Res<Time<Audio>>| {
+                if !score.silent {
+                    seq.play(clock.now().0);
+                }
             },
         );
     let synth = Preset::Dusk
@@ -55,19 +71,28 @@ pub(crate) enum Tune {
     Ami,
     Callimba,
     Road,
+    /// Пишется на ходу и слушает прогулку.
+    Composer,
     /// Файл игрока, если он лежит рядом с программой.
     Own,
 }
 
 impl Tune {
-    pub(crate) const ALL: [Self; 4] = [Self::Ami, Self::Callimba, Self::Road, Self::Own];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Ami,
+        Self::Callimba,
+        Self::Road,
+        Self::Composer,
+        Self::Own,
+    ];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Ami => "AMI",
             Self::Callimba => "CALLIMBA",
-            Self::Road => "ПРОСЁЛОК",
-            Self::Own => "СВОЙ MIDI",
+            Self::Road => "Просёлок",
+            Self::Composer => "Сочинитель",
+            Self::Own => "Свой MIDI",
         }
     }
 }
@@ -78,15 +103,74 @@ fn follow_season(
     mut score: ResMut<Arrangement>,
     mut seq: ResMut<Sequencer>,
 ) {
+    if score.silent {
+        return;
+    }
     let by_season = match sky {
         Some(sky) if sky.is_winter() => Tune::Callimba,
         _ => Tune::Ami,
     };
     let next = score.choice.unwrap_or(by_season);
-    if score.next != next {
-        score.next = next;
-        seq.set_score_bpm(score.bpm(next));
+    let clock = score.clock(next);
+    if score.next != next || score.sent != Some(clock) {
+        (score.next, score.sent) = (next, Some(clock));
+        seq.set_score_bpm(clock.0);
+        seq.set_score_shift(clock.1);
     }
+}
+
+/// Выбор в меню идёт сочинителю, а номер трека, до которого тот дошёл сам, — обратно в меню.
+fn share_wishes(mut wishes: ResMut<Wishes>, mut score: ResMut<Arrangement>) {
+    if wishes.is_changed() {
+        score.wishes = *wishes;
+    } else if *wishes != score.wishes {
+        *wishes = score.wishes;
+    }
+}
+
+/// За столько секунд музыка догоняет героя: остановка на миг её не обрывает.
+const MOOD_SECONDS: f32 = 2.5;
+
+/// Такая скорость — предел для музыки. Обычный бег до него не дотягивает, на нём играют не все.
+const FASTEST: f32 = 1.4 * crate::player::FULL_SPEED;
+
+/// Что делает герой и что вокруг него, для сочинителя.
+fn listen(
+    time: Res<Time>,
+    player: Option<Single<&crate::player::Player>>,
+    sky: Option<Res<crate::weather::Sky>>,
+    daytime: Option<Res<crate::light::Daytime>>,
+    mut score: ResMut<Arrangement>,
+) {
+    if score.now != Tune::Composer && score.next != Tune::Composer {
+        return;
+    }
+    let mood = &mut score.mood;
+    if let Some(player) = player {
+        let energy = (player.velocity().length() / FASTEST).min(1.0);
+        let part = 1.0 - (-time.delta_secs() / MOOD_SECONDS).exp();
+        mood.energy += (energy - mood.energy) * part;
+        mood.place = crate::world::ramon::haunts::zone(player.ground());
+    }
+    if let Some(sky) = sky {
+        let air = sky.air();
+        (mood.rain, mood.wind, mood.winter) = (air.rain, air.wind, sky.is_winter());
+    }
+    if let Some(daytime) = daytime {
+        mood.night = daytime.hour() == crate::light::Hour::Night;
+    }
+}
+
+/// Нота партитуры для показа.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PartNote {
+    /// Дорожка песни. `None` — голос, которого в песне нет: электропиано, том, тарелка.
+    pub track: Option<usize>,
+    pub key: u8,
+    /// Сколько шагов тянется.
+    pub length: f64,
+    /// Мелодия сочинителя: в приборе она на месте гостя.
+    pub is_melody: bool,
 }
 
 #[derive(Resource)]
@@ -96,7 +180,14 @@ pub(crate) struct Arrangement {
     next: Tune,
     /// Что выбрал игрок. `None` — музыка идёт за временем года.
     choice: Option<Tune>,
+    /// Идёт прогулка со своей музыкой: партитура ждёт.
+    silent: bool,
     own: Option<own::Own>,
+    composer: Option<Composer>,
+    mood: Mood,
+    wishes: Wishes,
+    /// Темп и сдвиг высоты, которые уже знает секвенсор.
+    sent: Option<(Option<u32>, i8)>,
     kits: [TrackKit; TRACKS],
     extra: [(usize, TrackKit); 4],
     free: [bool; TRACKS],
@@ -204,7 +295,12 @@ impl Arrangement {
             now: Tune::Ami,
             next: Tune::Ami,
             choice: None,
+            silent: false,
             own: None,
+            composer: None,
+            mood: Mood::default(),
+            wishes: Wishes::default(),
+            sent: None,
             kits,
             extra,
             free: [true; TRACKS],
@@ -216,6 +312,13 @@ impl Arrangement {
 }
 
 impl Arrangement {
+    /// Партитура замолкает или возвращается. Темп, с которым она вернётся.
+    pub(crate) fn set_silent(&mut self, silent: bool) -> Option<u32> {
+        self.silent = silent;
+        self.sent = None;
+        self.bpm(self.next)
+    }
+
     pub(crate) fn choice(&self) -> Option<Tune> {
         self.choice
     }
@@ -232,12 +335,35 @@ impl Arrangement {
         tunes.filter(move |tune| *tune != Tune::Own || has_own)
     }
 
+    /// Молчит ли партитура: на прогулке-сценарии музыка своя.
+    pub(crate) fn is_silent(&self) -> bool {
+        self.silent
+    }
+
+    /// Что сочинитель играет сейчас.
+    pub(crate) fn now_playing(&self) -> Option<composer::NowPlaying> {
+        Some(self.composer.as_ref()?.now(&self.wishes))
+    }
+
+    /// Темп и сдвиг высоты следующего такта.
+    fn clock(&self, tune: Tune) -> (Option<u32>, i8) {
+        if tune != Tune::Composer {
+            return (self.bpm(tune), 0);
+        }
+        let (bpm, shift) = match &self.composer {
+            Some(composer) => composer.coming(&self.wishes),
+            None => Plan::new(&self.wishes).clock(&self.wishes),
+        };
+        (Some(bpm), shift)
+    }
+
     /// Темп партитуры. У Ami он тот же, что у местности.
     fn bpm(&self, tune: Tune) -> Option<u32> {
         match tune {
             Tune::Ami => None,
             Tune::Callimba => Some(winter::BPM),
             Tune::Road => Some(road::BPM),
+            Tune::Composer => self.clock(tune).0,
             Tune::Own => self.own.as_ref().map(|own| own.bpm),
         }
     }
@@ -253,11 +379,12 @@ impl Arrangement {
     }
 
     /// Темп транспорта тоже меняется только с начала круга.
-    pub(super) fn start_bar(&mut self, song: &Song, sounds: &mut Sounds) {
-        if self.next != self.now {
+    pub(super) fn start_bar(&mut self, song: &mut Song, sounds: &mut Sounds) {
+        if self.next != self.now && !self.silent {
             let score = match (self.next, &self.own) {
                 (Tune::Callimba, _) => winter::arrangement(),
                 (Tune::Road, _) => road::arrangement(),
+                (Tune::Composer, _) => composer::arrangement(&self.mood, &self.wishes),
                 (Tune::Own, Some(own)) => own.arrangement(),
                 (Tune::Ami | Tune::Own, _) => Self::default(),
             };
@@ -265,52 +392,121 @@ impl Arrangement {
                 now: self.next,
                 next: self.next,
                 choice: self.choice,
+                silent: self.silent,
                 own: self.own.take(),
+                mood: self.mood,
+                wishes: self.wishes,
+                sent: self.sent,
                 ..score
             };
             self.prepare(song, sounds);
         }
     }
 
-    pub(super) fn prepare(&mut self, song: &Song, sounds: &mut Sounds) {
+    /// Звуки партии для прибора. Мелодию в нём показывает только сочинитель: у остальных там своё электропиано.
+    fn live(&self) -> Option<(super::LiveKey, super::LiveKits)> {
+        let now = self.now_playing();
+        let track = now.map_or(0, |now| now.plan.track);
+        let genre = now.map_or(0, |now| now.plan.genre as usize);
+        let melody = self.extra.iter().find(|(channel, _)| *channel == PIANO);
+        let melody = melody.filter(|_| now.is_some()).map(|(_, kit)| *kit);
+        let kits = std::array::from_fn(|pad| match self.kits.get(pad) {
+            Some(kit) => Some(*kit),
+            None => melody,
+        });
+        (!self.silent).then_some(((self.now as usize, track, genre), kits))
+    }
+
+    pub(super) fn prepare(&mut self, song: &mut Song, sounds: &mut Sounds) {
+        song.set_live(self.live());
         sounds.set_kit(CONCERT, song.kit(GUEST));
         for (channel, kit) in &self.extra {
-            sounds.set_kit(*channel as u8, kit);
+            let live = song
+                .live_kit(GUEST)
+                .filter(|_| *channel == PIANO && self.composer.is_some());
+            sounds.set_kit(*channel as u8, live.unwrap_or(kit));
         }
         for i in 0..TRACKS {
-            self.free[i] = song.is_track_empty(i) && song.edited() != Some(i);
-            sounds.set_kit(
-                i as u8,
-                if self.free[i] {
-                    &self.kits[i]
-                } else {
-                    song.kit(i)
-                },
-            );
+            self.free[i] = song.has_estate_part(i);
+            sounds.set_kit(i as u8, song.kit(i));
+            let part = song.live_kit(i).unwrap_or(&self.kits[i]);
+            sounds.set_kit((OWN_VOICES + i) as u8, part);
         }
     }
 
+    /// Ноты партитуры в шаге `step` того такта, который слышен. `heard` — слышимый шаг:
+    /// партитура отправлена вперёд и могла уже перейти в следующий такт.
+    pub(crate) fn part(&self, step: usize, heard: Option<usize>) -> impl Iterator<Item = PartNote> {
+        let is_playing = !self.silent;
+        let sent = self.last.unwrap_or(0);
+        let length = self.steps.len();
+        let bars_behind = usize::from(heard.is_some_and(|heard| heard > sent));
+        let start = self.tick + length * (1 + LOOP_STEPS.div_ceil(length)) - sent;
+        let index = (start - bars_behind * LOOP_STEPS + step) % length;
+        self.steps[index].iter().filter_map(move |strike| {
+            let track = (strike.track < TRACKS).then_some(strike.track);
+            let is_heard = is_playing && track.is_none_or(|track| self.free[track]);
+            is_heard.then_some(PartNote {
+                track,
+                key: strike.key,
+                length: strike.length,
+                is_melody: self.composer.is_some() && strike.track == PIANO,
+            })
+        })
+    }
+
     pub(super) fn play(&mut self, at: StepAt, sounds: &mut Sounds, beats: &mut Beats) {
+        if self.silent {
+            return;
+        }
         let advance = match self.last.replace(at.step) {
             None => at.step,
             Some(last) if at.step > last => at.step - last,
             Some(last) => LOOP_STEPS - last + at.step,
         };
         self.tick = (self.tick + advance) % self.steps.len();
+        if let Some(composer) = &mut self.composer {
+            let turn = composer.turn(self.tick, &mut self.steps, &self.mood, &mut self.wishes);
+            if turn != Turn::SameBar {
+                (self.kits, self.extra) = composer.kits(&self.mood);
+            }
+            if turn == Turn::NewTrack {
+                // Инструменты сменятся в следующем кадре: к этому мигу старые ноты уже стихнут.
+                for channel in composer::CHANNELS {
+                    sounds.duck(channel, 1.0, When::Now);
+                }
+            }
+        }
         let step = step_seconds(at.bpm);
         for strike in &self.steps[self.tick] {
             let track = strike.track;
             let channel = if track == GUEST {
                 CONCERT
-            } else if track >= TOM || self.free[track] {
+            } else if track >= TOM {
                 track as u8
+            } else if self.free[track] {
+                (OWN_VOICES + track) as u8
             } else {
                 continue;
             };
             let start = at.seconds + strike.offset * step;
             let length = strike.length * step;
-            sounds.press(channel, strike.key, strike.velocity, When::At(start));
-            sounds.note_off(channel, strike.key, When::At(start + length));
+            // Тональность сдвигает только сочинителя: остальные партитуры записаны как звучат.
+            let is_drum = track == TOM || track == CYMBAL || track < Bass.index();
+            let key = if self.composer.is_some() && !is_drum {
+                strike.key.saturating_add_signed(at.shift)
+            } else {
+                strike.key
+            };
+            sounds.press(channel, key, strike.velocity, When::At(start));
+            if let Some(composer) = &self.composer
+                && track == Kick.index()
+            {
+                for (channel, depth) in composer.ducked() {
+                    sounds.duck(channel, depth * strike.velocity, When::At(start));
+                }
+            }
+            sounds.note_off(channel, key, When::At(start + length));
             if self.now == Tune::Callimba
                 && let Some(gain) = winter::right_voice(track)
             {
@@ -391,6 +587,74 @@ mod tests {
     }
 
     #[test]
+    fn own_notes_are_heard_together_with_the_estate_part() {
+        let mut app = enter_ramon(crate::weather::Season::Summer);
+        let track = Bass.index();
+        let mut song = app.world_mut().resource_mut::<Song>();
+        song.open(Bass.first_sound_index());
+        song.record(track, 36, 0, 0.0);
+        assert!(song.has_estate_part(track));
+        app.update();
+        // Партия усадьбы и своя запись звучат на разных каналах, но одним звуком: его и показывает прибор.
+        let sent = |app: &App, track: usize| app.world().resource::<Sounds>().kit().tracks[track];
+        let part = app.world().resource::<Arrangement>().kits[track];
+        assert_eq!(*app.world().resource::<Song>().kit(track), part);
+        assert_eq!(sent(&app, track), part);
+        assert_eq!(sent(&app, OWN_VOICES + track), part);
+        // Поворот ручки слышен в самой партии.
+        let mut song = app.world_mut().resource_mut::<Song>();
+        song.turn(track, Cutoff, 0.9);
+        app.update();
+        let turned = sent(&app, OWN_VOICES + track).params[Cutoff.index()];
+        assert!((turned - 0.9).abs() < 1e-5);
+        assert_eq!(sent(&app, track), sent(&app, OWN_VOICES + track));
+        app.world_mut().resource_mut::<Song>().undo();
+
+        let mut song = app.world_mut().resource_mut::<Song>();
+        song.toggle_estate_part(track);
+        app.update();
+        assert!(!app.world().resource::<Arrangement>().free[track]);
+        app.world_mut().resource_mut::<Song>().undo();
+        app.update();
+        assert!(app.world().resource::<Arrangement>().free[track]);
+    }
+
+    #[test]
+    fn shown_part_is_the_bar_that_is_heard() {
+        let note = |key| score::Strike {
+            track: Lead.index(),
+            key,
+            velocity: 1.0,
+            offset: 0.0,
+            length: 1.0,
+        };
+        // Три такта, в каждом одна нота: 60, 61 и 62.
+        let mut steps: Vec<Vec<_>> = (0..3 * LOOP_STEPS).map(|_| Vec::new()).collect();
+        for bar in 0..3 {
+            steps[bar * LOOP_STEPS + 5].push(note(60 + bar as u8));
+        }
+        let mut score = Arrangement::ami(steps);
+        let keys = |score: &Arrangement, heard| {
+            let notes = (0..LOOP_STEPS).flat_map(|step| score.part(step, heard));
+            notes.map(|note| note.key).collect::<Vec<_>>()
+        };
+        assert_eq!(keys(&score, None), [60]);
+        let (mut sounds, mut beats) = (Sounds::default(), Beats::default());
+        for step in 0..=LOOP_STEPS {
+            let at = StepAt {
+                step: step % LOOP_STEPS,
+                seconds: 0.0,
+                bpm: 90,
+                shift: 0,
+            };
+            score.play(at, &mut sounds, &mut beats);
+        }
+        // Отправлен уже второй такт, а слышен ещё конец первого.
+        assert_eq!(keys(&score, Some(14)), [60]);
+        assert_eq!(keys(&score, Some(0)), [61]);
+    }
+
+    #[test]
     fn winter_plays_callimba_until_the_first_bar_of_spring() {
         use crate::weather::{Season, Sky, Year};
         let mut app = enter_ramon(Season::Winter);
@@ -444,6 +708,94 @@ mod tests {
         assert_eq!(bar(&mut app, None), Tune::Callimba);
     }
 
+    #[test]
+    fn chosen_composer_writes_bar_after_bar_and_ducks_under_the_kick() {
+        let mut app = enter_ramon(crate::weather::Season::Summer);
+        let mut score = app.world_mut().resource_mut::<Arrangement>();
+        score.choose(Some(Tune::Composer));
+        score.mood.energy = 1.0;
+        let key = composer::Key {
+            fifths: 2,
+            scale: composer::Scale::Minor,
+        };
+        app.insert_resource(Wishes {
+            genre: Some(composer::Genre::Club),
+            key: Some(key),
+            bpm: Some(120),
+            ..default()
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Sequencer>().chosen_bpm(), 120);
+        // Вступление без бочки, поэтому дальше него.
+        for index in 0..12 * LOOP_STEPS {
+            app.world_mut().write_message(StepDue(StepAt {
+                step: index % LOOP_STEPS,
+                seconds: index as f64 * step_seconds(120),
+                bpm: 120,
+                shift: key.shift(),
+            }));
+            app.update();
+            let score = app.world().resource::<Arrangement>();
+            let has_chord = score
+                .part(0, None)
+                .any(|note| note.track == Some(Pad.index()));
+            assert!(has_chord, "шаг {index}");
+        }
+        let count = |app: &App, wanted: fn(&Event) -> bool| {
+            let sounds = app.world().resource::<Sounds>();
+            sounds
+                .events()
+                .iter()
+                .filter(|(_, event)| wanted(event))
+                .count()
+        };
+        assert!(count(&app, |event| matches!(event, Event::Duck { .. })) > 0);
+        // Си минор: на две ступени по кругу выше до мажора, то есть на тон.
+        for (_, event) in app.world().resource::<Sounds>().events() {
+            if let Event::NoteOn { track, key, .. } = event
+                && *track == voice(Pad)
+            {
+                assert!([2, 4, 6, 7, 9, 11, 1].contains(&(key % 12)), "{key}");
+            }
+        }
+        // Перемотка из меню: трек сменится с ближайшего такта, и меню это видит.
+        app.world_mut().resource_mut::<Wishes>().turn(true);
+        app.update();
+        app.world_mut().write_message(StepDue(StepAt {
+            step: 0,
+            seconds: 100.0,
+            bpm: 120,
+            shift: 0,
+        }));
+        app.update();
+        let now = app.world().resource::<Arrangement>().now_playing().unwrap();
+        assert_eq!((now.plan.track, now.section, now.bar), (2, 0, 0));
+        assert!(
+            count(
+                &app,
+                |event| matches!(event, Event::NoteOn { track, .. } if *track == voice(Pad))
+            ) >= 12
+        );
+    }
+
+    fn timed(sounds: &Sounds) -> Vec<(f64, Event)> {
+        let mut events: Vec<_> = sounds
+            .events()
+            .iter()
+            .map(|&(when, event)| {
+                (
+                    match when {
+                        When::At(t) => t,
+                        _ => 0.0,
+                    },
+                    event,
+                )
+            })
+            .collect();
+        events.sort_by(|a, b| a.0.total_cmp(&b.0));
+        events
+    }
+
     fn perform(tune: Tune) -> (Vec<(f64, Event)>, f64) {
         let mut app = App::new();
         install(&mut app);
@@ -452,8 +804,9 @@ mod tests {
         let bpm = score.bpm(tune).unwrap_or(90);
         sounds.set_tempo(bpm as f32);
         score.next = tune;
-        score.start_bar(app.world().resource::<Song>(), &mut sounds);
-        score.prepare(app.world().resource::<Song>(), &mut sounds);
+        let mut song = app.world_mut().resource_mut::<Song>();
+        score.start_bar(&mut song, &mut sounds);
+        score.prepare(&mut song, &mut sounds);
         let mut beats = Beats::default();
         let ticks: usize = score.steps.len();
         let seconds = step_seconds(bpm);
@@ -472,21 +825,7 @@ mod tests {
                 score.play(at, &mut sounds, &mut beats);
             }
         }
-        let mut events: Vec<_> = sounds
-            .events()
-            .iter()
-            .map(|&(when, event)| {
-                (
-                    match when {
-                        When::At(t) => t,
-                        _ => 0.0,
-                    },
-                    event,
-                )
-            })
-            .collect();
-        events.sort_by(|a, b| a.0.total_cmp(&b.0));
-        (events, ticks as f64 * seconds)
+        (timed(&sounds), ticks as f64 * seconds)
     }
 
     #[test]
@@ -544,18 +883,126 @@ mod tests {
     fn save(tune: Tune, file: &str) {
         let (events, end) = perform(tune);
         let tail = if tune == Tune::Callimba { 0.0 } else { 8.0 };
-        let audio = crate::concert::tests::render_with_sends(&events, end + tail, Some(SENDS));
+        write(&events, end + tail, file);
+    }
+
+    /// Ручки партий в каждом такте.
+    pub(super) type Kits = ([TrackKit; TRACKS], [(usize, TrackKit); 4]);
+
+    /// События тактов `bars` вместе с поворотами ручек. Время идёт от первого из них.
+    fn bar_events(
+        sounds: &Sounds,
+        kits: &[Kits],
+        bpm: u32,
+        bars: std::ops::Range<usize>,
+    ) -> (Vec<(f64, Event)>, f64) {
+        let bar = LOOP_STEPS as f64 * step_seconds(bpm);
+        let (from, length) = (bars.start as f64 * bar, bars.len() as f64 * bar);
+        let mut hands = Sounds::default();
+        hands.set_tempo(bpm as f32);
+        let mut events = timed(&hands);
+        for (number, (own, extra)) in kits[bars].iter().enumerate() {
+            let sent = hands.events().len();
+            for (track, kit) in own.iter().enumerate() {
+                hands.set_kit((OWN_VOICES + track) as u8, kit);
+            }
+            for (channel, kit) in extra {
+                hands.set_kit(*channel as u8, kit);
+            }
+            let turned = hands.events()[sent..].iter();
+            events.extend(turned.map(|(_, event)| (number as f64 * bar, *event)));
+        }
+        let notes = timed(sounds).into_iter();
+        let notes = notes.map(|(time, event)| (time - from, event));
+        events.extend(notes.filter(|(time, _)| (0.0..length).contains(time)));
+        events.sort_by(|a, b| a.0.total_cmp(&b.0));
+        (events, length)
+    }
+
+    /// Пишет трек сочинителя целиком. `parts` — название и конец каждой части.
+    pub(super) fn write_bars(
+        sounds: &Sounds,
+        kits: &[Kits],
+        bpm: u32,
+        parts: &[(&str, usize)],
+        file: &str,
+    ) {
+        let (events, length) = bar_events(sounds, kits, bpm, 0..kits.len());
+        let audio = write(&events, length + 4.0, file);
+        let (mut from, mut report) = (0, String::new());
+        for (name, to) in parts {
+            let place =
+                |bars: usize| (bars as f64 * length / kits.len() as f64 * 48_000.0) as usize;
+            let part = audio
+                .each_ref()
+                .map(|side| side[place(from)..place(*to)].to_vec());
+            report += &format!(" {name} {:.1}", loudness(&part));
+            from = *to;
+        }
+        println!("{file}:{report}");
+    }
+
+    /// Громкость тактов `bars`: всё вместе, аккорды, бас, арпеджио, мелодия и шорохи.
+    pub(super) fn loudness_of_bars(
+        sounds: &Sounds,
+        kits: &[Kits],
+        bpm: u32,
+        bars: std::ops::Range<usize>,
+    ) -> Vec<f64> {
+        let (events, length) = bar_events(sounds, kits, bpm, bars);
+        let parts = [
+            voice(Pad),
+            voice(Bass),
+            voice(Lead),
+            PIANO as u8,
+            BELL as u8,
+        ];
+        let wanted = std::iter::once(None).chain(parts.map(Some));
+        let loud = wanted.map(|wanted| {
+            let mut events = events.clone();
+            events.retain(|(_, event)| match event {
+                Event::NoteOn { track, .. } => wanted.is_none_or(|one| one == *track),
+                _ => true,
+            });
+            loudness(&crate::concert::tests::render_with_sends(
+                &events,
+                length,
+                Some(SENDS),
+            ))
+        });
+        loud.collect()
+    }
+
+    /// Громкость нот, сыгранных одним тембром.
+    pub(super) fn loudness_of(
+        track: u8,
+        kit: TrackKit,
+        notes: &[(f64, Event)],
+        seconds: f64,
+    ) -> f32 {
+        let mut hands = Sounds::default();
+        hands.set_kit(track, &kit);
+        let mut events = timed(&hands);
+        events.extend_from_slice(notes);
+        loudness(&crate::concert::tests::render_with_sends(
+            &events, seconds, None,
+        )) as f32
+    }
+
+    fn write(events: &[(f64, Event)], seconds: f64, file: &str) -> [Vec<f32>; 2] {
+        let audio = crate::concert::tests::render_with_sends(events, seconds, Some(SENDS));
         let peak = audio.iter().flatten().fold(0.0_f32, |p, x| p.max(x.abs()));
         assert!(peak > 0.0 && audio.iter().flatten().all(|x| x.is_finite()));
-        println!("{end:.2} s, {:.1} LUFS, peak {peak}", loudness(&audio));
-        let [left, right] = audio;
+        println!(
+            "{file}: {seconds:.2} s, {:.1} LUFS, peak {peak}",
+            loudness(&audio)
+        );
         let volume = MASTER_VOLUME.linear();
-        let samples = left
-            .into_iter()
-            .zip(right)
-            .flat_map(|(l, r)| [l * volume, r * volume]);
+        let pairs = audio[0].iter().zip(&audio[1]);
+        let samples = pairs.flat_map(|(l, r)| [l * volume, r * volume]);
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ramon");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join(file), wav(samples)).unwrap();
+        audio
     }
 }

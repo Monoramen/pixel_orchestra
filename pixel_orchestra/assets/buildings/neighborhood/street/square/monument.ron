@@ -1,0 +1,14 @@
+// Белый памятник посреди сквера. На снимке видны только светлая площадка и её тень: стела придумана.
+(
+    size: (56, 56),
+    shadow: 22,
+    body: Parts([
+        Block(at: (0, 0, 0), size: (56, 56, 4), skin: Trim),
+        Block(at: (7, 7, 4), size: (42, 42, 4), skin: Trim),
+        Block(at: (16, 16, 8), size: (24, 24, 14), skin: Panelled),
+        Block(at: (14, 14, 22), size: (28, 28, 3), skin: Trim),
+        Block(at: (20, 20, 25), size: (16, 16, 44), skin: Plain('ё', 'Ы', 'Ь')),
+        Block(at: (18, 18, 69), size: (20, 20, 3), skin: Trim),
+        Roof(at: (20, 20, 72), size: (16, 16, 7), shape: Hipped, skin: Slopes('ё', 'Ь')),
+    ]),
+)

@@ -329,11 +329,33 @@ fn tree_falls_after_a_few_blows_and_opens_the_way() {
 #[test]
 fn bush_takes_fewer_blows_and_is_cleared_at_once() {
     let mut scene = Scene::new(&["@b.."], |_| {});
-    scene.walk(Vec2::X, 60);
     let tile = IVec2::X;
+    let aims = |scene: &Scene| {
+        let place = Place {
+            map: &scene.map,
+            lands: &scene.lands,
+        };
+        let action = scene.nature.action(&scene.player, place);
+        matches!(action, Some(Action::Chop(..)))
+    };
+    for _ in 0..60 {
+        if !aims(&scene) {
+            scene.walk(Vec2::X, 1);
+        }
+    }
+    scene.nature.chops.clear();
     let chops = chop_down(&mut scene);
     assert_eq!(chops, [Chop::Shake(tile), Chop::Clear(tile)]);
     assert!(!scene.map.cell(tile).unwrap().is_solid());
+}
+
+#[test]
+fn hero_walks_through_a_bush_and_it_rustles() {
+    let mut scene = Scene::new(&["@b.."], |_| {});
+    scene.walk(Vec2::X, 60);
+    assert!(scene.player.ground().x > 2.0 * TILE_SIZE);
+    assert!(scene.nature.chops.contains(&Chop::Shake(IVec2::X)));
+    assert!(scene.heard().contains(&Foley::Leaves));
 }
 
 #[test]

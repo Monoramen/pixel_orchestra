@@ -11,6 +11,7 @@ const RETURN: usize = BRIDGE + 9 * EIGHT;
 const REPRISE: usize = RETURN + 16 * SEVEN;
 const END: usize = REPRISE + 18 * SEVEN;
 
+#[derive(PartialEq)]
 pub(super) struct Strike {
     pub track: usize,
     pub key: u8,

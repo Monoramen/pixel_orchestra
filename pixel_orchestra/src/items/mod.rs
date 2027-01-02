@@ -13,6 +13,8 @@ pub use backpack::Backpack;
 
 use std::collections::HashMap;
 
+pub(crate) use hint::outlined;
+
 use bevy::ecs::system::SystemParam;
 use bevy::{prelude::*, sprite::Anchor};
 use bevy_seedling::prelude::{Audio, AudioTime};
@@ -168,7 +170,7 @@ impl Touched {
 pub struct Wakes(HashMap<IVec2, Wake>);
 
 /// Источник глазами карты.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pin {
     pub tile: IVec2,
     pub track: Track,
@@ -397,7 +399,7 @@ fn wake_items(
     time: Res<Time>,
     clock: Res<Time<Audio>>,
     button: ActionButton,
-    player: Single<&Player>,
+    mut player: Single<&mut Player>,
     map: Res<WorldMap>,
     touched: Res<Touched>,
     sequencer: Res<Sequencer>,
@@ -411,6 +413,9 @@ fn wake_items(
     let seconds = time.delta_secs();
     let pressed = button.just_pressed();
     let is_down = button.is_held();
+    if pressed && touched.is_some() {
+        player.reach();
+    }
     // Кого сейчас держат и пора ли ему звучать.
     let mut holding = None;
     for (entity, mut item) in &mut items {

@@ -129,6 +129,22 @@ fn grass() -> Swatch {
             swatch.put(at + IVec2::new(bend, -up), base + light);
         }
     }
+    // Низкие пучки в тех же точках плана, что и в первом варианте.
+    for number in 0..22 {
+        let axis = |axis| (chance(0, 20, IVec2::new(number, axis)) * SIDE as f32) as i32;
+        let center = IVec2::new(axis(0), axis(1));
+        for (y, row) in crate::art::models::grass(false).iter().enumerate() {
+            for (x, dot) in row.iter().enumerate() {
+                let Some(tone) = dot.to_digit(10) else {
+                    continue;
+                };
+                let at = center + IVec2::new(x as i32 - 8, y as i32 - 8) * 2;
+                for offset in [IVec2::ZERO, IVec2::X, IVec2::Y, IVec2::ONE] {
+                    swatch.put(at + offset, tone as i32 + 1);
+                }
+            }
+        }
+    }
     swatch
 }
 

@@ -1,6 +1,7 @@
-//! Выбор локации: открывается с поляны кнопкой «играть». Пока локация одна — усадьба в Рамони.
+//! Выбор прогулки: открывается с главного экрана кнопкой «играть». Карточки стоят рядом:
+//! свободная прогулка по усадьбе в Рамони и «Вечерние окна».
 //!
-//! Мир выбранной локации загружен ещё под поляной, поэтому круг света открывает его сразу.
+//! Мир выбранной локации загружен ещё под главным экраном, поэтому круг света открывает его сразу.
 //! Второй локации, кроме карточки в `layout`, понадобится и загрузка мира после выбора.
 
 mod input;
@@ -9,8 +10,11 @@ mod view;
 
 use bevy::prelude::*;
 
-use crate::{state::GameState, synth::Sounds, transition::Transition, ui::Choice, world::Location};
-use layout::Button;
+use crate::{
+    scene::Walk, state::GameState, synth::Sounds, transition::Transition, ui::Choice,
+    world::Location,
+};
+use layout::{Button, Cards};
 
 /// Что должно прозвучать.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,6 +30,7 @@ enum Sound {
 #[derive(Resource, Debug)]
 struct Places {
     choice: Choice<Button>,
+    cards: Cards,
     /// Секунд с открытия.
     clock: f32,
 }
@@ -34,6 +39,7 @@ impl Default for Places {
     fn default() -> Self {
         Self {
             choice: Choice::new(Button::Go(Location::ALL[0])),
+            cards: Cards::default(),
             clock: 0.0,
         }
     }
@@ -42,7 +48,7 @@ impl Default for Places {
 impl Places {
     /// Выбирает кнопку. Чем выше она на экране, тем выше нота.
     fn focus_on(&mut self, button: Button) -> Option<Sound> {
-        let is_higher = button.rect().min.y < self.choice.focus().rect().min.y;
+        let is_higher = button.rect(self.cards).min.y < self.choice.focus().rect(self.cards).min.y;
         self.choice.move_to(button, is_higher).map(Sound::Bell)
     }
 }
@@ -55,9 +61,16 @@ impl Plugin for PlacesPlugin {
             .init_resource::<Sounds>()
             .init_resource::<Transition>()
             .add_plugins((input::InputPlugin, view::ViewPlugin))
-            .add_systems(OnEnter(GameState::Places), |mut places: ResMut<Places>| {
-                *places = Places::default();
-            });
+            .add_systems(OnEnter(GameState::Places), open);
+    }
+}
+
+fn open(mut places: ResMut<Places>, walk: Option<Res<Walk>>) {
+    *places = Places::default();
+    if let Some(walk) = walk {
+        places.cards = Cards::Walk {
+            saved: walk.has_save(),
+        };
     }
 }
 
@@ -67,7 +80,6 @@ mod tests {
 
     use super::*;
     use crate::{
-        art::{GameArt, icons, pixels::with_silhouettes},
         camera::{UI_SIZE, UiCamera},
         state::StatePlugin,
         transition::TransitionPlugin,
@@ -84,11 +96,8 @@ mod tests {
         ))
         .init_asset::<Image>()
         .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<ButtonInput<MouseButton>>();
-        let icons = with_silhouettes(icons::sheet()).into_image();
-        let icons = app.world_mut().resource_mut::<Assets<Image>>().add(icons);
-        app.insert_resource(GameArt { icons, ..default() })
-            .add_plugins((PlacesPlugin, TransitionPlugin));
+        .init_resource::<ButtonInput<MouseButton>>()
+        .add_plugins((PlacesPlugin, TransitionPlugin));
         let world = app.world_mut();
         world.spawn((UiCamera, Transform::default(), Visibility::default()));
         world.spawn((
@@ -136,14 +145,14 @@ mod tests {
     }
 
     #[test]
-    fn escape_and_the_back_button_return_to_the_glade() {
+    fn escape_and_the_cross_return_to_the_main_screen() {
         let mut app = opened();
         tap(&mut app, KeyCode::Escape);
         app.update();
         assert_eq!(state(&app), GameState::Menu);
 
         let mut app = opened();
-        tap(&mut app, KeyCode::ArrowDown);
+        tap(&mut app, KeyCode::ArrowUp);
         tap(&mut app, KeyCode::Enter);
         app.update();
         assert_eq!(state(&app), GameState::Menu);

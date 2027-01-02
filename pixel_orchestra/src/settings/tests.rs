@@ -4,7 +4,6 @@ use bevy::{state::app::StatesPlugin, window::PrimaryWindow};
 
 use super::*;
 use crate::{
-    art::{GameArt, icons, pixels::with_silhouettes},
     camera::{UI_SIZE, UiCamera},
     state::StatePlugin,
 };
@@ -21,11 +20,7 @@ fn settings(from: GameState, tab: Tab) -> App {
     .init_asset::<Image>()
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ButtonInput<MouseButton>>();
-    let icons = with_silhouettes(icons::sheet()).into_image();
-    let icons = app.world_mut().resource_mut::<Assets<Image>>().add(icons);
-    app.insert_resource(GameArt { icons, ..default() })
-        .insert_resource(tab)
-        .add_plugins(SettingsPlugin);
+    app.insert_resource(tab).add_plugins(SettingsPlugin);
     let world = app.world_mut();
     world.spawn((UiCamera, Transform::default(), Visibility::default()));
     let resolution = UI_SIZE.into();
@@ -87,7 +82,7 @@ fn escape_and_the_button_lead_back_where_the_player_came_from() {
         assert!(!app.world().resource::<Time<Virtual>>().is_paused());
 
         let mut app = settings(from, Tab::default());
-        focus_on(&mut app, Button::Done);
+        focus_on(&mut app, Button::Close);
         tap(&mut app, KeyCode::Enter);
         assert_eq!(state(&app), from);
     }
@@ -154,13 +149,13 @@ fn gamepad_button_is_assigned_too() {
 #[test]
 fn tabs_are_opened_by_enter_and_show_their_buttons() {
     let mut app = settings(GameState::Menu, Tab::Graphics);
-    tap(&mut app, KeyCode::ArrowDown);
+    tap(&mut app, KeyCode::ArrowRight);
     assert_eq!(*app.world().resource::<Tab>(), Tab::Graphics, "не нажали");
     tap(&mut app, KeyCode::Enter);
-    assert_eq!(*app.world().resource::<Tab>(), Tab::Sound);
-    tap(&mut app, KeyCode::ArrowRight);
+    assert_eq!(*app.world().resource::<Tab>(), Tab::Composer);
+    tap(&mut app, KeyCode::ArrowDown);
     let focus = app.world().resource::<Settings>().choice.focus();
-    assert_eq!(focus, Button::Volume);
+    assert!(matches!(focus, Button::Wish(_)), "{focus:?}");
 }
 
 #[test]
@@ -181,34 +176,33 @@ fn level(app: &App) -> usize {
 
 #[test]
 fn arrows_change_the_loudness_only_when_it_is_chosen() {
-    let mut app = settings(GameState::Paused, Tab::Sound);
+    let mut app = settings(GameState::Paused, Tab::Graphics);
     let usual = level(&app);
     tap(&mut app, KeyCode::ArrowLeft);
     assert_eq!(level(&app), usual);
-    tap(&mut app, KeyCode::ArrowRight);
-    assert_eq!(level(&app), usual, "только перешли к ступеням");
+    focus_on(&mut app, Button::Volume);
     tap(&mut app, KeyCode::ArrowLeft);
     assert_eq!(level(&app), usual - 1);
     tap(&mut app, KeyCode::ArrowRight);
     tap(&mut app, KeyCode::Enter);
     assert_eq!(level(&app), usual + 1);
     assert_eq!(state(&app), GameState::Settings);
-    // Вбок стрелки заняты громкостью, к разделам ведут вверх и вниз.
+    // Вбок стрелки заняты громкостью, дальше ведут вверх и вниз.
     tap(&mut app, KeyCode::ArrowUp);
     let focus = app.world().resource::<Settings>().choice.focus();
-    assert_eq!(focus, Button::Tab(Tab::Sound));
+    assert_eq!(focus, Button::FullScreen);
 }
 
 #[test]
-fn bars_follow_the_pressed_mouse() {
-    let mut app = settings(GameState::Paused, Tab::Sound);
+fn slider_follows_the_pressed_mouse() {
+    let mut app = settings(GameState::Paused, Tab::Graphics);
     let point_at = |app: &mut App, point: IVec2| {
         let mut windows = app.world_mut().query::<&mut Window>();
         let mut window = windows.single_mut(app.world_mut()).unwrap();
         window.set_cursor_position(Some(point.as_vec2() + 0.5));
         app.update();
     };
-    point_at(&mut app, layout::bar(1).center());
+    point_at(&mut app, layout::stop(1));
     let usual = level(&app);
     assert_ne!(usual, 1, "без нажатия громкость не меняется");
     let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
@@ -218,10 +212,10 @@ fn bars_follow_the_pressed_mouse() {
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
         .clear();
-    point_at(&mut app, layout::bar(4).center());
+    point_at(&mut app, layout::stop(4));
     assert_eq!(level(&app), 4);
     // Палец ушёл выше, на другую кнопку: ступень всё ещё ведётся, а кнопка не нажимается.
-    point_at(&mut app, Button::Done.center());
+    point_at(&mut app, Button::Close.center());
     let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
     mouse.release(MouseButton::Left);
     app.update();
@@ -241,4 +235,20 @@ fn edge_of_the_loudness_answers_with_a_knock() {
         change_level(&mut loudness, false),
         Sound::Bell(PENTATONIC[3])
     );
+}
+
+#[test]
+fn composer_is_changed_by_arrows_and_left_alone_by_enter() {
+    use wish::Wish;
+    let mut app = settings(GameState::Paused, Tab::Composer);
+    let wishes = |app: &App| *app.world().resource::<Wishes>();
+    focus_on(&mut app, Button::Wish(Wish::Genre));
+    tap(&mut app, KeyCode::ArrowRight);
+    assert!(wishes(&app).genre.is_some());
+    tap(&mut app, KeyCode::ArrowDown);
+    tap(&mut app, KeyCode::ArrowLeft);
+    assert_ne!(wishes(&app).track, 1);
+    focus_on(&mut app, Button::Wish(Wish::Genre));
+    tap(&mut app, KeyCode::Enter);
+    assert_eq!(wishes(&app).genre, None);
 }

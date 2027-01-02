@@ -1,20 +1,14 @@
-//! Главный экран: вечерняя поляна, волшебник-дирижёр, звучащие буквы и кнопки.
-//! План и другие экраны — в `docs/Menu.md`.
+//! Главный экран: крыши дворца или вечер у ворот, герой-дирижёр, звучащие буквы и кнопки.
+//! План и другие экраны — в `docs/Menu.md`. Прежняя поляна лежит в `docs/old_glade/`.
 
 mod input;
 mod layout;
-mod scene;
 mod view;
 
 use bevy::prelude::*;
 
-use crate::{
-    items::Backpack,
-    synth::{SOURCES, Sounds},
-    ui::Choice,
-};
-pub use layout::STAGE_SHIFT;
-use layout::{Button, LETTERS, MUSICIANS, Spot};
+use crate::{synth::Sounds, ui::Choice};
+use layout::{Button, LETTERS, Scene, Spot};
 
 /// Ноты гаммы до мажор: на них звучат буквы.
 const SCALE: [u8; 7] = [0, 2, 4, 5, 7, 9, 11];
@@ -24,20 +18,18 @@ const SCALE: [u8; 7] = [0, 2, 4, 5, 7, 9, 11];
 enum Sound {
     /// Полутонов вверх от «до».
     Bell(u8),
-    /// Номер в `SOURCES`.
-    Musician(usize),
     /// Нажали кнопку.
     Press,
 }
 
-/// Состояние поляны. От рендера и звука не зависит.
+/// Состояние главного экрана. От рендера и звука не зависит.
 #[derive(Resource, Debug)]
 struct Menu {
     choice: Choice<Button>,
     clock: f32,
-    /// Сколько секунд назад тронули букву и музыканта.
+    /// Сколько секунд назад тронули букву.
     since_letter: [f32; LETTERS],
-    since_musician: [f32; MUSICIANS.len()],
+    scene: Scene,
 }
 
 impl Default for Menu {
@@ -46,7 +38,7 @@ impl Default for Menu {
             choice: Choice::new(Button::Play),
             clock: 0.0,
             since_letter: [f32::INFINITY; LETTERS],
-            since_musician: [f32::INFINITY; MUSICIANS.len()],
+            scene: Scene::default(),
         }
     }
 }
@@ -54,8 +46,7 @@ impl Default for Menu {
 impl Menu {
     fn advance(&mut self, seconds: f32) {
         self.clock += seconds;
-        let timers = self.since_letter.iter_mut();
-        for timer in timers.chain(&mut self.since_musician) {
+        for timer in &mut self.since_letter {
             *timer += seconds;
         }
     }
@@ -66,29 +57,18 @@ impl Menu {
         self.choice.move_to(button, is_higher).map(Sound::Bell)
     }
 
-    fn press(&mut self, spot: Spot, backpack: &Backpack) -> Option<Sound> {
+    fn press(&mut self, spot: Spot) -> Sound {
         match spot {
             Spot::Button(button) => {
                 self.choice.press(button);
-                Some(Sound::Press)
+                Sound::Press
             }
             Spot::Letter(note) => {
                 self.since_letter[note] = 0.0;
-                Some(Sound::Bell(SCALE[note % SCALE.len()]))
+                Sound::Bell(SCALE[note % SCALE.len()])
             }
-            // Силуэт молчит: источник ещё не найден.
-            Spot::Musician(kind) => is_found(kind, backpack).then(|| {
-                self.since_musician[kind] = 0.0;
-                Sound::Musician(kind)
-            }),
         }
     }
-}
-
-/// Нашли ли музыканта. Фонарь на поляне один за обе местности.
-fn is_found(kind: usize, backpack: &Backpack) -> bool {
-    let mut sources = SOURCES.iter().enumerate();
-    sources.any(|(index, source)| source.icon == SOURCES[kind].icon && backpack.has_any(index))
 }
 
 pub struct MenuPlugin;
@@ -107,25 +87,18 @@ impl Plugin for MenuPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        art::{icons, pixels::with_silhouettes},
-        settings::Tab,
-        synth::Source,
-        transition::Transition,
-    };
+    use crate::{settings::Tab, transition::Transition};
 
     use crate::{
-        art::GameArt,
         camera::{Screen, UI_SIZE, UiCamera},
         state::{GameState, StatePlugin},
         transition::TransitionPlugin,
-        world::CurrentBiome,
     };
     use bevy::{state::app::StatesPlugin, window::PrimaryWindow};
     use bevy_seedling::prelude::Audio;
 
-    /// Игра без окна и звука, открыта поляна.
-    fn glade() -> App {
+    /// Игра без окна и звука, открыт главный экран.
+    fn opened() -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -137,12 +110,7 @@ mod tests {
         .init_resource::<Time<Audio>>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
-        .init_resource::<Backpack>()
-        .init_resource::<CurrentBiome>();
-        let icons = with_silhouettes(icons::sheet()).into_image();
-        let icons = app.world_mut().resource_mut::<Assets<Image>>().add(icons);
-        app.insert_resource(GameArt { icons, ..default() })
-            .add_plugins((MenuPlugin, TransitionPlugin));
+        .add_plugins((MenuPlugin, TransitionPlugin));
         let world = app.world_mut();
         world.spawn((UiCamera, Transform::default(), Visibility::default()));
         let resolution = UI_SIZE.into();
@@ -174,8 +142,8 @@ mod tests {
     }
 
     #[test]
-    fn enter_opens_the_places_over_the_glade_and_escape_does_nothing() {
-        let mut app = glade();
+    fn enter_opens_the_places_over_the_picture_and_escape_does_nothing() {
+        let mut app = opened();
         let state = |app: &App| *app.world().resource::<State<GameState>>().get();
         tap(&mut app, KeyCode::Escape);
         assert!(!app.world().resource::<Transition>().is_running());
@@ -183,18 +151,18 @@ mod tests {
         tap(&mut app, KeyCode::Enter);
         app.update();
         assert_eq!(state(&app), GameState::Places);
-        let mut glade = app.world_mut().query::<&Visibility>();
+        let mut shown = app.world_mut().query::<&Visibility>();
         let is_shown = |visibility: &Visibility| *visibility == Visibility::Inherited;
-        assert!(glade.iter(app.world()).any(is_shown));
+        assert!(shown.iter(app.world()).any(is_shown));
     }
 
     #[test]
-    fn heroes_and_settings_open_their_tabs_and_the_glade_stays_under_them() {
-        let mut app = glade();
+    fn heroes_and_settings_open_their_tabs_and_the_picture_stays_under_them() {
+        let mut app = opened();
         tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::Enter);
         assert_eq!(*app.world().resource::<Tab>(), Tab::Hero);
-        let mut app = glade();
+        let mut app = opened();
         tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::Enter);
@@ -209,14 +177,14 @@ mod tests {
     }
 
     #[test]
-    fn glade_fills_the_window_even_when_it_is_stretched_under_the_settings() {
-        let mut app = glade();
+    fn picture_fills_the_window_even_when_it_is_stretched_under_the_settings() {
+        let mut app = opened();
         let resize = |app: &mut App, width, height| {
             let screen = Screen::new(UVec2::new(width, height), GameState::Menu);
             app.insert_resource(screen);
             app.update();
             let images = app.world().resource::<Assets<Image>>();
-            let size = screen.area().size().as_uvec2();
+            let size = (screen.area().size() * screen.density()).as_uvec2();
             images.iter().any(|(_, image)| image.size() == size)
         };
         assert!(resize(&mut app, 1920, 1080));
@@ -230,8 +198,8 @@ mod tests {
 
     #[test]
     fn exit_closes_the_game() {
-        let mut app = glade();
-        for _ in 1..Button::ALL.len() {
+        let mut app = opened();
+        for _ in 0..3 {
             tap(&mut app, KeyCode::ArrowDown);
         }
         tap(&mut app, KeyCode::Enter);
@@ -243,11 +211,11 @@ mod tests {
     #[test]
     fn button_works_only_when_released_over_itself() {
         let mut menu = Menu::default();
-        menu.press(PLAY, &Backpack::default());
+        menu.press(PLAY);
         assert_eq!(menu.choice.release(None), None);
-        menu.press(PLAY, &Backpack::default());
+        menu.press(PLAY);
         assert_eq!(menu.choice.release(Some(Button::Exit)), None);
-        menu.press(PLAY, &Backpack::default());
+        menu.press(PLAY);
         assert_eq!(menu.choice.release(Some(Button::Play)), Some(Button::Play));
         assert_eq!(menu.choice.release(Some(Button::Play)), None);
     }
@@ -266,20 +234,27 @@ mod tests {
     }
 
     #[test]
-    fn letters_play_the_scale_and_only_found_musicians_answer() {
+    fn letters_play_the_scale() {
         let mut menu = Menu::default();
-        let mut backpack = Backpack::default();
         let last = Spot::Letter(LETTERS - 1);
-        assert_eq!(menu.press(last, &backpack), Some(Sound::Bell(11)));
-        assert_eq!(menu.press(Spot::Musician(1), &backpack), None);
-        backpack.add(1, 0);
-        let answer = menu.press(Spot::Musician(1), &backpack);
-        assert_eq!(answer, Some(Sound::Musician(1)));
+        assert_eq!(menu.press(last), Sound::Bell(11));
+        assert_eq!(menu.since_letter[LETTERS - 1], 0.0);
+    }
 
-        // Фонарь с пляжа зажигает общий фонарь поляны.
-        let lantern = Source::find("lantern").unwrap();
-        assert!(!is_found(lantern, &backpack));
-        backpack.add(Source::find("sea_lantern").unwrap(), 0);
-        assert!(is_found(lantern, &backpack));
+    #[test]
+    fn last_line_changes_the_picture_and_it_stays_after_the_settings() {
+        let mut app = opened();
+        tap(&mut app, KeyCode::ArrowUp);
+        for _ in 0..4 {
+            tap(&mut app, KeyCode::ArrowDown);
+        }
+        tap(&mut app, KeyCode::Enter);
+        assert_eq!(app.world().resource::<Menu>().scene, Scene::Gates);
+        for state in [GameState::Settings, GameState::Menu] {
+            let mut next = app.world_mut().resource_mut::<NextState<GameState>>();
+            next.set(state);
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Menu>().scene, Scene::Gates);
     }
 }

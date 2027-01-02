@@ -30,7 +30,12 @@ pub use track::FilterType;
 const MIDI_TRACKS: usize = 12;
 
 /// Дополнительные дорожки управляются событиями движка напрямую.
-pub const TRACKS: usize = MIDI_TRACKS + if cfg!(feature = "extra-tracks") { 4 } else { 0 };
+pub const TRACKS: usize = MIDI_TRACKS
+    + if cfg!(feature = "extra-tracks") {
+        10
+    } else {
+        0
+    };
 
 /// Номер дорожки для ручек мастера. Сейчас у неё одна ручка: [`ParamId::Level`].
 pub const FX_TRACK: u8 = TRACKS as u8;

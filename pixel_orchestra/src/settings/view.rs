@@ -1,29 +1,30 @@
-//! Показ настроек: одна картинка поверх поляны или замершего мира, перерисовывается каждый кадр.
+//! Показ настроек: одна картинка поверх главного экрана или замершего мира, перерисовывается каждый кадр.
 
 use bevy::{ecs::system::SystemParam, prelude::*};
 
 use super::{
     Settings, Tab,
     layout::{
-        Button, DIVIDER, HEADER, HERO_NAME, HERO_STAGE, HINT, HINT_PITCH, PANEL, SPEAKER, STORY,
-        STORY_PITCH, STYLE_LABEL, STYLE_NOTE, TITLE, VOLUME_LABEL, VOLUME_NOTE, WINDOW_LABEL,
-        WINDOW_NOTE, bar, key_cap, pad_cap,
+        Button, HERO_BUTTON, HERO_NAME, HERO_PLACE, HINT, WINDOW, key_cap, line, pad_cap, stop,
+        wish_arrow, wish_line,
     },
+    wish::Wish,
 };
 use crate::{
-    art::{GameArt, icons::Icon, pixels::PixelSheet, skin::Skin, style::Style},
-    camera::{FullScreen, UiCamera},
+    art::{pixels::PixelSheet, skin::Skin, style::Style},
+    camera::{FullScreen, Screen, UiCamera},
     controls::{Action, Bindings, key_label, pad_label},
     player::Conductor,
+    song::ramon::composer::Wishes,
     state::GameState,
     synth::Loudness,
     ui::{
-        Canvas, Look, Tone, UI_Z, big_text, big_text_centered, board, draw_icon, font, icon_sheet,
-        picture, plank, point_at_plank, rect, shade,
+        Canvas, Look, Print, Tone, UI_Z, arrow, card_plate, draw_close, font, picture, rect,
+        repaint, shade, small_plank, window,
     },
 };
 
-/// Выше поляны и паузы, ниже круга перехода.
+/// Выше главного экрана и паузы, ниже круга перехода.
 const SETTINGS_Z: f32 = UI_Z + 30.0;
 /// В этом темпе дирижирует выбранный герой: музыка под настройками молчит.
 const BEATS_PER_SECOND: f32 = 1.5;
@@ -36,34 +37,16 @@ struct SettingsScreen;
 #[derive(Component)]
 struct SettingsPicture;
 
-/// То, из чего рисуется каждый кадр и что не меняется, и дышащий герой.
-#[derive(Resource)]
-struct Stage {
-    /// Пустое окно с заголовком.
-    board: Canvas,
-    icons: PixelSheet,
-    hero: Conductor,
-}
-
-impl Stage {
-    fn new(icons: PixelSheet) -> Self {
-        let mut canvas = Canvas::new(PANEL);
-        board(&mut canvas, PANEL);
-        big_text_centered(&mut canvas, TITLE.x, TITLE.y, "НАСТРОЙКИ", '|');
-        canvas.fill(DIVIDER, 'б');
-        Self {
-            board: canvas,
-            icons,
-            hero: Conductor::default(),
-        }
-    }
-}
+/// Дышащий герой на карточках.
+#[derive(Resource, Default)]
+struct Stage(Conductor);
 
 pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnExit(GameState::Loading), spawn_view)
+        app.init_resource::<Screen>()
+            .add_systems(OnExit(GameState::Loading), spawn_view)
             .add_systems(OnEnter(GameState::Settings), show)
             .add_systems(OnExit(GameState::Settings), hide)
             .add_systems(PostUpdate, redraw.run_if(in_state(GameState::Settings)));
@@ -72,11 +55,10 @@ impl Plugin for ViewPlugin {
 
 fn spawn_view(
     mut commands: Commands,
-    art: Res<GameArt>,
     mut images: ResMut<Assets<Image>>,
     camera: Single<Entity, With<UiCamera>>,
 ) {
-    let stage = Stage::new(icon_sheet(&art, &images));
+    commands.init_resource::<Stage>();
     commands.entity(*camera).with_children(|parent| {
         parent
             .spawn((
@@ -86,11 +68,10 @@ fn spawn_view(
             ))
             .with_children(|screen| {
                 screen.spawn(shade(-0.5));
-                let board = picture(&mut images, stage.board.clone(), 0.0);
-                screen.spawn((SettingsPicture, board));
+                let empty = Canvas::new(rect(0, 0, 320, 180));
+                screen.spawn((SettingsPicture, picture(&mut images, empty, 0.0)));
             });
     });
-    commands.insert_resource(stage);
 }
 
 fn show(mut screen: Single<&mut Visibility, With<SettingsScreen>>) {
@@ -110,6 +91,7 @@ struct Chosen<'w> {
     full_screen: Res<'w, FullScreen>,
     loudness: Res<'w, Loudness>,
     bindings: Res<'w, Bindings>,
+    wishes: Res<'w, Wishes>,
 }
 
 /// То же для рисования, без ECS.
@@ -121,6 +103,7 @@ struct Values<'a> {
     full_screen: bool,
     level: usize,
     bindings: &'a Bindings,
+    wishes: Wishes,
 }
 
 /// Время игры стоит, поэтому здесь настоящее.
@@ -129,11 +112,12 @@ fn redraw(
     chosen: Chosen,
     mut stage: ResMut<Stage>,
     mut settings: ResMut<Settings>,
+    screen: Res<Screen>,
     shown: Single<&Sprite, With<SettingsPicture>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     settings.clock += time.delta_secs();
-    stage.hero.advance(time.delta_secs());
+    stage.0.advance(time.delta_secs());
     let values = Values {
         tab: *chosen.tab,
         skin: *chosen.skin,
@@ -141,33 +125,24 @@ fn redraw(
         full_screen: chosen.full_screen.0,
         level: chosen.loudness.level(),
         bindings: &chosen.bindings,
+        wishes: *chosen.wishes,
     };
     if let Some(mut image) = images.get_mut(&shown.image) {
-        image.data = Some(draw(&stage, &settings, values).rgba);
+        let canvas = draw(&stage, &settings, values, screen.density());
+        repaint(&mut image, canvas.into_sheet());
     }
 }
 
-fn draw(stage: &Stage, settings: &Settings, values: Values) -> Canvas {
-    let mut canvas = stage.board.clone();
-    let beat = settings.clock * BEATS_PER_SECOND;
+fn draw(stage: &Stage, settings: &Settings, values: Values, unit: i32) -> Canvas {
+    let mut canvas = Canvas::dense(rect(0, 0, 320, 180), unit);
+    window(&mut canvas, WINDOW, "Настройки");
     match values.tab {
-        Tab::Hero => draw_stage(&mut canvas, stage, settings, values.skin, beat),
+        Tab::Hero | Tab::Composer => {}
         Tab::Graphics => draw_graphics_labels(&mut canvas, values.bindings),
-        Tab::Sound => {
-            label(&mut canvas, VOLUME_LABEL, "ГРОМКОСТЬ");
-            draw_icon(&mut canvas, &stage.icons, Icon::Speaker, true, SPEAKER, 1.0);
-            canvas.text(VOLUME_NOTE, "СТРЕЛКИ МЕНЯЮТ ГРОМКОСТЬ", 'l');
-        }
-        Tab::Controls => draw_controls_labels(&mut canvas, settings, values.bindings),
+        Tab::Controls => draw_hint(&mut canvas, settings, values.bindings),
     }
     for button in Button::shown(values.tab) {
-        draw_button(&mut canvas, stage, settings, values, button, beat);
-    }
-    // Палочка поверх строк, иначе её закрыла бы следующая.
-    match settings.choice.focus() {
-        // У карточки вместо палочки светлая рамка: слева от неё другая карточка.
-        Button::Hero(_) => {}
-        focus => point_at_plank(&mut canvas, focus.rect(), beat),
+        draw_button(&mut canvas, stage, settings, values, button);
     }
     canvas
 }
@@ -178,84 +153,96 @@ fn draw_button(
     settings: &Settings,
     values: Values,
     button: Button,
-    beat: f32,
 ) {
-    let look = settings.choice.look(button, settings.clock);
+    let look = settings.choice.look(button);
     let open_if = |is_open| if is_open { Tone::Open } else { Tone::Usual };
     let (name, tone) = match button {
-        Button::Tab(tab) => (tab.name(), open_if(tab == values.tab)),
-        Button::Style(Style::Classic) => ("ВАРИАНТ 1", open_if(values.style == Style::Classic)),
-        Button::Style(Style::Painted) => ("ВАРИАНТ 2", open_if(values.style == Style::Painted)),
-        Button::FullScreen if values.full_screen => ("ДА", Tone::Open),
-        Button::FullScreen => ("НЕТ", Tone::Usual),
-        Button::Reset => ("СБРОС", Tone::Warning),
-        Button::Done => ("НАЗАД", Tone::Usual),
+        Button::Style(Style::Classic) => ("Вариант 1", open_if(values.style == Style::Classic)),
+        Button::Style(Style::Painted) => ("Вариант 2", open_if(values.style == Style::Painted)),
+        Button::FullScreen if values.full_screen => ("Да", Tone::Open),
+        Button::FullScreen => ("Нет", Tone::Usual),
+        Button::Reset => ("Сброс", Tone::Warning),
+        Button::Tab(tab) => return draw_tab(canvas, tab, tab == values.tab, look),
+        Button::Close => return draw_close(canvas, WINDOW, look),
         Button::Hero(skin) => {
+            let beat = settings.clock * BEATS_PER_SECOND;
             return draw_hero(canvas, stage, skin, skin == values.skin, look, beat);
         }
         Button::Bind(action) => {
             let is_focused = look != Look::Rest;
             return draw_row(canvas, settings, values.bindings, action, is_focused);
         }
+        Button::Wish(wish) => {
+            let value = wish.value(&values.wishes);
+            return draw_wish(canvas, wish, &value, look != Look::Rest);
+        }
         Button::Volume => return draw_volume(canvas, values.level, look != Look::Rest),
     };
-    plank(canvas, button.rect(), name, look, tone, 0);
+    small_plank(canvas, button.rect(), name, look, tone);
 }
 
-fn label(canvas: &mut Canvas, at: IVec2, text: &str) {
-    big_text(canvas, at, text, 'w');
+/// Вкладка: у открытой золотая черта, выбранная стрелками подсвечена.
+fn draw_tab(canvas: &mut Canvas, tab: Tab, is_open: bool, look: Look) {
+    let area = Button::Tab(tab).rect();
+    if look != Look::Rest {
+        canvas.plate(rect(area.min.x + 1, area.min.y, area.width() - 2, 13), 'ζ');
+    }
+    let color = match (is_open, look) {
+        (true, _) => 'λ',
+        (_, Look::Rest) => 'Ψ',
+        _ => '▇',
+    };
+    let y = area.min.y + 3 + i32::from(look == Look::Pressed);
+    Print::Text.write_centered(canvas, area.center().x, y, tab.name(), color);
+    let (height, color) = if is_open { (2, 'μ') } else { (1, 'Δ') };
+    let bottom = area.max.y - height;
+    canvas.fill(rect(area.min.x, bottom, area.width(), height), color);
 }
 
 fn draw_graphics_labels(canvas: &mut Canvas, bindings: &Bindings) {
-    label(canvas, STYLE_LABEL, "РИСУНОК МИРА");
-    label(canvas, WINDOW_LABEL, "ВЕСЬ ЭКРАН");
     let key = key_label(bindings.key(Action::Style)).unwrap_or("-");
-    canvas.text(STYLE_NOTE, &format!("НА ПРОГУЛКЕ - {key}"), 'l');
-    canvas.text(WINDOW_NOTE, "ВЕЗДЕ - F11", 'l');
-}
-
-fn draw_controls_labels(canvas: &mut Canvas, settings: &Settings, bindings: &Bindings) {
-    let columns = [
-        (key_cap(Action::Up), "КЛАВИША"),
-        (pad_cap(Action::Up), "ГЕЙМПАД"),
+    let lines = [
+        ("Рисунок мира", format!("На прогулке — {key}")),
+        ("Весь экран", "Везде — F11".into()),
+        ("Громкость", "Вбок: тише, громче".into()),
     ];
-    for (cap, name) in columns {
-        canvas.text_centered(cap.center().x, HEADER, name, '|');
-    }
-    let hint = match settings.waiting {
-        Some(action) if action.is_move() || bindings.pad(action).is_none() => {
-            ["НАЖМИ КЛАВИШУ", "ESC - ОТМЕНА"]
-        }
-        Some(_) => ["НАЖМИ КНОПКУ", "ESC - ОТМЕНА"],
-        None => ["СТРЕЛКИ И ENTER", "РАБОТАЮТ ВСЕГДА"],
-    };
-    for (line, text) in hint.into_iter().enumerate() {
-        let color = if settings.waiting.is_some() { '|' } else { 'l' };
-        canvas.text_centered(HINT.x, HINT.y + HINT_PITCH * line as i32, text, color);
+    for (index, (name, note)) in lines.into_iter().enumerate() {
+        draw_line(canvas, line(index as i32), (6, 15), name, &note);
     }
 }
 
-/// Герой вдвое крупнее, его имя и что он умеет. Показан тот, на чью карточку смотрят.
-fn draw_stage(canvas: &mut Canvas, stage: &Stage, settings: &Settings, chosen: Skin, beat: f32) {
-    let skin = match settings.choice.focus() {
-        Button::Hero(focused) => focused,
-        _ => chosen,
-    };
-    canvas.plate(HERO_STAGE, 'k');
-    canvas.fill(HERO_STAGE.inflate(-1), 'z');
-    let (hero, _) = stage.hero.picture(skin, beat);
-    let hero = doubled(&hero);
-    let size = IVec2::new(hero.width as i32, hero.height as i32);
-    let corner = HERO_STAGE.center() - size / 2 - IVec2::Y * 8;
-    let feet = Vec2::new(HERO_NAME.x as f32, (corner.y + size.y) as f32 - 8.0);
-    canvas.halo(feet, Vec2::new(44.0, 14.0), '|', 0.5);
-    canvas.paste(corner, &hero);
-    big_text_centered(canvas, HERO_NAME.x, HERO_NAME.y, name(skin), '|');
+/// Название, пояснение под ним и черта. `tops` — верх названия и на сколько ниже пояснение.
+fn draw_line(canvas: &mut Canvas, area: IRect, tops: (i32, i32), name: &str, note: &str) {
+    let at = area.min + IVec2::new(2, tops.0);
+    Print::Big.write_shaded(canvas, at, name, '▇');
+    Print::Text.write(canvas, at + IVec2::Y * tops.1, note, 'Ψ');
+    let bottom = area.max.y - 1;
+    canvas.fill(rect(area.min.x, bottom, area.width(), 1), '▄');
+}
 
-    for (line, (text, is_title)) in story(skin).into_iter().enumerate() {
-        let color = if is_title { '|' } else { 'w' };
-        canvas.text(STORY + IVec2::Y * STORY_PITCH * line as i32, text, color);
+/// Строка сочинителя: значение между двумя стрелками.
+fn draw_wish(canvas: &mut Canvas, wish: Wish, value: &str, is_focused: bool) {
+    draw_line(canvas, wish_line(wish), (3, 13), wish.name(), wish.note());
+    let area = Button::Wish(wish).rect();
+    card_plate(canvas, area, is_focused);
+    let color = if is_focused { 'λ' } else { '▇' };
+    let top = area.center().y - Print::Text.height() / 2;
+    Print::Text.write_centered(canvas, area.center().x, top, value, color);
+    for forward in [false, true] {
+        let color = if is_focused { 'λ' } else { 'Ψ' };
+        arrow(canvas, wish_arrow(wish, forward), forward, color);
     }
+}
+
+fn draw_hint(canvas: &mut Canvas, settings: &Settings, bindings: &Bindings) {
+    let (hint, color) = match settings.waiting {
+        Some(action) if action.is_move() || bindings.pad(action).is_none() => {
+            ("Нажми клавишу. Esc — отмена", 'λ')
+        }
+        Some(_) => ("Нажми кнопку. Esc — отмена", 'λ'),
+        None => ("Стрелки и Enter работают всегда", 'Ψ'),
+    };
+    Print::Text.write(canvas, HINT, hint, color);
 }
 
 fn doubled(sheet: &PixelSheet) -> PixelSheet {
@@ -271,7 +258,7 @@ fn doubled(sheet: &PixelSheet) -> PixelSheet {
     }
 }
 
-/// Карточка героя. Тот, кем играют, стоит на свету и отмечен галочкой.
+/// Карточка героя: имя, сам герой вдвое крупнее и кнопка. Тот, кем играют, дирижирует.
 fn draw_hero(
     canvas: &mut Canvas,
     stage: &Stage,
@@ -281,78 +268,60 @@ fn draw_hero(
     beat: f32,
 ) {
     let area = Button::Hero(skin).rect();
-    canvas.plate(area, 'k');
-    let rim = match (look, is_chosen) {
-        (Look::Rest, true) => '|',
-        (Look::Rest, false) => 'б',
-        _ => 'w',
-    };
-    canvas.plate(area.inflate(-1), rim);
-    canvas.fill(area.inflate(-2), if is_chosen { 'v' } else { 'K' });
+    card_plate(canvas, area, look != Look::Rest);
+    let middle = area.center().x;
+    let title = name(skin);
+    let color = if is_chosen { 'λ' } else { '▇' };
 
-    let (hero, _) = stage.hero.picture(skin, if is_chosen { beat } else { 0.0 });
-    let down = i32::from(look == Look::Pressed);
-    // Поля картинки прозрачные, сам герой в карточку помещается.
-    let corner = area.center() - IVec2::new(hero.width as i32, hero.height as i32) / 2;
-    canvas.paste(corner + IVec2::Y * down, &hero);
-    if is_chosen {
-        let corner = IVec2::new(area.max.x - 13, area.min.y - 4);
-        draw_icon(canvas, &stage.icons, Icon::Yes, true, corner, 1.0);
-    }
+    let place = area.min + HERO_PLACE;
+    canvas.halo(
+        place.as_vec2() + Vec2::Y * 32.0,
+        Vec2::new(34.0, 12.0),
+        if is_chosen { 'μ' } else { 'ζ' },
+        0.6,
+    );
+    let (hero, _) = stage.0.picture(skin, if is_chosen { beat } else { 0.0 });
+    let hero = doubled(&hero);
+    // Поля картинки прозрачные, сам герой на своё место помещается.
+    let corner = place - IVec2::new(hero.width as i32, hero.height as i32) / 2;
+    canvas.paste(corner, &hero);
+
+    // Высокий герой макушкой достаёт до имени, поэтому имя пишется поверх.
+    Print::Title.write_centered_shaded(canvas, middle, area.min.y + HERO_NAME, title, color);
+    let button = IRect::from_corners(area.min + HERO_BUTTON.min, area.min + HERO_BUTTON.max);
+    let (label, tone) = if is_chosen {
+        ("Выбрано", Tone::Open)
+    } else {
+        ("Выбрать", Tone::Usual)
+    };
+    small_plank(canvas, button, label, look, tone);
 }
 
 fn name(skin: Skin) -> &'static str {
     match skin {
-        Skin::Wizard => "ВОЛШЕБНИЦА",
-        Skin::Minstrel => "МУЗЫКАНТ",
+        Skin::Wizard => "Волшебница",
+        Skin::Minstrel => "Музыкант",
+        Skin::Street => "Странник",
     }
 }
 
-/// Строки о герое и заголовки среди них.
-fn story(skin: Skin) -> [(&'static str, bool); 8] {
-    match skin {
-        Skin::Wizard => [
-            ("ИНСТРУМЕНТ", true),
-            ("ДИРИЖЁРСКАЯ", false),
-            ("ПАЛОЧКА", false),
-            ("", false),
-            ("УМЕЕТ", true),
-            ("ДИРИЖИРОВАТЬ", false),
-            ("ОРКЕСТРОМ", false),
-            ("НА ПОЛЯНЕ", false),
-        ],
-        Skin::Minstrel => [
-            ("ИНСТРУМЕНТ", true),
-            ("ЛЮТНЯ", false),
-            ("", false),
-            ("УМЕЕТ", true),
-            ("ИГРАТЬ В ТАКТ", false),
-            ("И СЛЫШАТЬ", false),
-            ("СПЯЩИЕ", false),
-            ("ИНСТРУМЕНТЫ", false),
-        ],
-    }
-}
-
-/// Горят все ступени до нынешней.
+/// Ползунок: до нынешней ступени золотой.
 fn draw_volume(canvas: &mut Canvas, level: usize, is_focused: bool) {
+    let (first, last) = (stop(0), stop(Loudness::COUNT - 1));
+    let knob = stop(level);
+    let groove = rect(first.x - 4, first.y - 2, last.x - first.x + 9, 5);
+    canvas.plate(groove, 'k');
+    canvas.fill(groove.inflate(-1), '△');
+    let lit = rect(first.x - 3, first.y - 1, knob.x - first.x + 4, 3);
+    canvas.fill(lit, 'μ');
     for index in 0..Loudness::COUNT {
-        let area = bar(index);
-        if is_focused && index == level {
-            canvas.frame(area.inflate(2), 'w');
-        }
-        canvas.fill(area, 'k');
-        let inside = area.inflate(-1);
-        let (body, light, shade) = if index <= level {
-            ('|', 's', ']')
-        } else {
-            ('б', '2', 'T')
-        };
-        canvas.fill(inside, body);
-        let (corner, size) = (inside.min, inside.size());
-        canvas.fill(rect(corner.x, corner.y, size.x, 1), light);
-        canvas.fill(rect(corner.x, inside.max.y - 1, size.x, 1), shade);
+        let at = stop(index);
+        let color = if index <= level { 'λ' } else { 'Δ' };
+        canvas.fill(rect(at.x, at.y + 5, 1, 3), color);
     }
+    canvas.disc(knob, 6, 'k');
+    canvas.disc(knob, 5, if is_focused { 'λ' } else { 'Σ' });
+    canvas.disc(knob, 3, if is_focused { '▇' } else { 'Ξ' });
 }
 
 fn draw_row(
@@ -365,75 +334,82 @@ fn draw_row(
     let row = Button::Bind(action).rect();
     let is_waiting = settings.waiting == Some(action);
     if is_focused {
-        canvas.plate(row, 'б');
+        canvas.plate(row, '▄');
+    } else {
+        canvas.fill(rect(row.min.x, row.max.y - 1, row.width(), 1), '▃');
     }
-    let text = IVec2::new(row.min.x + 5, row.center().y - font::HEIGHT / 2);
-    let color = if is_focused { '|' } else { 'w' };
-    canvas.text(text, action.name(), color);
+    let text = IVec2::new(row.min.x + 2, row.min.y + 3);
+    let color = if is_focused { 'λ' } else { '▇' };
+    Print::Text.write(canvas, text, action.name(), color);
 
     let is_lit = (settings.clock * BLINKS_PER_SECOND).fract() < 0.5;
-    let mut cap = |area: IRect, label: Option<&str>| {
+    let mut cap = |area: IRect, label: Option<&str>, is_key: bool| {
         let middle = IVec2::new(area.center().x, area.center().y - font::HEIGHT / 2);
         let Some(label) = label else {
-            canvas.text_centered(middle.x, middle.y, "-", 'm');
+            canvas.text_centered(middle.x, middle.y, "-", 'Δ');
             return;
         };
-        canvas.plate(area, 'k');
-        let top = area.inflate(-1);
         if is_waiting {
-            canvas.fill(top, if is_lit { 'y' } else { 'Y' });
-            canvas.text_centered(middle.x, middle.y, "...", 'k');
+            canvas.plate(area, 'k');
+            canvas.fill(area.inflate(-1), if is_lit { 'λ' } else { 'μ' });
+            canvas.text_centered(middle.x, middle.y, "...", 'ξ');
             return;
         }
-        canvas.fill(top, 's');
-        canvas.fill(
-            IRect::new(top.min.x, top.max.y - 1, top.max.x, top.max.y),
-            'S',
-        );
-        canvas.text_centered(middle.x, middle.y - 1, label, 'k');
+        if !is_key {
+            // Кнопка геймпада — просто надпись: клавиша главная.
+            canvas.text_centered(middle.x, middle.y, label, 'Ψ');
+            return;
+        }
+        canvas.plate(area, 'k');
+        let top = area.inflate(-1);
+        canvas.fill(top, 'ζ');
+        canvas.fill(rect(top.min.x, top.min.y, top.width(), 1), '▆');
+        canvas.fill(rect(top.min.x, top.max.y - 1, top.width(), 1), 'η');
+        canvas.text_centered(middle.x, middle.y, label, '▇');
     };
-    cap(key_cap(action), key_label(bindings.key(action)));
+    cap(key_cap(action), key_label(bindings.key(action)), true);
     if action.is_move() {
-        let area = pad_cap(action);
-        let top = area.center().y - font::HEIGHT / 2;
-        canvas.text_centered(area.center().x, top, "СТИК", 'm');
+        let middle = pad_cap(action).center();
+        canvas.text_centered(middle.x, middle.y - font::HEIGHT / 2, "Стик", 'Ψ');
     } else {
-        cap(pad_cap(action), bindings.pad(action).and_then(pad_label));
+        cap(
+            pad_cap(action),
+            bindings.pad(action).and_then(pad_label),
+            false,
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        art::{icons, palette, pixels::with_silhouettes},
-        controls::Input,
-        settings::layout::STORY_WIDTH,
-        ui::big_width,
-    };
-
-    fn stage() -> Stage {
-        Stage::new(with_silhouettes(icons::sheet()))
-    }
+    use crate::controls::Input;
+    use crate::ui::snapshot;
 
     #[test]
     fn every_label_fits_its_place() {
-        let mut keys: Vec<_> = Action::ALL.map(|action| action.name()).into();
-        assert!(keys.iter().all(|name| font::width(name) < 82 - 5));
-        keys.clear();
-        for key in ["L SHIFT", "R SHIFT", "NUM 0", "ПРОБЕЛ", "R CTRL"] {
+        for name in Action::ALL.map(Action::name) {
+            assert!(Print::Text.width(name) <= 61, "{name}");
+        }
+        for key in ["L SHIFT", "R SHIFT", "NUM 0", "Пробел", "R CTRL"] {
             assert!(font::width(key) <= key_cap(Action::Up).width() - 4, "{key}");
         }
         assert!(font::width("SELECT") <= pad_cap(Action::Up).width() - 4);
-        let stories = Skin::ALL.into_iter().flat_map(story);
-        for (text, _) in stories {
-            assert!(font::width(text) <= STORY_WIDTH, "{text}");
-            assert!(text.chars().all(font::is_known), "{text}");
+        let room = Button::Hero(Skin::Wizard).rect().width() - 8;
+        assert!(
+            Skin::ALL
+                .map(name)
+                .iter()
+                .all(|name| Print::Title.width(name) <= room)
+        );
+        for wish in Wish::ALL {
+            assert!(Print::Big.width(wish.name()) <= 130);
+            assert!(Print::Text.width(wish.note()) <= 130, "{wish:?}");
+            assert!(Print::Text.knows(wish.note()));
         }
-        assert!(Skin::ALL.map(name).iter().all(|name| big_width(name) <= 96));
         for tab in Tab::ALL {
             let room = Button::Tab(tab).rect().width() - 10;
-            assert!(big_width(tab.name()) <= room, "{tab:?}");
+            assert!(Print::Text.width(tab.name()) <= room, "{tab:?}");
         }
     }
 
@@ -445,21 +421,21 @@ mod tests {
             full_screen: true,
             level: 3,
             bindings,
+            wishes: Wishes::default(),
         }
     }
 
     #[test]
     fn picture_shows_every_chosen_value() {
-        let stage = stage();
+        let stage = Stage::default();
         let bindings = Bindings::default();
         let picture = |values: Values| {
             let settings = Settings::new(GameState::Menu, values.tab, Skin::Wizard);
-            draw(&stage, &settings, values).rgba
+            draw(&stage, &settings, values, 1).rgba
         };
         let usual = |tab| values(tab, &bindings);
         let hero = usual(Tab::Hero);
         let graphics = usual(Tab::Graphics);
-        let sound = usual(Tab::Sound);
         let changed = [
             (
                 hero,
@@ -482,7 +458,13 @@ mod tests {
                     ..graphics
                 },
             ),
-            (sound, Values { level: 1, ..sound }),
+            (
+                graphics,
+                Values {
+                    level: 1,
+                    ..graphics
+                },
+            ),
         ];
         for (before, after) in changed {
             assert!(picture(before) != picture(after), "{:?}", before.tab);
@@ -490,31 +472,14 @@ mod tests {
         let controls = usual(Tab::Controls);
         let mut waiting = Settings::new(GameState::Menu, Tab::Controls, Skin::Wizard);
         waiting.waiting = Some(Action::Jump);
-        assert!(draw(&stage, &waiting, controls).rgba != picture(controls));
-    }
-
-    #[test]
-    fn number_of_lit_bars_follows_the_loudness() {
-        for level in 0..Loudness::COUNT {
-            let mut canvas = Canvas::new(PANEL);
-            draw_volume(&mut canvas, level, false);
-            let lit = |index: &usize| {
-                let local = bar(*index).center() - PANEL.min;
-                let start = ((local.y * PANEL.width() + local.x) * 4) as usize;
-                canvas.rgba[start..start + 4] == palette::rgba('|').unwrap()
-            };
-            assert_eq!((0..Loudness::COUNT).filter(lit).count(), level + 1);
-        }
+        assert!(draw(&stage, &waiting, controls, 1).rgba != picture(controls));
     }
 
     /// Кадры для просмотра глазами: `cargo test save_settings_pictures -- --ignored`.
     #[test]
     #[ignore = "пишет файлы"]
     fn save_settings_pictures() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/settings");
-        std::fs::create_dir_all(&folder).unwrap();
-        println!("{}", folder.canonicalize().unwrap().display());
-        let stage = stage();
+        let stage = Stage::default();
         let at = |button| {
             let mut settings = Settings::new(GameState::Menu, Tab::Graphics, Skin::Wizard);
             settings.focus_on(button);
@@ -550,9 +515,10 @@ mod tests {
                 Tab::Hero,
                 &usual,
             ),
+            ("street", at(Button::Hero(Skin::Street)), Tab::Hero, &usual),
             (
                 "graphics",
-                at(Button::Tab(Tab::Sound)),
+                at(Button::Tab(Tab::Hero)),
                 Tab::Graphics,
                 &usual,
             ),
@@ -562,22 +528,22 @@ mod tests {
                 Tab::Graphics,
                 &usual,
             ),
-            ("sound", at(Button::Volume), Tab::Sound, &usual),
-            ("long", at(Button::Done), Tab::Controls, &long),
+            ("sound", at(Button::Volume), Tab::Graphics, &usual),
+            (
+                "composer",
+                at(Button::Wish(Wish::Key)),
+                Tab::Composer,
+                &usual,
+            ),
+            ("long", at(Button::Close), Tab::Controls, &long),
             ("row", at(Button::Bind(Action::Up)), Tab::Controls, &usual),
             ("reset", at(Button::Reset), Tab::Controls, &usual),
             ("waiting", waiting, Tab::Controls, &usual),
         ];
         for (name, settings, tab, bindings) in frames {
             // Фон темнее панели, как мир под ней.
-            let mut canvas = Canvas::new(rect(0, 0, 320, 180));
-            canvas.fill(canvas.area(), 'T');
-            let picture = draw(&stage, &settings, values(tab, bindings));
-            let corner = picture.area().min;
-            canvas.paste(corner, &picture.into_sheet());
-            let mut file = b"P6\n320 180\n255\n".to_vec();
-            file.extend(canvas.rgba.chunks(4).flat_map(|dot| &dot[..3]));
-            std::fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
+            let picture = draw(&stage, &settings, values(tab, bindings), snapshot::UNIT);
+            snapshot::save(&format!("settings/{name}"), picture.area(), 'Q', &[picture]);
         }
     }
 }

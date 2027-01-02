@@ -1,0 +1,15 @@
+// Фонтан Центральной площади. На снимке это светлая чаша с бирюзовой водой, устройство придумано.
+(
+    size: (72, 72),
+    shadow: 10,
+    body: Parts([
+        Drum(at: (0, 0, 0), size: (72, 72, 10), skin: Masonry('(', 'ё')),
+        Drum(at: (-1, -1, 10), size: (74, 74, 3), skin: Masonry('Ы', 'ё')),
+        Drum(at: (5, 5, 12), size: (62, 62, 2), skin: Water),
+        Drum(at: (29, 29, 13), size: (14, 14, 11), skin: Masonry('(', 'ё')),
+        Drum(at: (20, 20, 24), size: (32, 32, 4), skin: Masonry('Ы', 'ё')),
+        Drum(at: (23, 23, 27), size: (26, 26, 2), skin: Water),
+        Drum(at: (33, 33, 28), size: (6, 6, 9), skin: Plain('w', 'C', 'c')),
+        Drum(at: (34, 34, 37), size: (4, 4, 7), skin: Plain('w', 'w', 'C')),
+    ]),
+)

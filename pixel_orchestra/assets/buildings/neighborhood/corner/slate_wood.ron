@@ -1,0 +1,37 @@
+// Обшитый доской зелёный дом под старым шифером.
+(
+    size: (130, 124),
+    shadow: 34,
+    body: Parts([
+        Walls(
+            at: (7, 14, 0), size: (116, 100, 54),
+            south: [
+                Rect(x: [0], y: 0, size: (116, 54), color: 'ь'),
+                Rect(x: [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 102, 108, 114], y: 0, size: (1, 54), color: 'ы'),
+                Rect(x: [0], y: 0, size: (116, 8), color: 'x'),
+                Rect(x: [0], y: 8, size: (116, 2), color: 'a'),
+                Rect(x: [13, 47], y: 19, size: (22, 28), color: 'Ч'), Rect(x: [14, 48], y: 20, size: (20, 27), color: 'w'), Rect(x: [12, 46], y: 46, size: (24, 4), color: 'w'), Rect(x: [12, 46], y: 46, size: (24, 1), color: 'Ч'), Rect(x: [15, 49], y: 50, size: (18, 2), color: 'w'), Rect(x: [12, 46], y: 17, size: (24, 2), color: 'w'), Rect(x: [17, 51], y: 22, size: (14, 22), color: 'J'), Rect(x: [17, 51], y: 22, size: (14, 14), color: 'L'), Rect(x: [18, 52], y: 25, size: (2, 11), color: 'M'), Rect(x: [24, 58], y: 22, size: (1, 22), color: 'w'), Rect(x: [17, 51], y: 36, size: (14, 1), color: 'w'),
+                PanelDoor(x: 94, y: 8, size: (18, 34)),
+            ],
+            east: [
+                Rect(x: [0], y: 0, size: (100, 54), color: 'ь'),
+                Rect(x: [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96], y: 0, size: (1, 54), color: 'ы'),
+                Rect(x: [0], y: 0, size: (100, 8), color: 'x'),
+                Rect(x: [0], y: 8, size: (100, 2), color: 'a'),
+                Rect(x: [19, 59], y: 19, size: (22, 28), color: 'Ч'), Rect(x: [20, 60], y: 20, size: (20, 27), color: 'w'), Rect(x: [18, 58], y: 46, size: (24, 4), color: 'w'), Rect(x: [18, 58], y: 46, size: (24, 1), color: 'Ч'), Rect(x: [21, 61], y: 50, size: (18, 2), color: 'w'), Rect(x: [18, 58], y: 17, size: (24, 2), color: 'w'), Rect(x: [23, 63], y: 22, size: (14, 22), color: 'J'), Rect(x: [23, 63], y: 22, size: (14, 14), color: 'L'), Rect(x: [24, 64], y: 25, size: (2, 11), color: 'M'), Rect(x: [30, 70], y: 22, size: (1, 22), color: 'w'), Rect(x: [23, 63], y: 36, size: (14, 1), color: 'w'),
+            ],
+        ),
+        Block(at: (3, 10, 54), size: (124, 108, 3), skin: Plain('w', 'Ч', 'Ш')),
+        Roof(
+            at: (0, 6, 57), size: (130, 116, 46), shape: Gabled,
+            skin: Gabled(gable: 'ь', tones: ('a', 'i', 'x'), step: 4),
+        ),
+        // Чердачное окошко в щипце.
+        Block(at: (58, 4, 70), size: (14, 2, 14), skin: Plain('w', 'w', 'Ч')),
+        Block(at: (60, 3, 72), size: (10, 1, 10), skin: Plain('J', 'J', 'J')),
+        Flight(at: (88, 4, 0), size: (24, 10, 8), steps: 2, deep: 8, skin: Plain('a', 'i', 'x')),
+        Block(at: (84, 2, 46), size: (36, 14, 3), skin: Plain('a', 'i', 'x')),
+        Chimney(at: (80, 60, 86), h: 32),
+        Bush(at: (12, 4, 0), side: 18),
+    ]),
+)

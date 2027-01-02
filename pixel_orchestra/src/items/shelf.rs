@@ -1,4 +1,4 @@
-//! Полка находок в углу экрана: по месту на дорожку. На открытой — источник, чей звук играет, на закрытой — силуэт.
+//! Полка находок. У гитары своё место, хотя дорожку она делит с синтезатором.
 //! Здесь же рисуются карточка над источником и полёт её нот на полку.
 
 use bevy::{math::IRect, prelude::*};
@@ -7,11 +7,12 @@ use super::{
     Backpack,
     flight::{Flight, on_the_way},
     motion::{SHELF_LIFT, note_lift},
-    progress::Goal,
+    progress::{GOAL, Goal, draw_goal},
 };
 use crate::{
-    art::{GameArt, pixels::PixelSheet},
+    art::{GameArt, icons::Icon, pixels::PixelSheet},
     camera::{CameraFollow, Corner, Screen, UI_SIZE, UiCamera, WorldCamera},
+    scene::Walk,
     sequencer::Sequencer,
     song::{Beats, Song, TRACKS},
     state::GameState,
@@ -22,7 +23,9 @@ use crate::{
     },
 };
 
-const PANEL: IRect = rect(4, 4, 122, 26);
+/// Пояс внизу экрана, над рядом кнопок.
+const PANEL: IRect = rect(83, 133, 154, 27);
+const GUITAR: usize = TRACKS;
 
 /// Карточки, которые висят над источниками или летят на полку.
 #[derive(Resource, Default)]
@@ -33,6 +36,10 @@ struct Hud;
 
 #[derive(Component)]
 struct ShelfPicture;
+
+/// Плашка цели в левом верхнем углу.
+#[derive(Component)]
+struct GoalPicture;
 
 /// Прозрачная картинка во всё окно для карточек и нот. Без них скрыта.
 #[derive(Component)]
@@ -48,11 +55,24 @@ struct Stage {
 
 impl Stage {
     fn new(icons: PixelSheet) -> Self {
-        let mut glass = Canvas::new(rect(4, 4, 224, 26));
-        panel(&mut glass, PANEL);
-        panel(&mut glass, rect(130, 4, 98, 26));
-        Self { glass, icons }
+        Self {
+            glass: empty_shelf(1),
+            icons,
+        }
     }
+
+    /// Пустая полка меняется только вместе с размером окна.
+    fn fit(&mut self, unit: i32) {
+        if self.glass.unit() != unit {
+            self.glass = empty_shelf(unit);
+        }
+    }
+}
+
+fn empty_shelf(unit: i32) -> Canvas {
+    let mut glass = Canvas::dense(PANEL, unit);
+    panel(&mut glass, PANEL);
+    glass
 }
 
 pub struct ShelfPlugin;
@@ -67,7 +87,7 @@ impl Plugin for ShelfPlugin {
             // Пока открыта сетка или прибор, карточка ждёт: иначе полёта никто не увидит.
             .add_systems(
                 PostUpdate,
-                (move_flights, redraw_shelf, redraw_air)
+                (move_flights, redraw_shelf, redraw_goal, redraw_air)
                     .chain()
                     .run_if(in_state(GameState::Explore))
                     .after(CameraFollow),
@@ -75,8 +95,16 @@ impl Plugin for ShelfPlugin {
     }
 }
 
-fn slot(track: usize) -> IRect {
-    rect(8 + 19 * track as i32, 8, 18, 18)
+fn slot(index: usize) -> IRect {
+    rect(87 + 21 * index as i32, 137, 20, 19)
+}
+
+fn destination(flight: &Flight) -> usize {
+    if SOURCES[flight.source].icon == Icon::Guitar {
+        GUITAR
+    } else {
+        flight.track().index()
+    }
 }
 
 fn spawn_hud(
@@ -91,7 +119,9 @@ fn spawn_hud(
             .spawn((Hud, Transform::from_xyz(0.0, 0.0, UI_Z), Visibility::Hidden))
             .with_children(|hud| {
                 let shelf = picture(&mut images, stage.glass.clone(), 0.0);
-                hud.spawn(Corner::TopLeft).with_child((ShelfPicture, shelf));
+                hud.spawn(Corner::Bottom).with_child((ShelfPicture, shelf));
+                let goal = picture(&mut images, Canvas::new(GOAL), 0.0);
+                hud.spawn(Corner::TopLeft).with_child((GoalPicture, goal));
                 let air = picture(&mut images, Canvas::new(Screen::default().area()), 0.3);
                 hud.spawn((AirPicture, air, Visibility::Hidden));
             });
@@ -123,12 +153,9 @@ struct Milestone {
     seconds: f32,
 }
 
-#[expect(clippy::too_many_arguments)]
 fn redraw_shelf(
     bag: Res<Backpack>,
-    time: Res<Time>,
-    mut milestone: Local<Milestone>,
-    stage: Res<Stage>,
+    (screen, mut stage): (Res<Screen>, ResMut<Stage>),
     song: Res<Song>,
     beats: Res<Beats>,
     flights: Res<Flights>,
@@ -140,20 +167,45 @@ fn redraw_shelf(
         pulse.map_or(0, |pulse| note_lift(pulse, SHELF_LIFT) as i32)
     });
     if let Some(mut image) = images.get_mut(&shelf.image) {
+        stage.fit(screen.density());
         let mut canvas = stage.glass.clone();
-        draw_shelf(&mut canvas, &stage.icons, &song, &flights.0, lifts);
-        let progress = bag.progress();
-        if milestone
-            .last
-            .replace(progress.goal)
-            .is_some_and(|old| old != progress.goal)
-        {
-            milestone.seconds = 3.0;
-        }
-        milestone.seconds = (milestone.seconds - time.delta_secs()).max(0.0);
-        progress.draw(&mut canvas, milestone.seconds > 0.0);
-        image.data = Some(canvas.rgba);
+        draw_shelf(&mut canvas, &stage.icons, &song, &bag, &flights.0, lifts);
+        repaint(&mut image, canvas.into_sheet());
     }
+}
+
+fn redraw_goal(
+    bag: Res<Backpack>,
+    time: Res<Time>,
+    scene: Option<Res<Walk>>,
+    screen: Res<Screen>,
+    goal: Single<&Sprite, With<GoalPicture>>,
+    mut milestone: Local<Milestone>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let progress = bag.progress();
+    let last = milestone.last.replace(progress.goal);
+    if last.is_some_and(|last| last != progress.goal) {
+        milestone.seconds = 3.0;
+    }
+    milestone.seconds = (milestone.seconds - time.delta_secs()).max(0.0);
+    let Some(mut image) = images.get_mut(&goal.image) else {
+        return;
+    };
+    let mut canvas = Canvas::dense(GOAL, screen.density());
+    // У прогулки-сценария своя цель.
+    match scene.filter(|scene| scene.is_on()) {
+        Some(scene) => {
+            let (label, count, total) = scene.progress();
+            // Имена мест написаны заглавными: так их знает шрифт панели.
+            let mut letters = label.chars();
+            let first = letters.next().into_iter();
+            let label: String = first.chain(letters.flat_map(char::to_lowercase)).collect();
+            draw_goal(&mut canvas, &label, '▇', count, total);
+        }
+        None => progress.draw(&mut canvas, milestone.seconds > 0.0),
+    }
+    repaint(&mut image, canvas.into_sheet());
 }
 
 fn redraw_air(
@@ -162,19 +214,20 @@ fn redraw_air(
     flights: Res<Flights>,
     screen: Res<Screen>,
     camera: Single<&Transform, With<WorldCamera>>,
-    air: Single<(&Sprite, &mut Visibility), With<AirPicture>>,
+    air: Single<(&mut Sprite, &mut Visibility), With<AirPicture>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let (sprite, mut visibility) = air.into_inner();
+    let (mut sprite, mut visibility) = air.into_inner();
     if flights.0.is_empty() {
         visibility.set_if_neq(Visibility::Hidden);
         return;
     }
     visibility.set_if_neq(Visibility::Inherited);
     if let Some(mut image) = images.get_mut(&sprite.image) {
+        sprite.custom_size = Some(screen.area().size().as_vec2());
         let mut canvas = Canvas::new(screen.area());
         let step = sequencer.current().map(|step| step.step);
-        let shelf = screen.shift(Corner::TopLeft);
+        let shelf = screen.shift(Corner::Bottom);
         for flight in &flights.0 {
             let away = flight.from - camera.translation.truncate();
             let center = on_screen(screen.from_world(away));
@@ -194,33 +247,55 @@ fn draw_shelf(
     canvas: &mut Canvas,
     icons: &PixelSheet,
     song: &Song,
+    bag: &Backpack,
     flights: &[Flight],
     lifts: [i32; TRACKS],
 ) {
-    for track in Track::ALL {
+    for (place, track) in Track::ALL.into_iter().chain([Track::Lead]).enumerate() {
         let index = track.index();
-        let area = slot(index);
+        let area = slot(place);
         let of_track = || flights.iter().filter(|flight| flight.track() == track);
         // Новый источник появляется вместе с первой нотой.
         let awaited = of_track().find(|flight| flight.laid && !flight.has_landed());
         let sound = awaited.map_or(song.source(index), |flight| flight.before);
-        let blink = of_track().find(|flight| flight.is_blinking());
-
-        let (icon, open) = match blink {
-            Some(flight) => (SOURCES[flight.source].icon, true),
-            None => (track_icon(track, sound), sound.is_some()),
+        let blink = of_track().find(|f| destination(f) == place && f.is_blinking());
+        let playing = if track == Track::Lead && awaited.is_none() {
+            if song.is_guitar(index) {
+                Icon::Guitar
+            } else {
+                Icon::Synth
+            }
+        } else {
+            track_icon(track, sound)
         };
-        canvas.fill(area, if open { 'd' } else { 'K' });
+        let icon = match track {
+            Track::Lead if place == GUITAR => Icon::Guitar,
+            Track::Lead => Icon::Synth,
+            _ => blink.map_or(playing, |flight| SOURCES[flight.source].icon),
+        };
+        // Второй тембр остаётся на полке после смены звука. Прыгает только текущий.
+        let active = sound.is_some() && playing == icon;
+        let collected = track == Track::Lead
+            && SOURCES.iter().enumerate().any(|(id, source)| {
+                source.icon == icon
+                    && bag.has_any(id)
+                    && !flights.iter().any(|f| f.source == id && !f.has_landed())
+            });
+        let open = active || collected || blink.is_some();
+        canvas.plate(area, if active { 'σ' } else { '▃' });
+        canvas.plate(area.inflate(-1), if active { '▄' } else { '△' });
         if blink.is_some() {
-            canvas.fill(area, 'y');
-            canvas.fill(area.inflate(-1), 'b');
+            canvas.plate(area, 'λ');
+            canvas.plate(area.inflate(-1), 'τ');
+        } else if active {
+            canvas.fill(rect(area.min.x + 7, area.max.y - 2, 6, 1), 'λ');
         }
-        let lift = if open && awaited.is_none() && blink.is_none() {
+        let lift = if active && awaited.is_none() && blink.is_none() {
             lifts[index]
         } else {
             0
         };
-        let corner = area.min + 1 - IVec2::Y * lift;
+        let corner = area.center() - IVec2::new(8, 8 + lift);
         draw_icon(canvas, icons, icon, open, corner, 1.0);
     }
 }
@@ -236,7 +311,7 @@ fn draw_flight(
     step: Option<usize>,
 ) {
     let track = flight.track();
-    let home = slot(track.index()).center() + shelf;
+    let home = slot(destination(flight)).center() + shelf;
     let sound = SOURCES[flight.source].sound();
     let pitch = |key| song.pitch_with(sound, key);
 
@@ -266,6 +341,7 @@ fn draw_flight(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::snapshot::{self, UNIT};
     use crate::{
         art::{icons, pixels::with_silhouettes},
         phrases::Phrases,
@@ -301,7 +377,14 @@ mod tests {
     fn shelf(song: &Song, flights: &[Flight], lifts: [i32; TRACKS]) -> Vec<u8> {
         let stage = stage();
         let mut canvas = stage.glass;
-        draw_shelf(&mut canvas, &stage.icons, song, flights, lifts);
+        draw_shelf(
+            &mut canvas,
+            &stage.icons,
+            song,
+            &Backpack::default(),
+            flights,
+            lifts,
+        );
         canvas.rgba
     }
 
@@ -322,7 +405,7 @@ mod tests {
 
     #[test]
     fn slots_fit_the_panel_and_do_not_overlap() {
-        for track in 0..TRACKS {
+        for track in 0..=GUITAR {
             let area = slot(track);
             assert_eq!(area.intersect(PANEL.inflate(-3)), area);
             assert!((0..track).all(|other| slot(other).intersect(area).is_empty()));
@@ -333,6 +416,25 @@ mod tests {
     fn world_point_is_found_on_the_screen() {
         assert_eq!(on_screen(Vec2::ZERO), IVec2::new(160, 90));
         assert_eq!(on_screen(Vec2::new(10.0, 20.0)), IVec2::new(170, 70));
+    }
+
+    #[test]
+    fn guitar_has_a_slot_even_when_the_synth_plays() {
+        let mut song = Song::all_open();
+        let mut bag = Backpack::default();
+        let guitar = SOURCES
+            .iter()
+            .position(|source| source.icon == Icon::Guitar)
+            .unwrap();
+        let before = shelf(&song, &[], [0; TRACKS]);
+        bag.add(guitar, 0);
+        let stage = stage();
+        let mut canvas = stage.glass;
+        draw_shelf(&mut canvas, &stage.icons, &song, &bag, &[], [0; TRACKS]);
+        assert_ne!(before, canvas.rgba);
+        assert!(!song.is_guitar(Track::Lead.index()));
+        let card = flight(&mut song, guitar, 0, HANG);
+        assert_eq!(destination(&card), GUITAR);
     }
 
     #[test]
@@ -384,10 +486,24 @@ mod tests {
     #[test]
     #[ignore = "пишет файлы"]
     fn save_shelf_pictures() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/shelf");
-        std::fs::create_dir_all(&folder).unwrap();
-        println!("{}", folder.canonicalize().unwrap().display());
-        let stage = stage();
+        let mut stage = stage();
+        stage.fit(UNIT);
+        let mut full = stage.glass.clone();
+        let bag = Backpack::full();
+        draw_shelf(
+            &mut full,
+            &stage.icons,
+            &Song::all_open(),
+            &bag,
+            &[],
+            [0; TRACKS],
+        );
+        snapshot::save("shelf/full", PANEL, 'v', &[full]);
+        for (name, bag) in [("goal", Backpack::default()), ("album", bag)] {
+            let mut goal = Canvas::dense(GOAL, UNIT);
+            bag.progress().draw(&mut goal, false);
+            snapshot::save(&format!("shelf/{name}"), GOAL, 'v', &[goal]);
+        }
         // Источник, фраза, возраст карточки. Синтезатор ложится в песню, гитара уже нет.
         let frames = [
             ("hang", 8, 0, STEP * 6.0),
@@ -403,20 +519,25 @@ mod tests {
                 flight(&mut song, found, 0, 0.0);
             }
             let flight = flight(&mut song, source, phrase, age);
-            let mut canvas = Canvas::new(SCREEN);
+            let mut canvas = Canvas::dense(SCREEN, UNIT);
             canvas.fill(SCREEN, '2');
-            canvas.paste(PANEL.min, &stage.glass.clone().into_sheet());
+            canvas.overlay(&stage.glass);
             let lifts = [3, 0, 0, 0, 0, 0];
             let center = IVec2::new(193, 77);
             let flights = [flight];
-            draw_shelf(&mut canvas, &stage.icons, &song, &flights, lifts);
+            draw_shelf(
+                &mut canvas,
+                &stage.icons,
+                &song,
+                &Backpack::default(),
+                &flights,
+                lifts,
+            );
             let icon = SOURCES[source].icon;
             let below = center + IVec2::new(-8, 14);
             draw_icon(&mut canvas, &stage.icons, icon, true, below, 1.0);
             draw_flight(&mut canvas, &song, &flights[0], center, IVec2::ZERO, None);
-            let mut file = b"P6\n320 180\n255\n".to_vec();
-            file.extend(canvas.rgba.chunks(4).flat_map(|dot| &dot[..3]));
-            std::fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
+            snapshot::save(&format!("shelf/{name}"), SCREEN, '2', &[canvas]);
         }
     }
 }

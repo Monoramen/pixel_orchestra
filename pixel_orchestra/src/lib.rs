@@ -7,7 +7,9 @@ pub mod art;
 pub mod camera;
 pub mod concert;
 pub mod controls;
+pub mod gates;
 pub mod groovebox;
+pub mod hud;
 pub mod items;
 pub mod light;
 pub mod menu;
@@ -19,12 +21,15 @@ pub mod phrases;
 pub mod places;
 pub mod player;
 pub mod save;
+pub mod scene;
 pub mod sequencer;
 pub mod settings;
 pub mod sidebar;
 pub mod song;
 pub mod state;
+pub mod studio;
 pub mod synth;
+pub mod traffic;
 pub mod transition;
 pub mod ui;
 pub mod weather;
@@ -92,18 +97,25 @@ impl Plugin for GamePlugin {
             (
                 world::WorldGenPlugin { seed: self.seed },
                 nature::NaturePlugin,
+                gates::GatesPlugin,
                 weather::WeatherPlugin {
                     seed: self.seed,
                     fixed: self.weather.or(calm),
                     season: self.season,
                 },
             ),
-            (player::PlayerPlugin, minstrel::MinstrelPlugin),
+            (
+                player::PlayerPlugin,
+                minstrel::MinstrelPlugin,
+                traffic::TrafficPlugin,
+            ),
             items::ItemsPlugin,
             (
                 minimap::MinimapPlugin,
                 light::LightPlugin,
                 sidebar::SidebarPlugin,
+                studio::StudioPlugin,
+                hud::HudPlugin,
             ),
             synth::SynthPlugin,
             phrases::PhrasesPlugin,
@@ -118,6 +130,12 @@ impl Plugin for GamePlugin {
             ),
             transition::TransitionPlugin,
         ));
+        // У концерта и готовой песни своя музыка на тех же дорожках.
+        if !self.rhodes && !self.all_found {
+            app.add_plugins(scene::ScenePlugin {
+                folder: self.save_folder.clone(),
+            });
+        }
     }
 }
 

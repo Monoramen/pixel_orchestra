@@ -1,7 +1,10 @@
 //! Мелочи поверх земли: травинки, цветы и ракушки.
 //! Сама земля — в `ground.rs`, деревья и камни — в `plants.rs`.
 
-use super::pixels::{PixelSheet, Sprite16, build_sheet, symbols};
+use super::{
+    models,
+    pixels::{PixelSheet, Sprite16, build_sheet, symbols},
+};
 
 /// Место тайла в листе. Порядок совпадает с порядком в `SPRITES`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,25 +19,6 @@ impl TileSprite {
         self as u32
     }
 }
-
-const TALL_GRASS: Sprite16 = [
-    "................",
-    "................",
-    "...4............",
-    ".4.3.3..........",
-    ".33323..........",
-    "..121......3....",
-    ".........3.3.4..",
-    ".........23232..",
-    "..........121...",
-    "................",
-    ".....4..........",
-    "...3.3.3........",
-    "...33233........",
-    "....121.........",
-    "................",
-    "................",
-];
 
 const FLOWERS: Sprite16 = [
     "................",
@@ -74,10 +58,16 @@ const SHELLS: Sprite16 = [
     "................",
 ];
 
-const SPRITES: [Sprite16; 3] = [TALL_GRASS, FLOWERS, SHELLS];
+fn sprites() -> [super::pixels::Symbols; 3] {
+    [
+        models::grass(true).clone(),
+        symbols(&FLOWERS),
+        symbols(&SHELLS),
+    ]
+}
 
 pub fn sheet() -> PixelSheet {
-    build_sheet(&SPRITES.map(|sprite| symbols(&sprite)), SPRITES.len())
+    build_sheet(&sprites(), 3)
 }
 
 #[cfg(test)]
@@ -92,7 +82,14 @@ mod tests {
 
     #[test]
     fn enum_order_matches_the_sheet() {
-        assert_eq!(SPRITES[TileSprite::TallGrass.index() as usize], TALL_GRASS);
-        assert_eq!(SPRITES[TileSprite::Shells.index() as usize], SHELLS);
+        let sprites = sprites();
+        assert_eq!(
+            sprites[TileSprite::TallGrass.index() as usize],
+            *models::grass(true)
+        );
+        assert_eq!(
+            sprites[TileSprite::Shells.index() as usize],
+            symbols(&SHELLS)
+        );
     }
 }

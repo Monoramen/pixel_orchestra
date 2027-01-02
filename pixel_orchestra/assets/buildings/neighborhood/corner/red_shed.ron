@@ -1,0 +1,21 @@
+// Кирпичная летняя кухня под красной крышей.
+(
+    size: (72, 64),
+    shadow: 18,
+    body: Parts([
+        Walls(
+            at: (5, 7, 0), size: (62, 50, 38),
+            south: [
+                Rect(x: [12], y: 0, size: (16, 30), color: 'b'),
+                Window(x: [46], y: 14, size: (14, 14), bar: '@'),
+            ],
+            east: [
+            ],
+        ),
+        Block(at: (2, 4, 38), size: (68, 56, 3), skin: Plain('&', '%', 'ю')),
+        Roof(
+            at: (0, 1, 41), size: (72, 62, 22), shape: Ridged,
+            skin: Gabled(gable: 'Ж', tones: ('&', '%', 'ю'), step: 9),
+        ),
+    ]),
+)

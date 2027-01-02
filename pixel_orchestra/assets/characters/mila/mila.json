@@ -1,0 +1,92 @@
+{
+  "name": "Мила",
+  "frame": [
+    48,
+    48
+  ],
+  "anchor": [
+    24,
+    40
+  ],
+  "views": [
+    "front",
+    "front_right",
+    "right",
+    "back_right",
+    "back",
+    "back_left",
+    "left",
+    "front_left"
+  ],
+  "shadow": "shadow.png",
+  "clips": {
+    "idle": {
+      "file": "idle.png",
+      "frames": 6,
+      "fps": 4,
+      "loop_from": 0
+    },
+    "walk": {
+      "file": "walk.png",
+      "frames": 8,
+      "fps": 10,
+      "loop_from": 0
+    },
+    "run": {
+      "file": "run.png",
+      "frames": 8,
+      "fps": 16,
+      "loop_from": 0
+    },
+    "jump": {
+      "file": "jump.png",
+      "frames": 3,
+      "fps": 16,
+      "loop_from": null,
+      "timeline": [
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2
+      ],
+      "height": [
+        0,
+        4,
+        7,
+        10,
+        11,
+        12,
+        11,
+        10,
+        7,
+        4,
+        0
+      ]
+    },
+    "wait": {
+      "file": "wait.png",
+      "frames": 16,
+      "fps": 6,
+      "loop_from": 0
+    },
+    "dance": {
+      "file": "dance.png",
+      "frames": 16,
+      "fps": 12,
+      "loop_from": 0
+    },
+    "play": {
+      "file": "play.png",
+      "frames": 12,
+      "fps": 12,
+      "loop_from": 4
+    }
+  }
+}

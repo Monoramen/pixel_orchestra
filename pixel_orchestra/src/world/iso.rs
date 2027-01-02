@@ -116,6 +116,8 @@ struct Solid {
     skin: Skin,
     /// Поворачиваются только брусья, скаты и столбики: у круглого рисунок один.
     turn: Option<Turn>,
+    /// Тонкая работа, вроде кованой решётки: контур шириной в точку закрасил бы её целиком.
+    is_fine: bool,
 }
 
 /// Луч зрения: точка на земле и куда он уходит за точку высоты — на восток и на юг.
@@ -222,8 +224,9 @@ impl Solid {
                 let (from, to) = (ground - low.truncate(), high.truncate() - ground);
                 span.cut(step.x - step.y, to.x + from.y - cut, Face::Corner(0));
                 span.cut(step.y - step.x, from.x + to.y - cut, Face::Corner(0));
-                span.cut(0.0, from.x + from.y - cut, Face::Corner(0));
-                span.cut(0.0, to.x + to.y - cut, Face::Corner(0));
+                // Эти два среза луч задевает, только когда тело повёрнуто.
+                span.cut(-step.x - step.y, from.x + from.y - cut, Face::Corner(0));
+                span.cut(step.x + step.y, to.x + to.y - cut, Face::Corner(0));
             }
             Shape::Cone => {
                 // Радиус убывает с высотой в `narrow` раз. Конус круче луча зрения,
@@ -402,6 +405,7 @@ pub enum Up {
 }
 
 /// Нарисованная постройка. Все строки идут сверху вниз.
+#[derive(Clone)]
 pub struct Drawn {
     pub sheet: PixelSheet,
     /// Высота каждой точки над основанием.
@@ -431,7 +435,15 @@ impl Model {
             shape,
             skin: Box::new(skin),
             turn: None,
+            is_fine: false,
         });
+    }
+
+    /// Последнее добавленное тело остаётся без контура и не темнит то, что за ним.
+    pub fn fine(&mut self) {
+        if let Some(solid) = self.0.last_mut() {
+            solid.is_fine = true;
+        }
     }
 
     /// Ставит на место `at` другую постройку целиком.
@@ -460,7 +472,7 @@ impl Model {
         let solids = self.0.into_iter().map(|mut solid| {
             let size = (solid.high - solid.low).truncate();
             let turns = match solid.shape {
-                Shape::Block => size.x != size.y,
+                Shape::Block | Shape::Octagon(_) => size.x != size.y,
                 Shape::Roof(..) | Shape::Field(_) => true,
                 _ => false,
             };
@@ -588,6 +600,7 @@ impl Model {
         let size = size.with_x((size.x as u32).next_multiple_of(STRIP) as i32);
         let mut seen = vec![(f32::MIN, TRANSPARENT); (size.x * size.y) as usize];
         let mut ups = vec![Up::No; seen.len()];
+        let mut fine = vec![false; seen.len()];
         for solid in &self.0 {
             let (from, to) = solid.frame(tilt);
             for y in from.y.floor() as i32..to.y.ceil() as i32 {
@@ -607,6 +620,7 @@ impl Model {
                     let color = solid.color(ray, high, face);
                     if color != TRANSPARENT {
                         seen[place] = (high, color);
+                        fine[place] = solid.is_fine;
                         // Вода и стекло снега не держат.
                         let is_wet = "JLMNOcuUC".contains(color);
                         ups[place] = if is_wet { Up::No } else { solid.up(face) };
@@ -617,7 +631,7 @@ impl Model {
         let width = size.x as usize;
         let rows = || seen.chunks_exact(width).rev().flatten();
         Drawn {
-            sheet: outlined(&seen, size),
+            sheet: outlined(&seen, &fine, size),
             highs: rows().map(|(high, _)| *high).collect(),
             ups: ups.chunks_exact(width).rev().flatten().copied().collect(),
             colors: rows().map(|(_, color)| *color).collect(),
@@ -674,18 +688,32 @@ impl Solid {
 const STEP: f32 = 7.0;
 
 /// Тёмный край у силуэта и линия тени там, где за выступом видна дальняя стена.
-fn outlined(seen: &[(f32, char)], size: IVec2) -> PixelSheet {
+/// Тонкая работа (`fine`) остаётся как нарисована.
+fn outlined(seen: &[(f32, char)], fine: &[bool], size: IVec2) -> PixelSheet {
     let at = |x: i32, y: i32| {
         let inside = (0..size.x).contains(&x) && (0..size.y).contains(&y);
         inside
             .then(|| seen[(y * size.x + x) as usize])
             .filter(|(_, color)| *color != TRANSPARENT)
     };
+    let is_fine = |x: i32, y: i32| fine[(y * size.x + x) as usize];
     let mut rgba = Vec::with_capacity(seen.len() * 4);
     for y in (0..size.y).rev() {
         for x in 0..size.x {
             let color = at(x, y).map_or(TRANSPARENT, |(high, color)| {
-                let near = [(-1, 0), (1, 0), (0, 1), (0, -1)].map(|(i, j)| at(x + i, y + j));
+                if is_fine(x, y) {
+                    return color;
+                }
+                let ways = [(-1, 0), (1, 0), (0, 1), (0, -1)];
+                let near = ways.map(|(i, j)| {
+                    let other = at(x + i, y + j)?;
+                    // Решётка перед стеной тени на неё не бросает.
+                    Some(if is_fine(x + i, y + j) {
+                        (high, color)
+                    } else {
+                        other
+                    })
+                });
                 if near.iter().any(Option::is_none) {
                     palette::outline(color)
                 } else if near.iter().flatten().any(|(other, _)| *other > high + STEP) {
@@ -825,6 +853,19 @@ mod tests {
         assert_eq!(color(48, 2), is('Z'));
         assert_eq!(color(32, 20), is('x'));
         assert_eq!(color(1, 30)[3], 0);
+    }
+
+    #[test]
+    fn lower_view_shortens_the_ground_but_preserves_wall_height() {
+        let mut model = Model::default();
+        model.block(IVec3::ZERO, IVec3::new(32, 32, 20), |face, _| match face {
+            Face::Top => 'x',
+            _ => '%',
+        });
+        let low = model.draw_at_tilt(0.25);
+        assert_eq!((low.sheet.width, low.sheet.height), (64, 28));
+        let column = low.colors.chunks_exact(64).map(|row| row[16]);
+        assert_eq!(column.filter(|color| *color == '%').count(), 20);
     }
 
     #[test]

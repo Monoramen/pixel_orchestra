@@ -142,8 +142,6 @@ pub(super) fn arrangement() -> Arrangement {
     Arrangement {
         now: Tune::Callimba,
         next: Tune::Callimba,
-        choice: None,
-        own: None,
         kits,
         extra: [
             (RIGHT, choir(34.0, 0.86)),
@@ -151,9 +149,6 @@ pub(super) fn arrangement() -> Arrangement {
             (PIANO, tines),
             (BELL, glass),
         ],
-        free: [true; TRACKS],
-        last: None,
-        steps: score(),
-        tick: 0,
+        ..Arrangement::ami(score())
     }
 }

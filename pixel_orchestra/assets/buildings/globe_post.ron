@@ -4,6 +4,6 @@
     size: (18, 18),
     shadow: 14,
     body: Parts([
-        Post(at: (2, 2, 0), side: 14, post: Gabled(h: 46, rise: 12, base: 10, globe: 30)),
+        Post(at: (2, 2, 0), side: 14, post: Gabled(h: 56, rise: 12, base: 10, globe: 40)),
     ]),
 )

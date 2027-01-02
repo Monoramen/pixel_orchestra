@@ -44,6 +44,7 @@ impl Engine {
             sample_rate.is_finite() && sample_rate >= 8_000.0,
             "неподходящая частота дискретизации: {sample_rate}"
         );
+        crate::dsp::tables::prepare();
         let kit = Kit::default();
         let mut master = Smooth::new(sample_rate);
         master.set(level_gain(kit.master_level));
@@ -161,6 +162,11 @@ impl Engine {
             Event::Bend { track, semitones } => {
                 if let (Some(track), true) = (self.track(track), semitones.is_finite()) {
                     track.bend(semitones);
+                }
+            }
+            Event::Duck { track, depth } => {
+                if let (Some(track), true) = (self.track(track), depth.is_finite()) {
+                    track.duck(depth.clamp(0.0, 1.0));
                 }
             }
             Event::Param { value, .. } | Event::Lock { value, .. } if !value.is_finite() => {}

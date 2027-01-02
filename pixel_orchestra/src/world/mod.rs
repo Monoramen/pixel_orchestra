@@ -3,7 +3,7 @@
 mod biome;
 #[cfg(test)]
 pub mod drawn_map;
-mod ecology;
+pub(crate) mod ecology;
 mod felling;
 mod generator;
 mod iso;
@@ -12,7 +12,7 @@ pub(crate) mod noise;
 mod painted_land;
 #[cfg(test)]
 mod picture;
-mod ramon;
+pub(crate) mod ramon;
 mod stock;
 mod terrain;
 mod valley;
@@ -20,12 +20,15 @@ mod view;
 mod wildlife;
 
 pub use biome::{Biome, CurrentBiome};
-pub use iso::to_screen;
+pub use iso::{to_plan, to_screen};
 pub use map::{
     CHUNK_SIZE, Cell, Chunk, Ground, ItemSpot, Level, Object, TILE_SIZE, WorldMap, chunk_of,
     tile_at,
 };
-pub(crate) use ramon::{along_deck, along_ground, bridge_floor, menu_palace, survey};
+pub(crate) use ramon::{
+    along_deck, along_ground, bench_near, bridge_floor, gates, height_at, on_screen, palace_part,
+    plan_at, survey, visit::House,
+};
 use ramon::{litter::Patch, puddles::Puddles};
 
 #[cfg(test)]
@@ -181,7 +184,11 @@ impl Plugin for WorldGenPlugin {
                 (
                     (view::repaint_ground, stream_chunks.in_set(StreamChunks)).chain(),
                     view::fade_trees,
-                    (ramon::fade_buildings, ramon::dress::dress_buildings)
+                    (
+                        ramon::fade_buildings,
+                        ramon::dress::dress_buildings,
+                        ramon::show_gates.after(StreamChunks),
+                    )
                         .run_if(resource_exists::<Ramon>),
                     view::animate_water,
                     (
@@ -254,6 +261,20 @@ fn missing_chunks(map: &WorldMap, center: IVec2) -> Vec<IVec2> {
     let mut coords = around(center, LOAD_RADIUS);
     coords.retain(|coord| map.chunk(*coord).is_none());
     coords
+}
+
+/// Карта усадьбы вокруг точки: тесты ходят по ней, как по загруженной.
+#[cfg(test)]
+pub(crate) fn estate_around(map: &mut WorldMap, position: Vec2) {
+    let generator = Generator::new(Location::Ramon, 42);
+    for coord in missing_chunks(map, chunk_of(tile_at(position))) {
+        map.insert(coord, generator.chunk(coord));
+    }
+}
+
+/// Загружено ли всё, что герой увидит из этой точки.
+pub(crate) fn is_loaded_around(map: &WorldMap, position: Vec2) -> bool {
+    missing_chunks(map, chunk_of(tile_at(position))).is_empty()
 }
 
 /// Из чего расставлен чанк, который сейчас на карте. С этим он вернётся в запас.

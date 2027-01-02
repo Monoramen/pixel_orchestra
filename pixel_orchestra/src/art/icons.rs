@@ -1,13 +1,11 @@
-//! Значки 16×16. Кнопки нарисованы здесь, а инструменты — уменьшенные картинки из `assets/instruments/`,
-//! их собирает `tools/instruments.py`. Все различаются силуэтом, а не только цветом.
+//! Значки 16×16. Порядок кадров общий для встроенного листа и замены из assets/sprites.
 
-use super::{
-    pixels::{PixelSheet, Sprite16, build_sheet, soft_outline, symbols},
-    sources::decode,
-};
+use super::pixels::{PixelSheet, Sprite16, build_sheet, soft_outline, symbols};
 
-/// Место значка в листе. Сначала инструменты в порядке `ROWS` из `tools/instruments.py`,
-/// за ними кнопки в порядке `SPRITES`.
+mod instruments;
+use instruments::{BASS, BASS_SYNTH, COWBELL, CRASH, GUITAR, HAT, KICK, POLY, RIDE, SNARE, SYNTH};
+
+/// Первые десять мест совпадают с порядком источников в мире.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Kick,
@@ -32,18 +30,16 @@ pub enum Icon {
     Backpack,
     Knob,
     Exit,
+    /// Источник — фонарь, на панели он представлен полифоническим синтезатором.
     Lantern,
     /// Карандаш: открыть синтезатор.
     Edit,
-    /// Домик: на поляну.
+    /// Домик: в главное меню.
     Home,
     Speaker,
     /// Шестерёнка: настройки.
     Gear,
 }
-
-/// Столько первых значков — уменьшенные картинки инструментов.
-const INSTRUMENTS: usize = Icon::Play as usize;
 
 impl Icon {
     pub fn index(self) -> usize {
@@ -279,25 +275,6 @@ const EXIT: Sprite16 = [
     "................",
 ];
 
-const LANTERN: Sprite16 = [
-    ".......kk.......",
-    "......kBBk......",
-    ".....kbbbbk.....",
-    "....kkkkkkkk....",
-    "....kbyyyybk....",
-    "....kyywwyyk....",
-    "....kywwwwyk....",
-    "....kywwwwyk....",
-    "....kyywwyyk....",
-    "....kbyYYybk....",
-    "....kkkkkkkk....",
-    "......kbbk......",
-    "......kbBk......",
-    "......kbBk......",
-    ".....kbbBBk.....",
-    ".....kkkkkk.....",
-];
-
 const EDIT: Sprite16 = [
     "................",
     "...........kkk..",
@@ -374,30 +351,15 @@ const GEAR: Sprite16 = [
     "......kkkk......",
 ];
 
-static SPRITES: [Sprite16; 17] = [
-    PLAY, STOP, TURTLE, HARE, UNDO, BROOM, YES, NO, NOTE, BACKPACK, KNOB, EXIT, LANTERN, EDIT,
-    HOME, SPEAKER, GEAR,
+static SPRITES: [Sprite16; 27] = [
+    KICK, CRASH, SNARE, COWBELL, HAT, RIDE, BASS, BASS_SYNTH, SYNTH, GUITAR, PLAY, STOP, TURTLE,
+    HARE, UNDO, BROOM, YES, NO, NOTE, BACKPACK, KNOB, EXIT, POLY, EDIT, HOME, SPEAKER, GEAR,
 ];
-pub const ICON_COLUMNS: usize = INSTRUMENTS + SPRITES.len();
+pub const ICON_COLUMNS: usize = SPRITES.len();
 
 pub fn sheet() -> PixelSheet {
-    let instruments = decode(include_bytes!("../../assets/sources/icons.png"));
-    let buttons = build_sheet(
-        &SPRITES.map(|sprite| soft_outline(&symbols(&sprite))),
-        SPRITES.len(),
-    );
-    let rows = |sheet: &PixelSheet| sheet.width * 4;
-    let rgba = instruments
-        .rgba
-        .chunks(rows(&instruments))
-        .zip(buttons.rgba.chunks(rows(&buttons)))
-        .flat_map(|(left, right)| [left, right].concat())
-        .collect();
-    PixelSheet {
-        width: instruments.width + buttons.width,
-        height: buttons.height,
-        rgba,
-    }
+    let sprites = SPRITES.map(|sprite| soft_outline(&symbols(&sprite)));
+    build_sheet(&sprites, ICON_COLUMNS)
 }
 
 #[cfg(test)]
@@ -410,19 +372,20 @@ mod tests {
         let sheet = sheet();
         assert_eq!((sheet.width, sheet.height), (432, 16));
         assert_eq!(sheet.rgba.len(), 432 * 16 * 4);
-        let instruments = decode(include_bytes!("../../assets/sources/icons.png"));
-        assert_eq!(instruments.width, INSTRUMENTS * SPRITE_SIZE);
-        assert_eq!(instruments.height, SPRITE_SIZE);
+        assert_eq!(sheet.width, ICON_COLUMNS * SPRITE_SIZE);
     }
 
     #[test]
     fn enum_order_matches_the_sheet() {
-        let sprite = |icon: Icon| SPRITES[icon.index() - INSTRUMENTS];
+        let sprite = |icon: Icon| SPRITES[icon.index()];
+        assert_eq!(sprite(Icon::Kick), KICK);
+        assert_eq!(sprite(Icon::Synth), SYNTH);
+        assert_eq!(sprite(Icon::Guitar), GUITAR);
         assert_eq!(sprite(Icon::Play), PLAY);
         assert_eq!(sprite(Icon::Hare), HARE);
         assert_eq!(sprite(Icon::Backpack), BACKPACK);
         assert_eq!(sprite(Icon::Exit), EXIT);
-        assert_eq!(sprite(Icon::Lantern), LANTERN);
+        assert_eq!(sprite(Icon::Lantern), POLY);
         assert_eq!(sprite(Icon::Edit), EDIT);
         assert_eq!(sprite(Icon::Speaker), SPEAKER);
         assert_eq!(sprite(Icon::Gear), GEAR);

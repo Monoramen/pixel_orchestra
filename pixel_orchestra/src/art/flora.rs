@@ -1,5 +1,5 @@
-//! Подлесок и берег: папоротник, валежник, грибы, шиповник, рогоз, кувшинки, пни,
-//! муравейники, камни в лишайнике, весенние цветы, а на песке колосняк и водоросли. Кадры те же, что у деревьев, и лежат в одном листе с ними.
+//! Подлесок и берег: папоротник, валежник, грибы, шиповник, рогоз, пни,
+//! муравейники, камни в лишайнике, а на песке колосняк и водоросли. Кадры те же, что у деревьев, и лежат в одном листе с ними.
 
 use bevy::math::{IVec2, Vec2};
 
@@ -11,70 +11,6 @@ use crate::world::noise::chance;
 
 fn random(seed: u32, x: i32, y: i32) -> f32 {
     chance(seed, 50, IVec2::new(x, y))
-}
-
-/// Пять перистых листьев дугами расходятся из одной точки.
-pub fn fern(seed: u32) -> Symbols {
-    let mut frame = Frame::new();
-    // Сначала задний лист, потом верхние, боковые последними. Сторона, высота, насколько свисает.
-    let fronds = [
-        (0.1, 15.0, 0.9),
-        (-0.62, 14.0, 1.15),
-        (0.68, 13.0, 1.2),
-        (-1.0, 8.0, 1.5),
-        (1.0, 7.0, 1.5),
-    ];
-    let root = Vec2::new(MIDDLE as f32, FLOOR as f32);
-    for (index, (side, height, droop)) in fronds.into_iter().enumerate() {
-        let height = height + 2.0 * random(seed, index as i32, 0) - 1.0;
-        let along = |part: f32| {
-            root + Vec2::new(
-                side * 14.0 * part,
-                -height * (2.0 * part - droop * part * part),
-            )
-        };
-        // Задний лист темнее.
-        let ramp = if index == 0 {
-            ['V', 'V', 'T']
-        } else {
-            ['X', 'W', 'T']
-        };
-        for step in 0..=24 {
-            let part = step as f32 / 24.0;
-            let at = along(part);
-            let way = (along(part + 0.04) - at).normalize();
-            // Поперёк листа, к свету.
-            let up = if way.x >= 0.0 {
-                way.perp()
-            } else {
-                -way.perp()
-            } * -1.0;
-            // Край зубчатый: каждая вторая пара пёрышек короче.
-            let wide = 3.2 * (1.0 - part).powf(0.7) * (part * 6.0).min(1.0);
-            let wide = if step / 2 % 2 == 0 { wide } else { wide - 1.3 };
-            for out in -3..=3 {
-                let out = out as f32;
-                if out.abs() > wide {
-                    continue;
-                }
-                let dot = at + up * out + way * out.abs() * 0.5;
-                let tone = match out {
-                    _ if out > 1.5 => 0,
-                    _ if out > -0.5 => 1,
-                    _ => 2,
-                };
-                frame.put(dot.x.round() as i32, dot.y.round() as i32, ramp[tone]);
-            }
-            // Жилка.
-            if index > 0 && step < 16 {
-                frame.put(at.x.round() as i32, at.y.round() as i32, 'V');
-            }
-        }
-    }
-    for x in -2..=2 {
-        frame.put(MIDDLE + x, FLOOR, 'T');
-    }
-    frame.0
 }
 
 /// Упавший ствол во мху, слева виден спил.
@@ -124,55 +60,6 @@ pub fn log() -> Symbols {
     frame.0
 }
 
-pub(super) const RED_CAP: [char; 3] = ['Z', '%', '&'];
-pub(super) const BROWN_CAP: [char; 3] = ['B', 'b', 't'];
-
-/// Семейка из `count` грибов, не больше трёх. `cap` — тень, основа и свет шляпки.
-pub(super) fn mushrooms(cap: [char; 3], spotted: bool, count: usize) -> Symbols {
-    let mut frame = Frame::new();
-    // Место, высота ножки и половина ширины шляпки.
-    let family = [(3, 7, 5), (-5, 5, 4), (8, 2, 3)];
-    for (x, stem, wide) in family.into_iter().take(count) {
-        for up in 0..=stem {
-            frame.put(MIDDLE + x - 1, FLOOR - up, 'a');
-            frame.put(MIDDLE + x, FLOOR - up, 'i');
-        }
-        let (center, high) = (MIDDLE + x, FLOOR - stem);
-        let tall = wide - 1;
-        for up in 0..=tall {
-            let part = up as f32 / (tall as f32 + 0.6);
-            let half = (wide as f32 * (1.0 - part * part).sqrt()).round() as i32;
-            for dx in -half..half {
-                let symbol = match () {
-                    () if up == 0 || dx == half - 1 => cap[0],
-                    () if dx < 0 && up > 1 => cap[2],
-                    () => cap[1],
-                };
-                frame.put(center + dx, high - up, symbol);
-            }
-        }
-        if spotted {
-            for (dx, up) in [(-2, 1), (0, 2), (2, 1), (-1, 3)] {
-                if up < tall && dx < wide - 1 {
-                    frame.put(center + dx, high - up, 'I');
-                }
-            }
-        }
-    }
-    for (x, up) in [(-8, 1), (-7, 0), (-2, 0), (-1, 1), (5, 0), (6, 1), (10, 0)] {
-        frame.put(MIDDLE + x, FLOOR - up, if up == 0 { '1' } else { '3' });
-    }
-    frame.0
-}
-
-pub fn toadstools() -> Symbols {
-    mushrooms(RED_CAP, true, 3)
-}
-
-pub fn brown_mushrooms() -> Symbols {
-    mushrooms(BROWN_CAP, false, 3)
-}
-
 /// Куст с дугами веток, на которых висят ягоды.
 pub fn rose_hip() -> Symbols {
     let mut frame = Frame::new();
@@ -208,69 +95,6 @@ pub fn rose_hip() -> Symbols {
         frame.put(MIDDLE + x + 1, FLOOR - up, '%');
         frame.put(MIDDLE + x, FLOOR - up + 1, '%');
         frame.put(MIDDLE + x + 1, FLOOR - up + 1, 'Z');
-    }
-    frame.0
-}
-
-/// Рогоз стоит в воде у берега.
-pub fn cattail(seed: u32) -> Symbols {
-    let mut frame = Frame::new();
-    for x in -8..=8 {
-        if random(seed, x / 3, 5) < 0.6 {
-            frame.put(MIDDLE + x, FLOOR, 'N');
-        }
-    }
-    for blade in 0..11 {
-        let root = blade - 5;
-        let tall = 9 + (9.0 * random(seed, blade, 1)) as i32;
-        let lean = root as f32 * 0.05 + 0.2 * (random(seed, blade, 2) - 0.5);
-        let color = ['W', 'V', 'T'][(random(seed, blade, 3) * 3.0) as usize];
-        for up in 0..tall {
-            let bend = lean * (up * up) as f32 / 10.0;
-            let symbol = if up > tall - 4 { 'X' } else { color };
-            frame.put(MIDDLE + root + bend.round() as i32, FLOOR - 1 - up, symbol);
-        }
-    }
-    for (index, x) in [-4, 0, 4].into_iter().enumerate() {
-        let tall = 15 + (6.0 * random(seed, index as i32, 4)) as i32;
-        for up in 0..tall + 7 {
-            let symbols: &[char] = match up - tall {
-                ..0 => &['V'],
-                0..=4 => &['b', 'B'],
-                _ => &['t'],
-            };
-            for (dx, symbol) in symbols.iter().enumerate() {
-                frame.put(MIDDLE + x + dx as i32, FLOOR - 1 - up, *symbol);
-            }
-        }
-    }
-    frame.0
-}
-
-/// Круглые листья на воде, у каждого вырез. `flower` — раскрыт ли цветок.
-pub fn water_lily(flower: bool) -> Symbols {
-    let mut frame = Frame::new();
-    let side = if flower { 1.0 } else { -1.0 };
-    for (x, up, wide) in [(-3.5, 9.0, 4.0), (3.5, 7.0, 4.5), (-1.5, 3.0, 5.0)] {
-        let center = Vec2::new(MIDDLE as f32 + side * x, FLOOR as f32 - up);
-        let size = Vec2::new(wide, wide * 0.55);
-        frame.ellipse(center + Vec2::Y, size, |_| 'J');
-        frame.ellipse(center, size, |part| match () {
-            // Вырез и прожилка.
-            () if part.x > 0.0 && part.y.abs() < part.x * 0.3 => 'L',
-            () if part.length_squared() > 0.6 && part.y < 0.0 => 'X',
-            () if part.y > 0.35 => 'V',
-            () => 'W',
-        });
-    }
-    frame.put(MIDDLE, FLOOR, 'L');
-    if flower {
-        let rows = ["...a...", ".a.a.a.", "aIaIaIa", "iaIsIai", ".iaaai."];
-        for (y, row) in rows.iter().enumerate() {
-            for (x, symbol) in row.chars().enumerate().filter(|(_, symbol)| *symbol != '.') {
-                frame.put(MIDDLE - 4 + x as i32, FLOOR - 9 + y as i32, symbol);
-            }
-        }
     }
     frame.0
 }
@@ -370,70 +194,6 @@ pub fn lichen_stone() -> Symbols {
     frame.0
 }
 
-/// Ставит рисунок из строк на землю посередине кадра.
-fn standing(rows: &[&str]) -> Symbols {
-    let mut frame = Frame::new();
-    let left = MIDDLE - rows[0].len() as i32 / 2;
-    let top = FLOOR + 1 - rows.len() as i32;
-    for (y, row) in rows.iter().enumerate() {
-        for (x, symbol) in row.chars().enumerate().filter(|(_, symbol)| *symbol != '.') {
-            frame.put(left + x as i32, top + y as i32, symbol);
-        }
-    }
-    frame.0
-}
-
-/// Широкие листья парами, над ними дуги с белыми колокольчиками.
-pub fn lily_of_the_valley() -> Symbols {
-    standing(&[
-        "......VV............",
-        ".....V..Va......VV..",
-        "..X.V...aia....V..Va",
-        ".XWVV....i.X..V...ai",
-        ".XWWVa....XWT.VX...i",
-        ".XWWaia..XWWT.XWT...",
-        ".XWWVi..XWWVTXWWT...",
-        "..XWWV..XWWVTXWVT...",
-        "..XWWVTXWWVTXWWVT...",
-        "...XWVTXWWVTXWVT....",
-        "....WVTXWVTXWVT.....",
-        ".....VVTWVTWVT......",
-        "......TTVTTTT.......",
-    ])
-}
-
-/// Белые звёздочки ветреницы и сиреневые кисти хохлатки над резными листьями.
-pub fn anemones() -> Symbols {
-    standing(&[
-        "..............p.......",
-        "....a........pm.......",
-        "...aIa........pp......",
-        "....a...a....pm....a..",
-        "..X.V..aIa....pp..aIa.",
-        ".XWXV...a....pmX...a..",
-        "X.W.VX..V.X...VWX..V..",
-        ".XWWVWX.VXWX.XVWWX.VX.",
-        "..VWVWVXVWVWXVVWVXWVWX",
-        "...TVTV.TVTV.TVTV.TVT.",
-    ])
-}
-
-/// Лисички: шляпка воронкой, край волнистый. Ярче землёй, но не жёлтые, как предметы.
-pub fn chanterelles() -> Symbols {
-    standing(&[
-        "....99.99........",
-        "...9SSSSS9.......",
-        "...tSSSSSt.......",
-        "....tSSSt...99.9.",
-        "9.99.tSt...9SSSSt",
-        "SSSSttSt....tSSt.",
-        ".tSt.tSt.....St..",
-        "..St.tSt.....St..",
-        ".3St3tStt.3..St3.",
-        "13311331.13311331",
-    ])
-}
-
 /// Калина: рыхлый куст, тяжёлые тёмные гроздья свисают с веток.
 pub fn guelder_rose() -> Symbols {
     let mut frame = Frame::new();
@@ -452,72 +212,6 @@ pub fn guelder_rose() -> Symbols {
             }
         }
         frame.put(MIDDLE + x - 2, FLOOR - up, '&');
-    }
-    frame.0
-}
-
-/// Сизые листья колосняка дугами в стороны и несколько прямых колосьев.
-pub fn lyme_grass(seed: u32) -> Symbols {
-    let mut frame = Frame::new();
-    for blade in 0..15 {
-        let root = blade - 7;
-        let tall = 9 + (7.0 * random(seed, blade, 30)) as i32;
-        let lean = root as f32 * 0.07 + 0.3 * (random(seed, blade, 31) - 0.5);
-        let color = ['2', '3', 'V'][(random(seed, blade, 32) * 3.0) as usize];
-        for up in 0..tall {
-            let bend = (lean * (up * up) as f32 / 9.0).round() as i32;
-            let symbol = match up {
-                ..2 => 'V',
-                _ if up > tall - 4 => '4',
-                _ => color,
-            };
-            frame.put(MIDDLE + root / 2 + bend, FLOOR - up, symbol);
-        }
-    }
-    for (index, x) in [-4, 0, 3].into_iter().enumerate() {
-        let tall = 15 + (6.0 * random(seed, index as i32, 33)) as i32;
-        for up in 0..tall + 7 {
-            let at = MIDDLE + x + x.signum() * up / 7;
-            if up < tall {
-                frame.put(at, FLOOR - up, '3');
-            } else {
-                frame.put(at, FLOOR - up, '9');
-                let ear = if up % 2 == 0 { 'S' } else { '8' };
-                frame.put(at + 1, FLOOR - up, ear);
-            }
-        }
-    }
-    frame.0
-}
-
-/// Тёмная низкая полоса: соседние сливаются в одну вдоль воды.
-pub fn seaweed(seed: u32) -> Symbols {
-    let mut frame = Frame::new();
-    for x in -10..=10_i32 {
-        let edge = 1.0 - (x.abs() as f32 / 11.0).powi(4);
-        let middle = 3 + (2.5 * random(seed, x / 4, 40)) as i32;
-        let half = (edge * (1.0 + 2.2 * random(seed, x, 41))).round() as i32;
-        for up in middle - half..=middle + half {
-            let light = random(seed, x, up + 50);
-            let symbol = match up - middle {
-                lower if lower == -half => 'z',
-                _ if light < 0.12 => 't',
-                _ if light < 0.4 => 'T',
-                _ if light < 0.6 => '1',
-                _ => 'B',
-            };
-            frame.put(MIDDLE + x, FLOOR - up, symbol);
-        }
-    }
-    // Обрывки стеблей с пузырьками.
-    for (x, up, symbol) in [
-        (-8, 7, 'T'),
-        (-7, 8, '2'),
-        (5, 7, 'T'),
-        (6, 8, 'b'),
-        (0, 0, 'B'),
-    ] {
-        frame.put(MIDDLE + x, FLOOR - up, symbol);
     }
     frame.0
 }

@@ -4,9 +4,9 @@
     size: (18, 18),
     shadow: 14,
     body: Parts([
-        Post(at: (2, 2, 0), side: 14, post: Gabled(h: 46, rise: 12, base: 10)),
-        Block(at: (6, 16, 30), size: (6, 1, 7), skin: Plain('@', '<', 'z')),
-        Block(at: (8, 17, 29), size: (2, 9, 2), skin: Plain('@', '<', 'z')),
-        Ball(at: (5, 23, 30), size: (8, 8, 8), skin: Globe),
+        Post(at: (2, 2, 0), side: 14, post: Gabled(h: 56, rise: 12, base: 10)),
+        Block(at: (6, 16, 40), size: (6, 1, 7), skin: Plain('@', '<', 'z')),
+        Block(at: (8, 17, 39), size: (2, 9, 2), skin: Plain('@', '<', 'z')),
+        Ball(at: (5, 23, 40), size: (8, 8, 8), skin: Globe),
     ]),
 )

@@ -7,6 +7,7 @@ use crate::{
     art::{skin::Skin, style::Style},
     camera::cursor_on_canvas,
     controls::{Action, Controls},
+    scene::Walk,
     settings::Tab,
     state::GameState,
     synth::Sounds,
@@ -74,10 +75,10 @@ impl Desk<'_> {
         match self.pause.choice.release(over) {
             Some(Button::Home) => self.transition.start(GameState::Menu),
             Some(Button::Resume) => self.next.set(GameState::Explore),
-            Some(Button::Settings) => self.open_settings(Tab::Graphics),
-            Some(Button::Controls) => self.open_settings(Tab::Controls),
-            Some(Button::Exit) => self.pause.ask(true),
-            Some(Button::Stay) => self.pause.ask(false),
+            Some(Button::Settings) => self.open_settings(),
+            Some(Button::Exit) => self.pause.ask(),
+            Some(Button::Stay) => self.pause.stay(),
+            Some(Button::Close) => self.back(),
             Some(Button::Leave) => {
                 self.exit.write(AppExit::Success);
             }
@@ -85,8 +86,17 @@ impl Desk<'_> {
         }
     }
 
-    fn open_settings(&mut self, tab: Tab) {
-        *self.tab = tab;
+    /// От вопроса к списку, от списка в мир.
+    fn back(&mut self) {
+        if self.pause.is_asking() {
+            self.pause.stay();
+        } else {
+            self.next.set(GameState::Explore);
+        }
+    }
+
+    fn open_settings(&mut self) {
+        *self.tab = Tab::Graphics;
         self.next.set(GameState::Settings);
     }
 }
@@ -104,7 +114,7 @@ fn change_style(controls: Controls, mut style: ResMut<Style>, mut sounds: ResMut
     }
 }
 
-/// Другой герой. На поляне он сразу меняется на пне. В приборе `C` — клавиша пианино.
+/// Другой герой. На главном экране он меняется сразу. В приборе `C` — клавиша пианино.
 fn change_skin(controls: Controls, mut skin: ResMut<Skin>, mut sounds: ResMut<Sounds>) {
     if controls.just_pressed(Action::Skin) {
         *skin = skin.other();
@@ -112,9 +122,10 @@ fn change_skin(controls: Controls, mut skin: ResMut<Skin>, mut sounds: ResMut<So
     }
 }
 
-/// Из сетки и прибора `Esc` сначала возвращает в мир.
-fn open(keys: MenuKeys, mut next: ResMut<NextState<GameState>>) {
-    if keys.back_pressed() {
+/// Из сетки, прибора и задания прогулки `Esc` сначала возвращает в мир.
+fn open(keys: MenuKeys, scene: Option<Res<Walk>>, mut next: ResMut<NextState<GameState>>) {
+    let is_busy = scene.is_some_and(|scene| scene.is_busy());
+    if keys.back_pressed() && !is_busy {
         next.set(GameState::Paused);
     }
 }
@@ -128,8 +139,8 @@ fn use_mouse(
     let point = cursor_on_canvas(&window);
     let moved = *last_point != point;
     *last_point = point;
-    let is_asking = desk.pause.is_asking;
-    let button = point.and_then(|point| Button::at(point, is_asking));
+    let page = desk.pause.page;
+    let button = point.and_then(|point| page.at(point));
     // Мышь, которую не трогают, не мешает стрелкам.
     if moved && let Some(button) = button {
         desk.focus_on(button);
@@ -146,18 +157,14 @@ fn use_mouse(
 }
 
 fn use_buttons(keys: MenuKeys, mut desk: Desk) {
-    let is_asking = desk.pause.is_asking;
     if keys.back_pressed() {
-        if is_asking {
-            desk.pause.ask(false);
-        } else {
-            desk.next.set(GameState::Explore);
-        }
+        desk.back();
         return;
     }
     let focus = desk.pause.choice.focus();
     if let Some(direction) = keys.direction() {
-        desk.focus_on(focus.neighbor(direction, is_asking));
+        let next = desk.pause.page.neighbor(focus, direction);
+        desk.focus_on(next);
     }
 
     let focus = desk.pause.choice.focus();

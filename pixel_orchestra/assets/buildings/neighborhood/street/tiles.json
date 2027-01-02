@@ -1,0 +1,1046 @@
+{
+  "roads/asphalt/pad": {
+    "mask": 0,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "pad"
+  },
+  "roads/asphalt/n": {
+    "mask": 1,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "n"
+  },
+  "roads/asphalt/e": {
+    "mask": 2,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "e"
+  },
+  "roads/asphalt/ne": {
+    "mask": 3,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ne"
+  },
+  "roads/asphalt/s": {
+    "mask": 4,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "s"
+  },
+  "roads/asphalt/ns": {
+    "mask": 5,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ns"
+  },
+  "roads/asphalt/es": {
+    "mask": 6,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "es"
+  },
+  "roads/asphalt/nes": {
+    "mask": 7,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nes"
+  },
+  "roads/asphalt/w": {
+    "mask": 8,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "w"
+  },
+  "roads/asphalt/nw": {
+    "mask": 9,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nw"
+  },
+  "roads/asphalt/ew": {
+    "mask": 10,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ew"
+  },
+  "roads/asphalt/new": {
+    "mask": 11,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "new"
+  },
+  "roads/asphalt/sw": {
+    "mask": 12,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "sw"
+  },
+  "roads/asphalt/nsw": {
+    "mask": 13,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nsw"
+  },
+  "roads/asphalt/esw": {
+    "mask": 14,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "esw"
+  },
+  "roads/asphalt/nesw": {
+    "mask": 15,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nesw"
+  },
+  "roads/asphalt/ns_crossing": {
+    "mask": 5,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ns"
+  },
+  "roads/asphalt/ew_crossing": {
+    "mask": 10,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ew"
+  },
+  "roads/asphalt/ns_stop": {
+    "mask": 5,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ns"
+  },
+  "roads/asphalt/ew_stop": {
+    "mask": 10,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ew"
+  },
+  "roads/lane/pad": {
+    "mask": 0,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "pad"
+  },
+  "roads/lane/n": {
+    "mask": 1,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "n"
+  },
+  "roads/lane/e": {
+    "mask": 2,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "e"
+  },
+  "roads/lane/ne": {
+    "mask": 3,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ne"
+  },
+  "roads/lane/s": {
+    "mask": 4,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "s"
+  },
+  "roads/lane/ns": {
+    "mask": 5,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ns"
+  },
+  "roads/lane/es": {
+    "mask": 6,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "es"
+  },
+  "roads/lane/nes": {
+    "mask": 7,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nes"
+  },
+  "roads/lane/w": {
+    "mask": 8,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "w"
+  },
+  "roads/lane/nw": {
+    "mask": 9,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nw"
+  },
+  "roads/lane/ew": {
+    "mask": 10,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ew"
+  },
+  "roads/lane/new": {
+    "mask": 11,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "new"
+  },
+  "roads/lane/sw": {
+    "mask": 12,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "sw"
+  },
+  "roads/lane/nsw": {
+    "mask": 13,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nsw"
+  },
+  "roads/lane/esw": {
+    "mask": 14,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "esw"
+  },
+  "roads/lane/nesw": {
+    "mask": 15,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nesw"
+  },
+  "roads/country/pad": {
+    "mask": 0,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "pad"
+  },
+  "roads/country/n": {
+    "mask": 1,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "n"
+  },
+  "roads/country/e": {
+    "mask": 2,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "e"
+  },
+  "roads/country/ne": {
+    "mask": 3,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ne"
+  },
+  "roads/country/s": {
+    "mask": 4,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "s"
+  },
+  "roads/country/ns": {
+    "mask": 5,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ns"
+  },
+  "roads/country/es": {
+    "mask": 6,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "es"
+  },
+  "roads/country/nes": {
+    "mask": 7,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nes"
+  },
+  "roads/country/w": {
+    "mask": 8,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "w"
+  },
+  "roads/country/nw": {
+    "mask": 9,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nw"
+  },
+  "roads/country/ew": {
+    "mask": 10,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "ew"
+  },
+  "roads/country/new": {
+    "mask": 11,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "new"
+  },
+  "roads/country/sw": {
+    "mask": 12,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "sw"
+  },
+  "roads/country/nsw": {
+    "mask": 13,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nsw"
+  },
+  "roads/country/esw": {
+    "mask": 14,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "esw"
+  },
+  "roads/country/nesw": {
+    "mask": 15,
+    "plan": 96,
+    "center": [
+      96,
+      48
+    ],
+    "outlets": "nesw"
+  },
+  "paths/dust/pad": {
+    "mask": 0,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "pad"
+  },
+  "paths/dust/n": {
+    "mask": 1,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "n"
+  },
+  "paths/dust/e": {
+    "mask": 2,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "e"
+  },
+  "paths/dust/ne": {
+    "mask": 3,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ne"
+  },
+  "paths/dust/s": {
+    "mask": 4,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "s"
+  },
+  "paths/dust/ns": {
+    "mask": 5,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ns"
+  },
+  "paths/dust/es": {
+    "mask": 6,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "es"
+  },
+  "paths/dust/nes": {
+    "mask": 7,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nes"
+  },
+  "paths/dust/w": {
+    "mask": 8,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "w"
+  },
+  "paths/dust/nw": {
+    "mask": 9,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nw"
+  },
+  "paths/dust/ew": {
+    "mask": 10,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ew"
+  },
+  "paths/dust/new": {
+    "mask": 11,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "new"
+  },
+  "paths/dust/sw": {
+    "mask": 12,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "sw"
+  },
+  "paths/dust/nsw": {
+    "mask": 13,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nsw"
+  },
+  "paths/dust/esw": {
+    "mask": 14,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "esw"
+  },
+  "paths/dust/nesw": {
+    "mask": 15,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nesw"
+  },
+  "paths/gravel/pad": {
+    "mask": 0,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "pad"
+  },
+  "paths/gravel/n": {
+    "mask": 1,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "n"
+  },
+  "paths/gravel/e": {
+    "mask": 2,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "e"
+  },
+  "paths/gravel/ne": {
+    "mask": 3,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ne"
+  },
+  "paths/gravel/s": {
+    "mask": 4,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "s"
+  },
+  "paths/gravel/ns": {
+    "mask": 5,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ns"
+  },
+  "paths/gravel/es": {
+    "mask": 6,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "es"
+  },
+  "paths/gravel/nes": {
+    "mask": 7,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nes"
+  },
+  "paths/gravel/w": {
+    "mask": 8,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "w"
+  },
+  "paths/gravel/nw": {
+    "mask": 9,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nw"
+  },
+  "paths/gravel/ew": {
+    "mask": 10,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ew"
+  },
+  "paths/gravel/new": {
+    "mask": 11,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "new"
+  },
+  "paths/gravel/sw": {
+    "mask": 12,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "sw"
+  },
+  "paths/gravel/nsw": {
+    "mask": 13,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nsw"
+  },
+  "paths/gravel/esw": {
+    "mask": 14,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "esw"
+  },
+  "paths/gravel/nesw": {
+    "mask": 15,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nesw"
+  },
+  "paths/pavers/pad": {
+    "mask": 0,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "pad"
+  },
+  "paths/pavers/n": {
+    "mask": 1,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "n"
+  },
+  "paths/pavers/e": {
+    "mask": 2,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "e"
+  },
+  "paths/pavers/ne": {
+    "mask": 3,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ne"
+  },
+  "paths/pavers/s": {
+    "mask": 4,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "s"
+  },
+  "paths/pavers/ns": {
+    "mask": 5,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ns"
+  },
+  "paths/pavers/es": {
+    "mask": 6,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "es"
+  },
+  "paths/pavers/nes": {
+    "mask": 7,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nes"
+  },
+  "paths/pavers/w": {
+    "mask": 8,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "w"
+  },
+  "paths/pavers/nw": {
+    "mask": 9,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nw"
+  },
+  "paths/pavers/ew": {
+    "mask": 10,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ew"
+  },
+  "paths/pavers/new": {
+    "mask": 11,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "new"
+  },
+  "paths/pavers/sw": {
+    "mask": 12,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "sw"
+  },
+  "paths/pavers/nsw": {
+    "mask": 13,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nsw"
+  },
+  "paths/pavers/esw": {
+    "mask": 14,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "esw"
+  },
+  "paths/pavers/nesw": {
+    "mask": 15,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nesw"
+  },
+  "paths/brick/pad": {
+    "mask": 0,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "pad"
+  },
+  "paths/brick/n": {
+    "mask": 1,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "n"
+  },
+  "paths/brick/e": {
+    "mask": 2,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "e"
+  },
+  "paths/brick/ne": {
+    "mask": 3,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ne"
+  },
+  "paths/brick/s": {
+    "mask": 4,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "s"
+  },
+  "paths/brick/ns": {
+    "mask": 5,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ns"
+  },
+  "paths/brick/es": {
+    "mask": 6,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "es"
+  },
+  "paths/brick/nes": {
+    "mask": 7,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nes"
+  },
+  "paths/brick/w": {
+    "mask": 8,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "w"
+  },
+  "paths/brick/nw": {
+    "mask": 9,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nw"
+  },
+  "paths/brick/ew": {
+    "mask": 10,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "ew"
+  },
+  "paths/brick/new": {
+    "mask": 11,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "new"
+  },
+  "paths/brick/sw": {
+    "mask": 12,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "sw"
+  },
+  "paths/brick/nsw": {
+    "mask": 13,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nsw"
+  },
+  "paths/brick/esw": {
+    "mask": 14,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "esw"
+  },
+  "paths/brick/nesw": {
+    "mask": 15,
+    "plan": 32,
+    "center": [
+      32,
+      16
+    ],
+    "outlets": "nesw"
+  }
+}

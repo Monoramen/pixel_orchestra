@@ -53,7 +53,7 @@ const KEYS: [(KeyCode, &str); 63] = {
         (Numpad7, "NUM 7"),
         (Numpad8, "NUM 8"),
         (Numpad9, "NUM 9"),
-        (Space, "ПРОБЕЛ"),
+        (Space, "Пробел"),
         (Tab, "TAB"),
         (ShiftLeft, "L SHIFT"),
         (ShiftRight, "R SHIFT"),

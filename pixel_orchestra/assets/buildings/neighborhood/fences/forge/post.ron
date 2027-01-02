@@ -1,0 +1,16 @@
+// Кованые пики на кирпичных столбах — столб.
+(
+    size: (8, 8),
+    shadow: 14,
+    body: Parts([
+        // Столбы. Центры по оси пролёта.
+        Block(at: (0, 0, 0), size: (8, 8, 41), skin: Brick),
+        Block(at: (0, 0, 0), size: (8, 8, 6), skin: Plain('Ш', 'Щ', 'x')),
+        Block(at: (0, 0, 6), size: (8, 8, 2), skin: Plain('Ч', 'Ш', 'Щ')),
+        Block(at: (0, 0, 37), size: (8, 8, 2), skin: Plain('Ш', 'Щ', 'x')),
+        Block(at: (0, 0, 41), size: (8, 8, 3), skin: Plain('Ч', 'Ш', 'Щ')),
+        Block(at: (0, 0, 44), size: (8, 8, 2), skin: Plain('a', 'i', 'm')),
+        Block(at: (1, 1, 46), size: (6, 6, 2), skin: Plain('Ч', 'Ш', 'Щ')),
+        Ball(at: (2, 2, 48), size: (4, 4, 3), skin: Plain('S', 't', 'b')),
+    ]),
+)

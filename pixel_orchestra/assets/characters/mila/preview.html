@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мила · Пиксельный Оркестр</title>
+<style>
+:root{color-scheme:dark;--ivory:#fff1d6;--copper:#e5ad65;--dim:#c4bfd5;--plum:#2b2541}
+*{box-sizing:border-box}
+body{background:#201d32;color:var(--ivory);font:16px/1.4 "Segoe UI",Arial,sans-serif;min-height:100svh;margin:0;display:grid;place-items:center;padding:20px}
+main{max-width:896px;width:100%;background:linear-gradient(140deg,#393450,#2b2541 82%);box-shadow:0 16px 42px #120d2466,inset 0 1px #ffffff13;border:1px solid #966445;border-radius:24px;padding:clamp(16px,4vw,38px)}
+header,.bar,.actions,.views,.legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.legend{justify-content:space-between}
+header{margin:0 0 24px}
+h1{font:600 38px/1.15 Georgia,serif;letter-spacing:-1px;margin:0}
+h1 small{font:400 16px "Segoe UI",sans-serif;letter-spacing:0;color:var(--dim);margin-left:10px}
+header>span,.legend{color:var(--dim);font-size:14px}
+header>span{color:var(--copper);letter-spacing:1.5px;font-size:12px;text-transform:uppercase}
+section{display:grid;grid-template-columns:1fr 185px;gap:22px}
+button,select{border:1px solid #756889;border-radius:12px;font:inherit;font-size:15px;color:var(--ivory);background:#302a44;padding:10px 14px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--copper);outline-offset:2px}
+button:hover,select:hover{background:#48415f}
+button[aria-pressed=true]{background:#f4e6cb;color:#2b2541;border-color:#ffdc8c;box-shadow:inset 0 -2px #d7bf9f}
+.actions{display:grid;gap:6px}
+.actions button{text-align:left;display:flex;align-items:center;gap:16px}
+.actions small{color:var(--copper);font-variant-numeric:tabular-nums}
+.actions [aria-pressed=true] small{color:#764637}
+.stage{border:1px solid #201d32;border-radius:14px;box-shadow:inset 0 2px 5px #1a122677;overflow:hidden;background:#262239;display:grid;place-items:center;min-width:0}
+canvas{image-rendering:pixelated;width:100%;height:auto;max-width:600px;display:block}
+.views{display:grid;grid-template-columns:repeat(8,1fr);margin:16px 0}
+.views button{padding:5px;height:48px;display:grid;place-items:center;font-size:22px;line-height:1}
+.bar{padding-top:17px;border-top:1px solid #6d5870}
+#pause{min-width:96px;background:#e5ad65;color:#2b2541;border-color:#e5ad65;font-weight:600}
+input{flex:1;min-width:75px;accent-color:#e5ad65}
+output{font-variant-numeric:tabular-nums;text-align:center;min-width:60px}
+.legend{margin-top:14px}
+@media(max-width:700px){body{padding:8px}section{grid-template-columns:1fr;gap:10px}.actions{display:flex}.actions button{flex:auto;justify-content:center;padding:8px 10px}.actions small{display:none}.views{gap:4px}.bar{gap:6px}.bar input{order:9;flex-basis:100%}h1{font-size:32px}header{margin-bottom:12px}header>span{font-size:10px}.legend{font-size:12px}}
+</style>
+<main>
+<header><h1>Мила <small>Гитара</small></h1><span>Пиксельный Оркестр</span></header>
+<section><div class="stage"><canvas width="108" height="72" aria-label="Анимация Милы"></canvas></div><div class="actions" aria-label="Движение"></div></section>
+<div class="views" aria-label="Направление взгляда"></div>
+<div class="bar"><button id="pause">Пауза</button><button id="prev" aria-label="Предыдущий кадр">−1</button><button id="next" aria-label="Следующий кадр">+1</button><input type="range" min="0" value="0" aria-label="Кадр"><output></output>
+<select aria-label="Скорость"><option value=".25">¼ ×</option><option value=".5">½ ×</option><option value="1" selected>1 ×</option><option value="2">2 ×</option></select></div>
+<div class="legend"><span id="info"></span><span>48 × 48 px · 8 ракурсов</span></div>
+</main>
+<script>
+const meta={"name":"Мила","frame":[48,48],"anchor":[24,40],"views":["front","front_right","right","back_right","back","back_left","left","front_left"],"shadow":"shadow.png","clips":{"idle":{"file":"idle.png","frames":6,"fps":4,"loop_from":0},"walk":{"file":"walk.png","frames":8,"fps":10,"loop_from":0},"run":{"file":"run.png","frames":8,"fps":16,"loop_from":0},"jump":{"file":"jump.png","frames":3,"fps":16,"loop_from":null,"timeline":[0,0,0,1,1,1,1,1,2,2,2],"height":[0,4,7,10,11,12,11,10,7,4,0]},"wait":{"file":"wait.png","frames":16,"fps":6,"loop_from":0},"dance":{"file":"dance.png","frames":16,"fps":12,"loop_from":0},"play":{"file":"play.png","frames":12,"fps":12,"loop_from":4}}},images={"idle":"idle.png","walk":"walk.png","run":"run.png","jump":"jump.png","wait":"wait.png","dance":"dance.png","play":"play.png","shadow":"shadow.png","ground":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGwAAABICAYAAAATWxDtAAAEbUlEQVR42u1azWoXMRCf1/EJvAk9iD0IRbBYehZ6EEGwvoAU0ZsHTx7EB9B78QXEq2ff5S8ppIR0kp1J5iPZ5jB0/7uZz9/MZLJbePDo6GBFj9+9MOGP66z0afFjBAuwBdgCbC+AeZNGAC3tCuvuFWCzJkIqH44uTg4p7SGDc5+CXRL+UXzN70fd4e/TN89uKLcPo2JLzJ16eHbcTUGWBH8a6Jxq/LVA1PhqAW3V10shBhHs8BukBHMCkf6mBAIDzhqw3O6SXRqU6jUBjMKHVaVW4EsAbD0P1ylI8Tmn1fUSSJVtem3pABY4TcCw35gcreoDTmC5QFgDp2WHtR8lsG/GesyQdLLBDK9lD9Yyeg31BMyjYzS1RCooLROPdOZyWpUEkCW+lj0tj+VWbKGFaZRWNQpgMV4WQwhYln7Jod7Nv3U9977W8MIC7Pnbs4MmhUTQ1uFNFB85caitRQF7/dk3AKn+i6vz3QOeU83nO4Adv3ziaqy3fqnASiQcxgv3NYupXYS6ziqG4Jl9XjqpVRzXeW8R5D1M2lBLxzHw4r3w99+vD7fX0S6Mp6dF5/IkqrW4h0nvJb3yohMSoF99P72VZbVnYnqoHSH1GTDm0rV3K5QMLiZrpNaX2okCNvtU1htsqWSgJCzV1mBTbhdIVo1GhlJkeh0FWrpJb2XDyOcnDyCsp1uujzDTIVQzwJKtTNNu2FvGaldCAA3z6e+fa5NjDkica0asTI2KLbWv9JjASYB4FnStsNZApc7GbNUes3sTLq0q7l6UgsyxAzjlSVmDKd/iS59HR0Z/CdxSVRJDFWwxBgACtQZwiw973qLL49DrkVSwp4GA0uq22o/1vpzqw7aFO4Dt7dNKa6X1vI6T2D/TpKu1W9gSNBOgLS1qVP9KvkzdEqW/5s5AsA7F9wiwvf/Dyy4A427qWgFpeRXUa98I38ugZkRtkrGa4rCAShxaZx1oTMd67S/G1CD2+pz+H4h1y4aRe3/PF+baP9bM+IYj+gMzbtwtr7tGOKhjaylfG1J/YBQgWlqMtn1bNnESI13bYzcJMO3AcCvCIpEsq5T1eeXL5fkhpZBV+T0LstKb6onXFN1ecckJrr9eHhbNQwuwvQH2+8f74Z3g2Ojlj4TeIANGM6pFZ9RL0T9DAtZshtGziks/P75SWYvxlfjD/RY7KDwweivhBLoFgFbQvJINtLNYIygztrWhp0TNgObgbyWDNrhWFRr1gIVx3J6+Kq6xwno35VkGGq69ngkClgZ6BkYryKUJT0sfjDgtLVKYEi3OO6MMByPtkaAV2NEPzRSbvc51NRnQ6lSrYWlQtECdbWrkHE3W2/rZ9rCej3a9z60/EvbYU+LF7kv6kcuCi08nhxJdfTs91J5TKZUTr6Vk99pb4snvb8nm6ubKj2tAwhmrYIbfNTl5MljZqZHQJQIvI7ccoGYcFzTJJOTKkdABo7WilqzTznrPxCUBJmlsrQo0Aterz2sPoz5bgC3AFmALsAXYAmxWwP4Dg+jnLFUCcgYAAAAASUVORK5CYII="}
+const $=k=>document.querySelector(k),ctx=$('canvas').getContext('2d'),names=Object.keys(meta.clips)
+new ResizeObserver(([item])=>{
+ const zoom=Math.max(1,Math.floor(item.contentRect.width/108))
+ $('canvas').style.width=zoom*108+'px'
+}).observe($('.stage'))
+const actions=['Стоит','Идёт','Бежит','Прыгает','Ждёт','Танцует','Играет'],directions=['Анфас','Вправо к нам','Вправо','Вправо от нас','Спиной','Влево от нас','Влево','Влево к нам']
+let act=6,v=1,step=0,time=0,last=0,paused=matchMedia('(prefers-reduced-motion: reduce)').matches,ready=false
+function button(parent,text,title,fn){
+ const b=document.createElement('button');b.innerHTML=text;b.setAttribute('aria-label',title);b.title=title;b.onclick=fn;$(parent).append(b)
+}
+actions.forEach((text,i)=>button('.actions','<small>0'+(i+1)+'</small>'+text,text,()=>{act=i;step=0;time=0;draw()}))
+Array.from('↓↘→↗↑↖←↙').forEach((text,i)=>button('.views',text,directions[i],()=>{v=i;draw()}))
+const clip=()=>meta.clips[names[act]],count=()=>clip().timeline?.length||clip().frames
+function draw(){
+ if(!ready)return
+ const k=names[act],c=clip(),frame=c.timeline?.[step]??step,h=c.height?.[step]||0
+ ctx.drawImage(images.ground,0,0)
+ ctx.drawImage(images.shadow,30,14)
+ ctx.drawImage(images[k],frame*48,v*48,48,48,30,14-h,48,48)
+ $('.actions').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',act===i))
+ $('.views').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',v===i))
+ $('input').max=count()-1;$('input').value=step
+ $('output').textContent=(step+1)+' / '+count()
+ $('#pause').textContent=paused?'Пуск':'Пауза'
+ $('#info').textContent=directions[v]+' · '+c.fps+' кадр/с'+(k==='play'?(frame<4?' · Достаёт гитару':' · Играет'):'')
+}
+function move(i){paused=true;step=(i+count())%count();time=0;draw()}
+$('input').oninput=e=>move(+e.target.value)
+$('#prev').onclick=()=>move(step-1);$('#next').onclick=()=>move(step+1)
+$('#pause').onclick=()=>{paused=!paused;draw()}
+function tick(now){
+ if(!paused){
+   time+=Math.min(now-last,100)*Number($('select').value)*clip().fps/1000
+   if(time>=1){
+    let n=Math.floor(time);time-=n
+    while(n-->0){step++;if(step>=count())step=clip().loop_from??0}
+    draw()
+   }
+ }
+ last=now;requestAnimationFrame(tick)
+}
+Promise.all(Object.entries(images).map(async ([key,uri])=>{let img=new Image;img.src=uri;await img.decode();images[key]=img})).then(()=>{ready=true;draw();requestAnimationFrame(tick)})
+</script>
+</html>

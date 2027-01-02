@@ -4243,6 +4243,7 @@ dependencies = [
 name = "pixel_orchestra"
 version = "0.1.0"
 dependencies = [
+ "audioadapter-buffers",
  "bevy",
  "bevy_seedling",
  "midly",
@@ -4250,6 +4251,7 @@ dependencies = [
  "ron",
  "serde",
  "synth_engine",
+ "windows",
 ]
 
 [[package]]

@@ -85,6 +85,10 @@ pub enum Clip {
     Conduct,
     /// Номер кадра — наклон вперёд, считая от единицы: удар ведёт общая поза героя.
     Chop,
+    /// Переносит вес на одну ногу и постукивает носком.
+    Wait,
+    /// Два притопа с попеременным взмахом рук.
+    Dance,
 }
 
 /// Столько кадров музыкант достаёт инструмент, и столько же убирает.
@@ -93,7 +97,7 @@ pub const DRAW_FRAMES: usize = 4;
 pub const STRUM_FRAMES: usize = 8;
 
 impl Clip {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Idle,
         Self::Walk,
         Self::Run,
@@ -104,6 +108,8 @@ impl Clip {
         Self::Jump,
         Self::Conduct,
         Self::Chop,
+        Self::Wait,
+        Self::Dance,
     ];
 
     pub fn frames(self) -> usize {
@@ -113,6 +119,7 @@ impl Clip {
             Self::Play => DRAW_FRAMES + STRUM_FRAMES,
             Self::Jump => 3,
             Self::Chop => 5,
+            Self::Wait | Self::Dance => 16,
         }
     }
 }
@@ -216,6 +223,8 @@ impl Pose {
             Clip::Jump => pose.jump(frame, view),
             Clip::Conduct => pose.conduct(part),
             Clip::Chop => pose.chop(frame, view),
+            Clip::Wait => pose.wait(frame, view),
+            Clip::Dance => pose.dance(frame, view),
         }
         pose
     }
@@ -404,6 +413,54 @@ impl Pose {
         self.head = IVec2::new([1, 1, 1, 0, 0, 1][frame], [0, 0, 1, 1, 1, 0][frame]);
         self.face = Face::Shut;
         self.sway = [0.0, 0.4, 0.8, 1.0, 0.8, 0.4][frame];
+    }
+
+    fn wait(&mut self, frame: usize, view: View) {
+        // Взгляд на носок, два коротких притопа и взгляд вдаль.
+        let lean = [0, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 0, 0, 0, 0][frame];
+        let tap = [
+            0., 0., 0., 0., 1., 3., 2., 0., 1., 3., 2., 0., 0., 0., 0., 0.,
+        ][frame];
+        let side = view.is_side();
+        self.chest.x = if side { lean } else { -lean };
+        self.head.y = i32::from((3..=10).contains(&frame));
+        self.head.x = i32::from((11..=14).contains(&frame));
+        self.feet[1] += Vec2::new(1.5 * lean as f32, tap);
+        let hip = if side { (-2.0, 5.0) } else { (2.0, 5.0) };
+        self.hands[0] = self.hands[0].lerp(hip.into(), lean as f32 * 0.5);
+        self.hands[1].y -= tap * 0.45;
+        self.sway = lean as f32 * 0.6;
+        if frame == 2 || frame == 11 {
+            self.face = Face::Shut;
+        }
+    }
+
+    fn dance(&mut self, frame: usize, view: View) {
+        // На сильную долю приседаем, на слабую выносим колено и противоположную руку.
+        let step = frame % 8;
+        let leg = frame / 8;
+        let lift = [0., 0.2, 0.65, 1., 1., 0.7, 0.3, 0.][step];
+        let swing = (TAU * self.ripple).sin();
+        self.hips = [1, 0, -1, -1, -1, 0, 0, 1][step];
+        // В профиль перенос веса виден слабее. Голова немного отстаёт.
+        let width = if view.is_side() { 1.0 } else { 2.0 };
+        self.chest.x = (width * swing).round() as i32;
+        self.head.x = (TAU * self.ripple - 0.7).sin().round() as i32;
+        self.feet[leg] = Vec2::new(5.0, 6.0) * lift;
+        self.feet[1 - leg] = Vec2::new(-1.5 * lift, 0.0);
+        let out = match view.angle() {
+            Angle::HalfFront => [1.0, -1.0],
+            _ => [-1.0, 1.0],
+        };
+        for (i, sign) in out.into_iter().enumerate() {
+            let wave = if i == leg { -swing.abs() } else { swing.abs() };
+            self.hands[i] = Vec2::new(sign * (7.5 - wave.abs() * 3.0), 1.0 - 7.0 * wave);
+            self.elbows[i] = sign;
+        }
+        self.face = Face::Glad;
+        self.sway = -2.0 * swing;
+        self.stream = 0.3 + lift * 0.3;
+        self.lift = (lift * 2.0) as i32;
     }
 
     fn celebrate(&mut self, frame: usize, view: View) {

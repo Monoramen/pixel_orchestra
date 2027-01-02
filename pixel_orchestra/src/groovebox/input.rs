@@ -1,11 +1,15 @@
 //! Управление прибором: мышь, клавиатура и геймпад.
 
-use bevy::{input::mouse::AccumulatedMouseScroll, prelude::*, window::PrimaryWindow};
+use bevy::{
+    input::{InputSystems, mouse::AccumulatedMouseScroll},
+    prelude::*,
+    window::PrimaryWindow,
+};
 use bevy_seedling::prelude::{Audio, AudioTime};
 use synth_engine::ParamId;
 
 use super::{
-    Finger, Groovebox,
+    Finger, Groovebox, deck,
     layout::{Button, Page, SLIDER, TOGGLE, Target},
 };
 use crate::{
@@ -15,6 +19,7 @@ use crate::{
     sequencer::{Sequencer, StepAt, step_seconds},
     song::{Song, TRACKS},
     state::{GameState, in_world},
+    synth::Delay,
     ui::contains,
 };
 
@@ -22,7 +27,7 @@ use crate::{
 const FULL_TURN: f32 = 70.0;
 
 /// Последняя — для гостя.
-const PAD_KEYS: [KeyCode; TRACKS + 1] = [
+pub const PAD_KEYS: [KeyCode; TRACKS + 1] = [
     KeyCode::Digit1,
     KeyCode::Digit2,
     KeyCode::Digit3,
@@ -33,7 +38,7 @@ const PAD_KEYS: [KeyCode; TRACKS + 1] = [
 ];
 
 /// Клавиши компьютера как пианино: нижний ряд — белые, над ним чёрные. Место — номер клавиши.
-const PIANO: [KeyCode; 17] = [
+pub const PIANO: [KeyCode; 17] = [
     KeyCode::KeyZ,
     KeyCode::KeyS,
     KeyCode::KeyX,
@@ -67,6 +72,10 @@ pub struct Focus {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HandleInput;
 
+/// Игра вживую: раньше всего остального в кадре.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PlayLive;
+
 /// Клавиши, занятые в приборе, кроме общих для всех экранов. Действия мира на них молчат.
 pub fn uses(input: Input) -> bool {
     match input {
@@ -92,12 +101,18 @@ impl Plugin for InputPlugin {
             .add_systems(
                 Update,
                 (
-                    (use_mouse, use_wheel, use_buttons, use_piano)
-                        .run_if(in_state(GameState::Groovebox)),
+                    (use_mouse, use_wheel, use_buttons).run_if(in_state(GameState::Groovebox)),
                     toggle.run_if(in_world),
                 )
                     .chain()
                     .in_set(HandleInput),
+            )
+            .add_systems(
+                PreUpdate,
+                use_piano
+                    .in_set(PlayLive)
+                    .after(InputSystems)
+                    .run_if(in_state(GameState::Groovebox).or_else(deck::is_open)),
             )
             .add_systems(OnEnter(GameState::Groovebox), pick_up)
             .add_systems(OnExit(GameState::Groovebox), let_go);
@@ -112,7 +127,9 @@ fn toggle(
     mut next: ResMut<NextState<GameState>>,
 ) {
     let is_open = *state.get() == GameState::Groovebox;
-    let clicked = mouse.just_pressed(MouseButton::Left)
+    // Кнопки в углу видны, пока открыта сетка или прибор, а с прогулки их открывает `hud`.
+    let clicked = matches!(state.get(), GameState::Sequencer | GameState::Groovebox)
+        && mouse.just_pressed(MouseButton::Left)
         && cursor_in_corner(&window, *state.get(), Corner::TopRight)
             .is_some_and(|point| contains(TOGGLE, point));
     let pressed = controls.just_pressed(Action::Groovebox) || (is_open && controls.back_pressed());
@@ -147,10 +164,10 @@ fn let_go(mut song: ResMut<Song>, mut groovebox: ResMut<Groovebox>, mut focus: R
     focus.holding = false;
 }
 
-/// Слышимый шаг и сколько его уже прошло.
-fn current_step(sequencer: &Sequencer, now: f64) -> Option<(StepAt, f64)> {
+/// Слышимый шаг и сколько его уже прошло. `heard` — момент, который слышен сейчас.
+pub fn current_step(sequencer: &Sequencer, heard: f64) -> Option<(StepAt, f64)> {
     let step = sequencer.current()?;
-    let passed = (now - step.seconds) / step_seconds(step.bpm);
+    let passed = (heard - step.seconds) / step_seconds(step.bpm);
     Some((step, passed))
 }
 
@@ -162,6 +179,7 @@ fn press(
     sequencer: &mut Sequencer,
     backpack: &Backpack,
     now: f64,
+    heard: f64,
 ) {
     song.finish_turn();
     match target {
@@ -176,10 +194,10 @@ fn press(
         }
         Target::Family(family) => groovebox.open_family(song, family),
         Target::Key(_) | Target::Fret(..) => {
-            press_note(target, groovebox, song, current_step(sequencer, now));
+            press_note(target, groovebox, song, current_step(sequencer, heard));
         }
         Target::Model(index) => {
-            groovebox.press_model(song, index, current_step(sequencer, now));
+            groovebox.press_model(song, index, current_step(sequencer, heard));
         }
         Target::Chord(root) => groovebox.choose_chord(song, root, sequencer.is_playing()),
         Target::Quality => groovebox.change_quality(song, sequencer.is_playing()),
@@ -238,6 +256,7 @@ fn use_mouse(
     window: Single<&Window, With<PrimaryWindow>>,
     state: Res<State<GameState>>,
     clock: Res<Time<Audio>>,
+    delay: Res<Delay>,
     backpack: Res<Backpack>,
     mut groovebox: ResMut<Groovebox>,
     mut song: ResMut<Song>,
@@ -268,6 +287,7 @@ fn use_mouse(
                 &mut sequencer,
                 &backpack,
                 clock.now().0,
+                delay.heard(&clock),
             );
             hand.drag = target.param(groovebox.page).map(|param| Drag {
                 param,
@@ -287,7 +307,7 @@ fn use_mouse(
         if let Some(note) = target.filter(|target| target.is_note())
             && hand.note != target
         {
-            let now = current_step(&sequencer, clock.now().0);
+            let now = current_step(&sequencer, delay.heard(&clock));
             press_note(note, &mut groovebox, &mut song, now);
         }
     } else if let (Some(_), Some(to)) = (groovebox.stroke, point) {
@@ -341,6 +361,7 @@ fn use_buttons(
     keyboard: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
     clock: Res<Time<Audio>>,
+    delay: Res<Delay>,
     backpack: Res<Backpack>,
     mut groovebox: ResMut<Groovebox>,
     mut song: ResMut<Song>,
@@ -423,22 +444,24 @@ fn use_buttons(
             &mut sequencer,
             &backpack,
             clock.now().0,
+            delay.heard(&clock),
         );
         groovebox.stroke = None;
     }
 }
 
 /// Ноты с клавиатуры компьютера. Клавиша звучит, пока её держат.
-fn use_piano(
+pub fn use_piano(
     keyboard: Res<ButtonInput<KeyCode>>,
     clock: Res<Time<Audio>>,
+    delay: Res<Delay>,
     mut groovebox: ResMut<Groovebox>,
     mut song: ResMut<Song>,
     sequencer: Res<Sequencer>,
 ) {
     for (index, key) in PIANO.into_iter().enumerate() {
         if keyboard.just_pressed(key) {
-            let now = current_step(&sequencer, clock.now().0);
+            let now = current_step(&sequencer, delay.heard(&clock));
             groovebox.press_key(&mut song, Finger::Keyboard(key), index, now);
         }
         if keyboard.just_released(key) {

@@ -1,9 +1,10 @@
-//! Настройки по разделам: герой, графика, звук и управление. Открываются с поляны и с паузы
+//! Настройки по вкладкам: персонажи, графика и звук, сочинитель, управление. Открываются с главного экрана и с паузы
 //! и возвращают туда же. Мир под ними стоит.
 
 mod input;
 mod layout;
 mod view;
+mod wish;
 
 use bevy::{prelude::*, state::state::PreviousState};
 
@@ -11,6 +12,7 @@ use crate::{
     art::{skin::Skin, style::Style},
     camera::FullScreen,
     controls::{Action, Bindings, Input},
+    song::ramon::composer::Wishes,
     state::GameState,
     synth::{Loudness, Sounds},
     ui::{Choice, PENTATONIC},
@@ -27,25 +29,25 @@ enum Sound {
     Knock,
 }
 
-/// Открытый раздел. Кто открывает настройки, выбирает его заранее.
+/// Открытая вкладка. Кто открывает настройки, выбирает её заранее.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
     Hero,
     #[default]
     Graphics,
-    Sound,
+    Composer,
     Controls,
 }
 
 impl Tab {
-    const ALL: [Self; 4] = [Self::Hero, Self::Graphics, Self::Sound, Self::Controls];
+    const ALL: [Self; 4] = [Self::Hero, Self::Graphics, Self::Composer, Self::Controls];
 
     fn name(self) -> &'static str {
         match self {
-            Self::Hero => "ГЕРОЙ",
-            Self::Graphics => "ГРАФИКА",
-            Self::Sound => "ЗВУК",
-            Self::Controls => "УПРАВЛЕНИЕ",
+            Self::Hero => "Персонажи",
+            Self::Graphics => "Графика и звук",
+            Self::Composer => "Сочинитель",
+            Self::Controls => "Управление",
         }
     }
 }
@@ -131,6 +133,7 @@ impl Plugin for SettingsPlugin {
         .init_resource::<Loudness>()
         .init_resource::<FullScreen>()
         .init_resource::<Bindings>()
+        .init_resource::<Wishes>()
         .init_resource::<Sounds>()
         .add_plugins((input::InputPlugin, view::ViewPlugin))
         .add_systems(OnEnter(GameState::Settings), open)

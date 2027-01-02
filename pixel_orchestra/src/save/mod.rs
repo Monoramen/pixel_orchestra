@@ -2,7 +2,7 @@
 //! План сохранения миров — в `docs/Menu.md`.
 
 mod album;
-mod file;
+pub(crate) mod file;
 pub(crate) use album::load_album;
 
 use std::path::PathBuf;
@@ -14,6 +14,7 @@ use crate::{
     art::{skin::Skin, style::Style},
     camera::FullScreen,
     controls::{Bindings, Names},
+    song::ramon::composer::Wishes,
     synth::Loudness,
 };
 
@@ -29,6 +30,8 @@ struct Settings {
     /// Ступень громкости от нуля.
     loudness: usize,
     full_screen: bool,
+    /// Что выбрано в меню сочинителя.
+    composer: Wishes,
     keys: Names,
     pads: Names,
 }
@@ -39,6 +42,7 @@ impl Settings {
         style: Style,
         loudness: Loudness,
         full_screen: FullScreen,
+        composer: Wishes,
         bindings: &Bindings,
     ) -> Self {
         let (keys, pads) = bindings.names();
@@ -47,6 +51,7 @@ impl Settings {
             style,
             loudness: loudness.level(),
             full_screen: full_screen.0,
+            composer,
             keys,
             pads,
         }
@@ -56,7 +61,14 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         let bindings = Bindings::default();
-        Self::new(default(), default(), default(), default(), &bindings)
+        Self::new(
+            default(),
+            default(),
+            default(),
+            default(),
+            default(),
+            &bindings,
+        )
     }
 }
 
@@ -88,6 +100,7 @@ impl Plugin for SavePlugin {
             .insert_resource(settings.style)
             .insert_resource(loudness)
             .insert_resource(FullScreen(settings.full_screen))
+            .insert_resource(settings.composer.checked())
             .insert_resource(Bindings::from_names(&settings.keys, &settings.pads));
         if let Some(path) = path {
             app.insert_resource(Saved {
@@ -105,6 +118,7 @@ fn write(
     style: Res<Style>,
     loudness: Res<Loudness>,
     full_screen: Res<FullScreen>,
+    composer: Res<Wishes>,
     bindings: Res<Bindings>,
     mut saved: ResMut<Saved>,
 ) {
@@ -112,11 +126,12 @@ fn write(
         || style.is_changed()
         || loudness.is_changed()
         || full_screen.is_changed()
+        || composer.is_changed()
         || bindings.is_changed();
     if !changed {
         return;
     }
-    let now = Settings::new(*skin, *style, *loudness, *full_screen, &bindings);
+    let now = Settings::new(*skin, *style, *loudness, *full_screen, *composer, &bindings);
     // В первом кадре менять было некому: слова `minstrel` и `painted` при запуске файл не трогают.
     let before = saved.settings.replace(now.clone());
     if before.is_some_and(|before| before != now)

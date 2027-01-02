@@ -24,8 +24,14 @@ const HEADROOM: f32 = 2.0;
 const ONE_STRUM: f32 = 0.09;
 /// Полутонов при полной глубине LFO.
 const LFO_PITCH: f32 = 12.0;
+/// За столько секунд присевшая дорожка проходит почти две трети пути назад.
+const DUCK_SECONDS: f32 = 0.14;
 /// Первая ручка каждого LFO.
-const LFO_KNOBS: [usize; 2] = [ParamId::Lfo1Speed.index(), ParamId::Lfo2Speed.index()];
+const LFO_KNOBS: [usize; 3] = [
+    ParamId::Lfo1Speed.index(),
+    ParamId::Lfo2Speed.index(),
+    ParamId::Lfo3Speed.index(),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilterType {
@@ -36,15 +42,25 @@ pub enum FilterType {
     Band,
     High,
     Notch,
+    /// ВЧ, 24 дБ на октаву.
+    High24,
+    /// Гребёнка: звук отзывается на самого себя, срез задаёт высоту отзвука.
+    Comb,
+    /// Голос: срез ведёт от У через О, А и Э к И.
+    Vowel,
 }
 
 impl FilterType {
-    pub const ALL: [Self; 5] = [
+    /// Новые фильтры дописывать в конец: номера лежат в сохранённых песнях.
+    pub const ALL: [Self; 8] = [
         Self::Low12,
         Self::Low24,
         Self::Band,
         Self::High,
         Self::Notch,
+        Self::High24,
+        Self::Comb,
+        Self::Vowel,
     ];
 }
 
@@ -55,7 +71,7 @@ pub(crate) struct Track {
     voices: [Voice; VOICES],
     cabinet: Cabinet,
     fx: guitar_fx::GuitarFx,
-    lfos: [Lfo; 2],
+    lfos: [Lfo; 3],
     /// Положения ручек от 0 до 1.
     params: [f32; ParamId::COUNT],
     /// Значения, которые действуют до следующей ноты.
@@ -65,6 +81,8 @@ pub(crate) struct Track {
     last_key: u8,
     notes: u32,
     bend: f32,
+    /// Насколько дорожка сейчас присела, от 0 до 1.
+    duck: f32,
     /// Педаль нажата.
     pedal: bool,
     left: Smooth,
@@ -82,13 +100,18 @@ impl Track {
             voices: voices(kit.machine, sample_rate, seed),
             cabinet: Cabinet::new(sample_rate),
             fx: guitar_fx::GuitarFx::new(sample_rate),
-            lfos: [Lfo::new(seed), Lfo::new(!seed)],
+            lfos: [
+                Lfo::new(seed),
+                Lfo::new(!seed),
+                Lfo::new(seed.rotate_left(13)),
+            ],
             params: kit.params,
             locks: [None; ParamId::COUNT],
             units: [0.0; ParamId::COUNT],
             last_key: BASE_KEY,
             notes: 0,
             bend: 0.0,
+            duck: 0.0,
             pedal: false,
             left: Smooth::new(sample_rate),
             right: Smooth::new(sample_rate),
@@ -229,6 +252,11 @@ impl Track {
         self.changed = true;
     }
 
+    pub fn duck(&mut self, depth: f32) {
+        self.duck = self.duck.max(depth);
+        self.changed = true;
+    }
+
     pub fn set_param(&mut self, param: ParamId, value: f32) {
         self.params[param.index()] = value;
         self.changed = true;
@@ -259,8 +287,8 @@ impl Track {
         let mut moved = positions;
         let mut units = self.units;
         let mut semitones = self.bend;
-        // Второй LFO считается раньше: он умеет управлять первым.
-        for index in [1, 0] {
+        // Старший LFO считается раньше: он умеет управлять младшими.
+        for index in [2, 1, 0] {
             let knobs = &units[LFO_KNOBS[index]..LFO_KNOBS[index] + 8];
             let (destination, depth) = (choose(&Destination::ALL, knobs[3]), knobs[7]);
             let settings = LfoSettings::new(knobs);
@@ -280,7 +308,8 @@ impl Track {
         for voice in &mut self.voices {
             voice.update(&units, semitones, passed as f32);
         }
-        let gain = level_gain(moved[ParamId::Level.index()]);
+        self.duck *= (-passed as f32 / DUCK_SECONDS).exp();
+        let gain = level_gain(moved[ParamId::Level.index()]) * (1.0 - self.duck);
         if self.kind == MachineKind::Guitar {
             self.fx.update(units[ParamId::Knob6.index()]);
         }

@@ -23,13 +23,15 @@ use crate::{
 pub struct Focus {
     pub target: Target,
     pub visible: bool,
+    /// Что под мышью: об этом рассказывает строка подсказки.
+    pub hover: Option<Target>,
 }
 
 impl Focus {
     /// Когда дорожки сменились высотами или наоборот, рамка переходит на похожее место.
     fn follow(&mut self, view: View, track: usize) {
         self.target = match (view, self.target) {
-            (View::Notes, Target::Track(_)) => Target::Rung(0),
+            (View::Notes, Target::Track(_) | Target::Estate(_)) => Target::Rung(0),
             (View::Notes, Target::Cell { step, .. }) => Target::Note { rung: 0, step },
             (View::Tracks, Target::Rung(_) | Target::Button(Button::Done)) => Target::Track(track),
             (View::Tracks, Target::Note { step, .. }) => Target::Cell { track, step },
@@ -52,6 +54,10 @@ struct Desk<'w> {
 
 impl Desk<'_> {
     fn press(&mut self, target: Target) {
+        if target == Target::Button(Button::Close) {
+            self.next.set(GameState::Explore);
+            return;
+        }
         let finds = Finds {
             backpack: &self.backpack,
             phrases: &self.phrases,
@@ -127,6 +133,7 @@ impl Plugin for InputPlugin {
             .insert_resource(Focus {
                 target: Target::Cell { track: 0, step: 0 },
                 visible: false,
+                hover: None,
             })
             .add_systems(
                 Update,
@@ -158,7 +165,9 @@ fn toggle_grid(
         sequencer.show_tracks();
         return;
     }
-    let clicked = mouse.just_pressed(MouseButton::Left)
+    // Кнопки в углу видны, пока открыта сетка или прибор, а с прогулки их открывает `hud`.
+    let clicked = matches!(state.get(), GameState::Sequencer | GameState::Groovebox)
+        && mouse.just_pressed(MouseButton::Left)
         && cursor_in_corner(&window, *state.get(), Corner::TopRight)
             .is_some_and(|point| contains(TOGGLE, point));
     let pressed = controls.just_pressed(Action::Grid) || (is_open && controls.back_pressed());
@@ -193,6 +202,7 @@ fn use_mouse(
 ) {
     let point = cursor_in_corner(&window, *state.get(), Corner::Panel);
     let target = point.and_then(|point| Target::at(point, desk.sequencer.view));
+    focus.hover = target;
 
     if mouse.just_pressed(MouseButton::Left) {
         focus.visible = false;
@@ -311,6 +321,7 @@ mod tests {
                 let mut focus = Focus {
                     target,
                     visible: true,
+                    hover: None,
                 };
                 focus.follow(to, 4);
                 assert!(Target::all(to).any(|shown| shown == focus.target));

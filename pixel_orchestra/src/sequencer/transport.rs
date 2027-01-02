@@ -36,6 +36,8 @@ pub struct StepAt {
 pub struct Transport {
     tempo: usize,
     score_bpm: Option<u32>,
+    /// Тональность партитуры, в полутонах от до мажора.
+    score_shift: i8,
     /// Задаёт обычную скорость и высоту.
     biome: Biome,
     playback: Option<Playback>,
@@ -55,6 +57,7 @@ impl Default for Transport {
         Self {
             tempo: DEFAULT_TEMPO,
             score_bpm: None,
+            score_shift: 0,
             biome: Biome::default(),
             playback: None,
         }
@@ -84,7 +87,7 @@ impl Transport {
     pub fn current_shift(&self) -> i8 {
         match &self.playback {
             Some(playback) => playback.next.shift,
-            None => self.biome.shift(),
+            None => self.chosen_shift(),
         }
     }
 
@@ -94,8 +97,21 @@ impl Transport {
         (base * TEMPOS[self.tempo] + 50) / 100
     }
 
+    fn chosen_shift(&self) -> i8 {
+        self.biome.shift() + self.score_shift
+    }
+
+    pub(super) fn set_score_shift(&mut self, shift: i8) {
+        self.score_shift = shift;
+    }
+
     pub(super) fn set_score_bpm(&mut self, bpm: Option<u32>) {
         self.score_bpm = bpm;
+    }
+
+    /// `None` — обычная скорость.
+    pub(super) fn set_tempo(&mut self, tempo: Option<usize>) {
+        self.tempo = tempo.unwrap_or(DEFAULT_TEMPO).min(TEMPOS.len() - 1);
     }
 
     pub fn slower(&mut self) {
@@ -116,7 +132,7 @@ impl Transport {
                 step: 0,
                 seconds: now + START_DELAY,
                 bpm: self.chosen_bpm(),
-                shift: self.biome.shift(),
+                shift: self.chosen_shift(),
             },
             upcoming: VecDeque::new(),
             current: None,
@@ -143,7 +159,7 @@ impl Transport {
     ///
     /// Если игра надолго замерла, пропущенные шаги молчат, но ритм не сбивается.
     pub fn advance(&mut self, now: f64) -> Vec<StepAt> {
-        let (bpm, shift) = (self.chosen_bpm(), self.biome.shift());
+        let (bpm, shift) = (self.chosen_bpm(), self.chosen_shift());
         let Some(playback) = &mut self.playback else {
             return Vec::new();
         };
@@ -170,10 +186,17 @@ impl Transport {
                 ..step
             };
         }
-        while let Some(step) = playback.upcoming.pop_front_if(|step| step.seconds <= now) {
+        due
+    }
+
+    /// До колонок дошёл момент `heard`: он отстаёт от часов на задержку устройства.
+    pub fn hear(&mut self, heard: f64) {
+        let Some(playback) = &mut self.playback else {
+            return;
+        };
+        while let Some(step) = playback.upcoming.pop_front_if(|step| step.seconds <= heard) {
             playback.current = Some(step);
         }
-        due
     }
 }
 
@@ -301,12 +324,17 @@ mod tests {
     fn cursor_shows_the_audible_step() {
         let mut transport = Transport::default();
         transport.start(0.0);
-        transport.advance(0.0);
-        assert_eq!(transport.current(), None);
-        transport.advance(START_DELAY + 0.001);
-        assert_eq!(transport.current().map(|s| s.step), Some(0));
-        transport.advance(START_DELAY + step_seconds(90) + 0.001);
-        assert_eq!(transport.current().map(|s| s.step), Some(1));
+        let hear = |transport: &mut Transport, now, delay| {
+            transport.advance(now);
+            transport.hear(now - delay);
+            transport.current().map(|step| step.step)
+        };
+        let second = START_DELAY + step_seconds(90) + 0.001;
+        assert_eq!(hear(&mut transport, 0.0, 0.0), None);
+        assert_eq!(hear(&mut transport, START_DELAY + 0.001, 0.0), Some(0));
+        // Наушники отстают: второй шаг уже играет, а слышен ещё первый.
+        assert_eq!(hear(&mut transport, second, 0.05), Some(0));
+        assert_eq!(hear(&mut transport, second, 0.0), Some(1));
         transport.stop();
         assert_eq!(transport.current(), None);
     }

@@ -19,7 +19,7 @@ use crate::{
     phrases::{Phrases, Step, chord},
     song::{Heard, Song, TRACKS, rung_key},
     state::GameState,
-    synth::{SOURCES, bank::Track, sources_of},
+    synth::{Delay, SOURCES, bank::Track, sources_of},
     world::CurrentBiome,
 };
 use layout::{Button, Target, View};
@@ -110,6 +110,25 @@ impl Sequencer {
         }
     }
 
+    /// Другая прогулка: музыка стоит, темп обычный, а `bpm` задаёт её основу.
+    pub(crate) fn rewind(&mut self, bpm: Option<u32>) {
+        self.transport.stop();
+        self.transport.set_tempo(None);
+        self.transport.set_score_bpm(bpm);
+        self.transport.set_score_shift(0);
+        self.interrupted = false;
+    }
+
+    /// Ставит номер скорости в `TEMPOS`.
+    pub(crate) fn set_tempo(&mut self, tempo: usize) {
+        self.transport.set_tempo(Some(tempo));
+    }
+
+    /// Музыка доиграла: отправленное ещё прозвучит, нового не будет.
+    pub(crate) fn finish(&mut self) {
+        self.transport.stop();
+    }
+
     pub fn slower(&mut self) {
         self.transport.slower();
     }
@@ -138,7 +157,12 @@ impl Sequencer {
         self.transport.set_score_bpm(bpm);
     }
 
-    /// Сдвиг высоты от местности, в полутонах.
+    /// Тональность партитуры: на сколько полутонов сдвинуть и её, и карточки игрока.
+    pub(crate) fn set_score_shift(&mut self, shift: i8) {
+        self.transport.set_score_shift(shift);
+    }
+
+    /// Сдвиг высоты от местности и тональности, в полутонах.
     pub fn shift(&self) -> i8 {
         self.transport.current_shift()
     }
@@ -146,6 +170,11 @@ impl Sequencer {
     /// Когда зазвучит ближайший шаг: звуки мира ждут его, чтобы попасть в ритм.
     pub fn next_step(&self, now: f64) -> Option<f64> {
         self.transport.next_after(now)
+    }
+
+    /// Прибор откроется на этой дорожке.
+    pub(crate) fn edit(&mut self, track: usize) {
+        self.edited = Some(track);
     }
 
     /// Дорожка, с которой карандаш открывает прибор. Второй раз не отдаётся.
@@ -187,6 +216,10 @@ impl Sequencer {
                 self.choose(track, song);
                 song.is_open(track).then(|| Heard::track(track))
             }
+            Target::Estate(track) => {
+                song.toggle_estate_part(track);
+                None
+            }
             Target::Cell { track, step } => {
                 self.choose(track, song);
                 if !can_paint(song, track) {
@@ -216,6 +249,8 @@ impl Sequencer {
             Button::Edit => self.edited = song.is_open(self.track).then_some(self.track),
             Button::UndoOrYes => song.undo(),
             Button::ClearOrNo => self.confirming_clear = !song.is_empty(),
+            // Экран меняет `input`.
+            Button::Close => {}
         }
     }
 
@@ -433,6 +468,7 @@ pub struct SequencerPlugin;
 impl Plugin for SequencerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Sequencer>()
+            .init_resource::<Delay>()
             .add_message::<StepDue>()
             .add_plugins((input::InputPlugin, view::ViewPlugin))
             // Музыка не смолкает, когда сетка закрыта: под неё можно гулять.
@@ -456,9 +492,11 @@ fn follow_biome(biome: Res<CurrentBiome>, mut sequencer: ResMut<Sequencer>) {
 fn announce_steps(
     mut sequencer: ResMut<Sequencer>,
     clock: Res<Time<Audio>>,
+    delay: Res<Delay>,
     mut messages: MessageWriter<StepDue>,
 ) {
     let due = sequencer.transport.advance(clock.now().0);
+    sequencer.transport.hear(delay.heard(&clock));
     messages.write_batch(due.into_iter().map(StepDue));
 }
 

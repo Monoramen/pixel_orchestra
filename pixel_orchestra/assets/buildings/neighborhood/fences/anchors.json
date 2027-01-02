@@ -1,0 +1,2342 @@
+{
+  "lenina/post": {
+    "size": [
+      16,
+      68
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      8,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/short_south": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      40,
+      78
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/short_east": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      78
+    ],
+    "end": [
+      40,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/fence_south": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      56,
+      86
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/fence_east": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      86
+    ],
+    "end": [
+      56,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/wicket_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/wicket_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/wicket_open_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/wicket_open_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      26,
+      4
+    ]
+  },
+  "lenina/gate_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/gate_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/gate_open_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "lenina/gate_open_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      37,
+      4
+    ]
+  },
+  "blue/post": {
+    "size": [
+      16,
+      68
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      8,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/short_south": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      40,
+      78
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/short_east": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      78
+    ],
+    "end": [
+      40,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/fence_south": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      56,
+      86
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/fence_east": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      86
+    ],
+    "end": [
+      56,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/wicket_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/wicket_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/wicket_open_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/wicket_open_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      26,
+      4
+    ]
+  },
+  "blue/gate_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/gate_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/gate_open_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "blue/gate_open_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      37,
+      4
+    ]
+  },
+  "picket/post": {
+    "size": [
+      16,
+      68
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      8,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/short_south": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      40,
+      78
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/short_east": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      78
+    ],
+    "end": [
+      40,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/fence_south": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      56,
+      86
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/fence_east": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      86
+    ],
+    "end": [
+      56,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/wicket_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/wicket_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/wicket_open_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/wicket_open_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      26,
+      4
+    ]
+  },
+  "picket/gate_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/gate_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/gate_open_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "picket/gate_open_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      37,
+      4
+    ]
+  },
+  "timber/post": {
+    "size": [
+      16,
+      68
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      8,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/short_south": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      40,
+      78
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/short_east": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      78
+    ],
+    "end": [
+      40,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/fence_south": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      56,
+      86
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/fence_east": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      86
+    ],
+    "end": [
+      56,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/wicket_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/wicket_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/wicket_open_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/wicket_open_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      26,
+      4
+    ]
+  },
+  "timber/gate_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/gate_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/gate_open_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "timber/gate_open_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      37,
+      4
+    ]
+  },
+  "mesh/post": {
+    "size": [
+      16,
+      68
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      8,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/short_south": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      40,
+      78
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/short_east": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      78
+    ],
+    "end": [
+      40,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/fence_south": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      56,
+      86
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/fence_east": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      86
+    ],
+    "end": [
+      56,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/wicket_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/wicket_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/wicket_open_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/wicket_open_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      26,
+      4
+    ]
+  },
+  "mesh/gate_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/gate_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/gate_open_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "mesh/gate_open_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      37,
+      4
+    ]
+  },
+  "garden/post": {
+    "size": [
+      16,
+      68
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      8,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/short_south": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      40,
+      78
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/short_east": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      78
+    ],
+    "end": [
+      40,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/fence_south": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      56,
+      86
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/fence_east": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      86
+    ],
+    "end": [
+      56,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/wicket_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/wicket_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/wicket_open_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/wicket_open_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      26,
+      4
+    ]
+  },
+  "garden/gate_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/gate_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/gate_open_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "garden/gate_open_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      37,
+      4
+    ]
+  },
+  "green/post": {
+    "size": [
+      16,
+      68
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      8,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/short_south": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      40,
+      78
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/short_east": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      78
+    ],
+    "end": [
+      40,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/fence_south": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      56,
+      86
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/fence_east": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      86
+    ],
+    "end": [
+      56,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/wicket_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/wicket_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/wicket_open_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/wicket_open_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      26,
+      4
+    ]
+  },
+  "green/gate_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/gate_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/gate_open_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "green/gate_open_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      37,
+      4
+    ]
+  },
+  "wine/post": {
+    "size": [
+      16,
+      68
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      8,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/short_south": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      40,
+      78
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/short_east": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      78
+    ],
+    "end": [
+      40,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/fence_south": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      56,
+      86
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/fence_east": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      86
+    ],
+    "end": [
+      56,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/wicket_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/wicket_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/wicket_open_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/wicket_open_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      26,
+      4
+    ]
+  },
+  "wine/gate_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/gate_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/gate_open_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "wine/gate_open_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      37,
+      4
+    ]
+  },
+  "slats/post": {
+    "size": [
+      16,
+      68
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      8,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/short_south": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      40,
+      78
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/short_east": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      78
+    ],
+    "end": [
+      40,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/fence_south": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      56,
+      86
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/fence_east": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      86
+    ],
+    "end": [
+      56,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/wicket_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/wicket_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/wicket_open_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/wicket_open_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      26,
+      4
+    ]
+  },
+  "slats/gate_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/gate_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/gate_open_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "slats/gate_open_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      37,
+      4
+    ]
+  },
+  "forge/post": {
+    "size": [
+      16,
+      68
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      8,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/short_south": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      40,
+      78
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/short_east": {
+    "size": [
+      48,
+      84
+    ],
+    "start": [
+      8,
+      78
+    ],
+    "end": [
+      40,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/fence_south": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      62
+    ],
+    "end": [
+      56,
+      86
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/fence_east": {
+    "size": [
+      64,
+      92
+    ],
+    "start": [
+      8,
+      86
+    ],
+    "end": [
+      56,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/wicket_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/wicket_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/wicket_open_south": {
+    "size": [
+      68,
+      94
+    ],
+    "start": [
+      8,
+      72
+    ],
+    "end": [
+      40,
+      88
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/wicket_open_east": {
+    "size": [
+      68,
+      84
+    ],
+    "start": [
+      28,
+      78
+    ],
+    "end": [
+      60,
+      62
+    ],
+    "ron_start": [
+      26,
+      4
+    ]
+  },
+  "forge/gate_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/gate_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/gate_open_south": {
+    "size": [
+      130,
+      125
+    ],
+    "start": [
+      8,
+      79
+    ],
+    "end": [
+      88,
+      119
+    ],
+    "ron_start": [
+      4,
+      4
+    ]
+  },
+  "forge/gate_open_east": {
+    "size": [
+      130,
+      108
+    ],
+    "start": [
+      42,
+      102
+    ],
+    "end": [
+      122,
+      62
+    ],
+    "ron_start": [
+      37,
+      4
+    ]
+  }
+}

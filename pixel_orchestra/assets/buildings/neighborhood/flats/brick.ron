@@ -1,0 +1,9 @@
+// Кирпичный дом с белыми поясками.
+(
+    shadow: 20,
+    body: Flats(
+        edge: 'ё', plinth: '(',
+        balcony: ('a', 'x'),
+        floor: 44, bay: 40, window: (18, 26), rise: 30,
+    ),
+)
